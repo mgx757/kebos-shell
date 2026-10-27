@@ -299,6 +299,11 @@ export default function TerminalView({
           </span>
           <span className="panel-meta">
             <span>{session.pid ? `PID ${session.pid}` : 'Process exited'}</span>
+            {session.pid && session.containment !== 'job' ? (
+              <span title="This process tree could not be placed in a Windows Job Object; descendants are cleaned up on a best-effort basis.">
+                Best-effort cleanup
+              </span>
+            ) : null}
             <span>{permissionLabel(session.permission)}</span>
           </span>
         </footer>

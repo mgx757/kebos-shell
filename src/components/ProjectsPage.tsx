@@ -456,7 +456,7 @@ export default function ProjectsPage() {
                       <dt>{isRunning ? 'Process' : 'Last run'}</dt>
                       <dd>
                         {isRunning
-                          ? `PID ${session.pid}`
+                          ? `PID ${session.pid}${session.containment !== 'job' ? ' · Best-effort cleanup' : ''}`
                           : session?.exitCode != null
                             ? `Exited ${session.exitCode}`
                             : 'Never'}

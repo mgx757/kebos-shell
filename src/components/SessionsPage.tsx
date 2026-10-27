@@ -75,6 +75,9 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
                         </span>
                         <span className="cell-sub">
                           {session.pid ? `PID ${session.pid}` : 'No process'}
+                          {session.pid && session.containment !== 'job'
+                            ? ' · Best-effort cleanup'
+                            : ''}
                         </span>
                       </td>
                       <td>

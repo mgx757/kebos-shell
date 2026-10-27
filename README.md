@@ -63,7 +63,7 @@ A working directory does not restrict filesystem access. Shell commands are inte
 
 The frontend has a restrictive Content Security Policy. Its local Tauri capability grants event subscriptions, the directory picker, and the specific window controls used by this application. It has no general filesystem, HTTP, or shell plugin permission.
 
-On Windows, Stop/Close targets the owned live child and calls the system `taskkill /T /F` to stop its current descendants, falling back to the owned process handle if needed. This is best-effort cleanup, **not Job Object containment**; independently detached processes can escape it. Processes are not guaranteed to be cleaned up after an OS crash or forced app termination.
+On Windows every session (terminal or project) is placed in its own Job Object with `KILL_ON_JOB_CLOSE`. **Closing or stopping a session ends everything that was started from it**, including detached or hidden grandchildren, and so does closing the app, crashing it, or ending `oluza-shell.exe` in Task Manager. Stop terminates the job and waits up to 5 seconds; `taskkill /T /F` is only a fallback, and the session output gets a dim line saying which path was taken. If a process cannot be placed in a job, the panel footer and Sessions table show "Best-effort cleanup" next to the PID. A Job Object is process cleanup, not a sandbox or security boundary. Elevated sessions are contained by the elevated host with the same mechanism (confirm with `npm run test:admin`).
 
 Terminal output history is limited to 512 KiB per process in Rust and 5,000 scrollback lines in xterm. History is held in memory, trimmed when full, and replayed using sequence numbers to avoid duplicate or missed startup output. Restarting a project starts a new log history. Logs and terminal sessions are not restored after application exit. Project definitions persist. Writes use a temporary file and rename; malformed saved JSON is preserved and further writes are blocked until it is repaired.
 
@@ -128,4 +128,4 @@ src-tauri/src/
   models.rs                Serialized IPC data contracts
 ```
 
-Deferred: sandbox isolation, Job Objects, whole-process-tree metrics, persistent logs, session restoration, GPU, WSL, SSH, AI, and cloud sync.
+Deferred: sandbox isolation, whole-process-tree metrics, persistent logs, session restoration, GPU, WSL, SSH, AI, and cloud sync.

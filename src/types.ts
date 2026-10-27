@@ -14,6 +14,7 @@ export interface Session {
   projectId: string | null;
   startedAt: number;
   exitCode: number | null;
+  containment: 'job' | 'best-effort';
 }
 
 export interface Project {

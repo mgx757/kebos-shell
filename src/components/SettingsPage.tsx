@@ -69,8 +69,10 @@ export default function SettingsPage() {
               <div>
                 <h3>Sandbox &amp; process isolation</h3>
                 <p>
-                  AppContainer, restricted tokens and Windows Job Objects are
-                  not implemented yet.
+                  AppContainer and restricted tokens are not implemented yet.
+                  Every session runs in a Windows Job Object, so closing or
+                  stopping it ends everything it started; this is cleanup, not
+                  a security boundary.
                 </p>
               </div>
               <Badge>Not available</Badge>

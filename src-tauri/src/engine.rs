@@ -98,6 +98,7 @@ impl OutputBuffer {
 }
 
 struct Process {
+    id: String,
     info: Mutex<SessionInfo>,
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     writer: Mutex<Option<Box<dyn Write + Send>>>,
@@ -106,6 +107,28 @@ struct Process {
     remote: Mutex<Option<crate::admin::RemoteControl>>,
     output: Mutex<OutputBuffer>,
     stopping: AtomicBool,
+    /// Declared last so it is dropped last: closing it kills whatever is left.
+    #[cfg(windows)]
+    job: Option<crate::job::Job>,
+}
+
+impl Process {
+    /// Stores output and forwards it to the UI.
+    fn publish(&self, sink: &EventSink, bytes: &[u8]) {
+        let chunk = self.output.lock().unwrap().push(bytes);
+        sink(EngineEvent::Output(OutputEvent {
+            id: self.id.clone(),
+            chunk,
+        }));
+    }
+
+    /// A dim one-line status message, like the error lines written for elevated hosts.
+    fn note(&self, sink: &EventSink, text: &str) {
+        self.publish(
+            sink,
+            format!("\r\n\x1b[2m[OLUZA: {text}]\x1b[0m\r\n").as_bytes(),
+        );
+    }
 }
 
 pub struct Engine {
@@ -186,6 +209,12 @@ impl Engine {
             .spawn_command(cmd)
             .map_err(|e| format!("Cannot start {}: {e}", shell.label()))?;
         drop(pair.slave);
+        #[cfg(windows)]
+        let job = contain(child.as_ref());
+        #[cfg(windows)]
+        let contained = job.is_some();
+        #[cfg(not(windows))]
+        let contained = false;
         let sequence = self.counter.fetch_add(1, Ordering::Relaxed) + 1;
         let info = SessionInfo {
             id: uuid::Uuid::new_v4().to_string(),
@@ -203,8 +232,10 @@ impl Engine {
             project_id,
             started_at: now(),
             exit_code: None,
+            containment: if contained { "job" } else { "best-effort" }.into(),
         };
         let process = Arc::new(Process {
+            id: info.id.clone(),
             info: Mutex::new(info.clone()),
             master: Mutex::new(Some(pair.master)),
             writer: Mutex::new(Some(writer)),
@@ -213,13 +244,18 @@ impl Engine {
             remote: Mutex::new(None),
             output: Mutex::new(OutputBuffer::default()),
             stopping: AtomicBool::new(false),
+            #[cfg(windows)]
+            job,
         });
         processes.insert(info.id.clone(), process.clone());
         drop(processes);
         (self.sink)(EngineEvent::Changed(info.clone()));
-        let output_process = process.clone();
+        // The helper threads hold only weak references, so dropping the Engine (or
+        // closing a session) drops the Process and with it the Job handle.
+        let output_process = Arc::downgrade(&process);
+        let waiting = Arc::downgrade(&process);
+        drop(process);
         let sink = self.sink.clone();
-        let id = info.id.clone();
         thread::spawn(move || {
             let mut buffer = [0u8; 16 * 1024];
             let mut cursor = StartupCursor::new();
@@ -227,26 +263,28 @@ impl Engine {
                 match reader.read(&mut buffer) {
                     Ok(0) | Err(_) => break,
                     Ok(count) => {
+                        let Some(process) = output_process.upgrade() else {
+                            break;
+                        };
                         let (bytes, reply) = cursor.filter(&buffer[..count]);
                         if reply {
-                            if let Some(writer) = output_process.writer.lock().unwrap().as_mut() {
+                            if let Some(writer) = process.writer.lock().unwrap().as_mut() {
                                 let _ = writer.write_all(b"\x1b[1;1R").and_then(|_| writer.flush());
                             }
                         }
                         if bytes.is_empty() {
                             continue;
                         }
-                        let chunk = output_process.output.lock().unwrap().push(&bytes);
-                        sink(EngineEvent::Output(OutputEvent {
-                            id: id.clone(),
-                            chunk,
-                        }));
+                        process.publish(&sink, &bytes);
                     }
                 }
             }
         });
         let sink = self.sink.clone();
         thread::spawn(move || loop {
+            let Some(process) = waiting.upgrade() else {
+                break;
+            };
             let result = process.child.lock().unwrap().as_mut().unwrap().try_wait();
             match result {
                 Ok(Some(status)) => {
@@ -260,7 +298,10 @@ impl Engine {
                     break;
                 }
                 Err(_) => break,
-                Ok(None) => thread::sleep(Duration::from_millis(150)),
+                Ok(None) => {
+                    drop(process);
+                    thread::sleep(Duration::from_millis(150));
+                }
             }
         });
         Ok(info)
@@ -303,8 +344,10 @@ impl Engine {
                 project_id: None,
                 started_at: now(),
                 exit_code: None,
+                containment: "best-effort".into(),
             };
             let process = Arc::new(Process {
+                id: info.id.clone(),
                 info: Mutex::new(info),
                 master: Mutex::new(None),
                 writer: Mutex::new(None),
@@ -312,6 +355,7 @@ impl Engine {
                 remote: Mutex::new(None),
                 output: Mutex::new(OutputBuffer::default()),
                 stopping: AtomicBool::new(false),
+                job: None,
             });
             let target = process.clone();
             let sink = self.sink.clone();
@@ -319,16 +363,10 @@ impl Engine {
                 shell,
                 directory.into(),
                 Arc::new(move |event| match event {
-                    RemoteEvent::Output(bytes) => {
-                        let chunk = target.output.lock().unwrap().push(&bytes);
-                        let id = target.info.lock().unwrap().id.clone();
-                        sink(EngineEvent::Output(OutputEvent { id, chunk }));
-                    }
+                    RemoteEvent::Output(bytes) => target.publish(&sink, &bytes),
                     RemoteEvent::Error(message) => {
                         let bytes = format!("\r\n\x1b[31m[Elevated host: {message}]\x1b[0m\r\n");
-                        let chunk = target.output.lock().unwrap().push(bytes.as_bytes());
-                        let id = target.info.lock().unwrap().id.clone();
-                        sink(EngineEvent::Output(OutputEvent { id, chunk }));
+                        target.publish(&sink, bytes.as_bytes());
                     }
                     RemoteEvent::Exited(code) => {
                         let mut info = target.info.lock().unwrap();
@@ -344,6 +382,8 @@ impl Engine {
             let info = {
                 let mut info = process.info.lock().unwrap();
                 info.pid = verified.pid;
+                // The elevated broker's own Engine owns the job for this session.
+                info.containment = verified.containment.clone();
                 if info.status == "starting" {
                     info.status = "running".into();
                 }
@@ -437,6 +477,41 @@ impl Engine {
             if let Some(remote) = process.remote.lock().unwrap().as_ref() {
                 return remote.stop();
             }
+            #[cfg(windows)]
+            {
+                if let Some(job) = &process.job {
+                    if job.terminate().is_ok() && wait_for_exit(&process, STOP_TIMEOUT) {
+                        let remaining = leftover_pids(job);
+                        if remaining.is_empty() {
+                            process.note(
+                                &self.sink,
+                                "stopped: job object ended the whole process tree",
+                            );
+                            return Ok(());
+                        }
+                        for pid in &remaining {
+                            taskkill(*pid);
+                        }
+                        process.note(
+                            &self.sink,
+                            &format!(
+                                "stopped: {} process(es) outlived the job; taskkill fallback ran",
+                                remaining.len()
+                            ),
+                        );
+                        return Ok(());
+                    }
+                    process.note(
+                        &self.sink,
+                        "job did not end the shell in time; using taskkill fallback",
+                    );
+                } else {
+                    process.note(
+                        &self.sink,
+                        "stopped without a job object; using taskkill fallback",
+                    );
+                }
+            }
             let mut child = process.child.lock().unwrap();
             let child = child
                 .as_mut()
@@ -444,18 +519,10 @@ impl Engine {
             if child.try_wait().map_err(|e| e.to_string())?.is_some() {
                 return Ok(());
             }
-            // Use the owned live child handle to verify the PID before taskkill.
-            // /T stops descendants too. This is cleanup, not Windows Job Object containment.
+            // Fallback only: taskkill /T stops current descendants of the owned live child.
             #[cfg(windows)]
             if let Some(pid) = child.process_id() {
-                use std::os::windows::process::CommandExt;
-                let status = std::process::Command::new(system_executable("taskkill.exe"))
-                    .args(["/PID", &pid.to_string(), "/T", "/F"])
-                    .creation_flags(0x08000000)
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status();
-                if matches!(status, Ok(s) if s.success()) {
+                if taskkill(pid) {
                     return Ok(());
                 }
             }
@@ -469,7 +536,12 @@ impl Engine {
 
     pub fn close(&self, id: &str) -> Result<(), String> {
         self.stop(id)?;
-        self.processes.lock().unwrap().remove(id);
+        let removed = self.processes.lock().unwrap().remove(id);
+        // An exited shell can leave detached children in its job; closing ends them too.
+        #[cfg(windows)]
+        if let Some(job) = removed.as_ref().and_then(|p| p.job.as_ref()) {
+            let _ = job.terminate();
+        }
         Ok(())
     }
 
@@ -480,6 +552,73 @@ impl Engine {
             let _ = self.close(&id);
         }
     }
+}
+
+#[cfg(windows)]
+const STOP_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Creates the session's Job Object and puts the freshly spawned shell in it.
+/// A failure is not fatal: the session runs with best-effort cleanup instead.
+#[cfg(windows)]
+fn contain(child: &(dyn Child + Send + Sync)) -> Option<crate::job::Job> {
+    let job = crate::job::Job::new().ok()?;
+    let pid = child.process_id()?;
+    // Prefer the handle portable-pty already owns for the child; otherwise open one
+    // by PID, which is safe because `child` keeps the process (and its PID) alive.
+    match child.as_raw_handle() {
+        Some(handle) => job.assign_handle(handle),
+        None => job.assign_pid(pid),
+    }
+    .ok()?;
+    job.adopt_descendants(pid);
+    Some(job)
+}
+
+#[cfg(windows)]
+fn wait_for_exit(process: &Process, timeout: Duration) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        let exited = process
+            .child
+            .lock()
+            .unwrap()
+            .as_mut()
+            .is_none_or(|child| matches!(child.try_wait(), Ok(Some(_))));
+        if exited {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// Members still in the job after the shell exited (processes need a moment to leave).
+#[cfg(windows)]
+fn leftover_pids(job: &crate::job::Job) -> Vec<u32> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let ids = job.process_ids().unwrap_or_default();
+        if ids.is_empty() || std::time::Instant::now() >= deadline {
+            return ids;
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+}
+
+#[cfg(windows)]
+fn taskkill(pid: u32) -> bool {
+    use std::os::windows::process::CommandExt;
+    matches!(
+        std::process::Command::new(system_executable("taskkill.exe"))
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .creation_flags(0x08000000)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status(),
+        Ok(s) if s.success()
+    )
 }
 
 fn system_executable(executable: &str) -> PathBuf {
@@ -606,5 +745,176 @@ mod tests {
         }
         assert_eq!(engine.list()[0].status, "exited");
         engine.shutdown();
+    }
+
+    const GRANDCHILD_COMMAND: &str = "$p = Start-Process -WindowStyle Hidden -PassThru powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 300'; Write-Output \"GRANDCHILD_PID=$($p.Id)\"; Start-Sleep 300";
+
+    fn output_text(engine: &Engine, id: &str) -> String {
+        let bytes: Vec<u8> = engine
+            .output(id)
+            .unwrap()
+            .chunks
+            .iter()
+            .flat_map(|c| c.data.clone())
+            .collect();
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    fn grandchild_pid(engine: &Engine, id: &str) -> u32 {
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while std::time::Instant::now() < deadline {
+            let text = output_text(engine, id);
+            if let Some(rest) = text.split("GRANDCHILD_PID=").nth(1) {
+                let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+                if let Ok(pid) = digits.parse() {
+                    return pid;
+                }
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        panic!(
+            "grandchild PID was never printed: {}",
+            output_text(engine, id)
+        );
+    }
+
+    fn wait_dead(pid: u32, seconds: u64) -> bool {
+        let deadline = std::time::Instant::now() + Duration::from_secs(seconds);
+        while crate::job::process_alive(pid) && std::time::Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        !crate::job::process_alive(pid)
+    }
+
+    fn project_engine(command: &str) -> (Arc<Engine>, SessionInfo) {
+        let engine = Engine::new(Arc::new(|_| {}));
+        let root = std::env::temp_dir().to_string_lossy().into_owned();
+        let session = engine
+            .spawn(
+                Shell::Powershell,
+                &root,
+                Some(command),
+                Some("job-test".into()),
+                None,
+            )
+            .unwrap();
+        (engine, session)
+    }
+
+    #[test]
+    fn normal_sessions_are_contained_in_a_job() {
+        let (engine, session) = project_engine("Start-Sleep 60");
+        assert_eq!(session.containment, "job");
+        engine.shutdown();
+    }
+
+    #[test]
+    fn stop_ends_a_detached_grandchild() {
+        let (engine, session) = project_engine(GRANDCHILD_COMMAND);
+        let grandchild = grandchild_pid(&engine, &session.id);
+        assert!(crate::job::process_alive(grandchild));
+        engine.stop(&session.id).unwrap();
+        assert!(
+            wait_dead(grandchild, 5),
+            "grandchild {grandchild} survived Stop"
+        );
+        assert!(output_text(&engine, &session.id).contains("[OLUZA: stopped"));
+        engine.shutdown();
+    }
+
+    #[test]
+    fn dropping_the_engine_without_shutdown_ends_the_grandchild() {
+        let (engine, session) = project_engine(GRANDCHILD_COMMAND);
+        let grandchild = grandchild_pid(&engine, &session.id);
+        drop(engine);
+        assert!(
+            wait_dead(grandchild, 8),
+            "grandchild {grandchild} survived Engine drop"
+        );
+    }
+
+    /// Entry point of the crash simulation: runs inside a child copy of the test
+    /// binary that the next test kills with TerminateProcess.
+    #[test]
+    fn crash_helper_entry() {
+        let Some(file) = std::env::var_os("OLUZA_CRASH_HELPER_FILE") else {
+            return;
+        };
+        let (engine, session) = project_engine(GRANDCHILD_COMMAND);
+        let grandchild = grandchild_pid(&engine, &session.id);
+        std::fs::write(&file, format!("{} {grandchild}", session.pid.unwrap())).unwrap();
+        thread::sleep(Duration::from_secs(120));
+    }
+
+    #[test]
+    fn killing_the_app_process_ends_shell_and_grandchild() {
+        let file = std::env::temp_dir().join(format!("oluza-crash-{}.txt", uuid::Uuid::new_v4()));
+        let mut helper = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "engine::tests::crash_helper_entry",
+                "--exact",
+                "--nocapture",
+            ])
+            .env("OLUZA_CRASH_HELPER_FILE", &file)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(40);
+        while !file.exists() && std::time::Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(100));
+        }
+        thread::sleep(Duration::from_millis(300));
+        let text = std::fs::read_to_string(&file).expect("helper never reported PIDs");
+        let pids: Vec<u32> = text.split(' ').map(|p| p.parse().unwrap()).collect();
+        assert!(pids.iter().all(|&p| crate::job::process_alive(p)));
+        helper.kill().unwrap(); // TerminateProcess: no Drop, no shutdown(), no cleanup code
+        helper.wait().unwrap();
+        for pid in pids {
+            assert!(
+                wait_dead(pid, 8),
+                "process {pid} survived the app being killed"
+            );
+        }
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
+    fn an_already_exited_grandchild_does_not_fail_stop() {
+        let (engine, session) = project_engine(
+            "$p = Start-Process -WindowStyle Hidden -PassThru powershell -ArgumentList '-NoProfile','-Command','exit 0'; $p.WaitForExit(); Write-Output \"GRANDCHILD_PID=$($p.Id)\"; Start-Sleep 300",
+        );
+        let grandchild = grandchild_pid(&engine, &session.id);
+        assert!(wait_dead(grandchild, 5));
+        engine.stop(&session.id).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while engine.list()[0].status == "running" && std::time::Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(engine.list()[0].status, "exited");
+        engine.shutdown();
+    }
+
+    #[test]
+    fn startup_race_adoption_is_fast() {
+        // Measures the window between spawn_command returning and containment finishing.
+        let engine = Engine::new(Arc::new(|_| {}));
+        let root = std::env::temp_dir().to_string_lossy().into_owned();
+        let mut worst = Duration::ZERO;
+        for _ in 0..5 {
+            let started = std::time::Instant::now();
+            let session = engine
+                .spawn(
+                    Shell::Cmd,
+                    &root,
+                    Some("ping -n 30 127.0.0.1 >nul"),
+                    None,
+                    None,
+                )
+                .unwrap();
+            worst = worst.max(started.elapsed());
+            engine.close(&session.id).unwrap();
+        }
+        println!("spawn + containment worst case over 5 runs: {worst:?}");
     }
 }

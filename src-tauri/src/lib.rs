@@ -1,6 +1,8 @@
 #[cfg(windows)]
 mod admin;
 mod engine;
+#[cfg(windows)]
+mod job;
 mod models;
 mod monitor;
 mod security;

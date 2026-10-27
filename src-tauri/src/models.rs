@@ -39,6 +39,13 @@ pub struct SessionInfo {
     pub project_id: Option<String>,
     pub started_at: u64,
     pub exit_code: Option<u32>,
+    /// "job" when every process of the session is held by a Job Object, otherwise "best-effort".
+    #[serde(default = "default_containment")]
+    pub containment: String,
+}
+
+fn default_containment() -> String {
+    "best-effort".into()
 }
 
 #[derive(Clone, Deserialize, Serialize)]
