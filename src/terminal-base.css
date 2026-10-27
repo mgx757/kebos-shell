@@ -1,0 +1,21 @@
+/* xterm owns its text layer; keep the surrounding layout constrained. */
+.xterm .xterm-viewport {
+  scrollbar-width: thin;
+  scrollbar-color: #2a303d #07080b;
+  background-color: transparent !important;
+}
+.xterm .xterm-screen {
+  min-height: 0;
+}
+.xterm:focus,
+.xterm.focus {
+  outline: none;
+}
+.xterm .xterm-scrollable-element > .scrollbar > .slider {
+  background: rgba(242, 238, 230, 0.12) !important;
+  border-radius: 4px;
+}
+.xterm .xterm-scrollable-element > .scrollbar > .slider:hover,
+.xterm .xterm-scrollable-element > .scrollbar > .slider.active {
+  background: rgba(242, 238, 230, 0.22) !important;
+}

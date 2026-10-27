@@ -1,0 +1,117 @@
+import { chromium } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const output = path.join(root, 'test-results', `release-${Date.now()}`);
+await mkdir(output, { recursive: true });
+const app = spawn(
+  path.join(root, 'src-tauri', 'target', 'release', 'oluza-shell.exe'),
+  [],
+  {
+    cwd: root,
+    windowsHide: true,
+    env: {
+      ...process.env,
+      WEBVIEW2_USER_DATA_FOLDER: path.join(output, 'webview'),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9338',
+    },
+  },
+);
+let browser;
+const errors = [];
+const deadline = Date.now() + 30000;
+try {
+  while (Date.now() < deadline) {
+    try {
+      if ((await fetch('http://127.0.0.1:9338/json/version')).ok) break;
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  browser = await chromium.connectOverCDP('http://127.0.0.1:9338');
+  let page;
+  for (let attempt = 0; attempt < 150; attempt++) {
+    page = browser
+      .contexts()
+      .flatMap((context) => context.pages())
+      .find(
+        (p) =>
+          p.url().includes('tauri.localhost') || p.url().startsWith('tauri://'),
+      );
+    if (page) break;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  assert(page, 'Release must serve packaged assets, independent of Vite');
+  page.on('pageerror', (error) => errors.push(String(error)));
+  await page.getByRole('tab', { name: /PowerShell/ }).waitFor();
+  assert.equal(await page.locator('.preview-banner').count(), 0);
+  assert.equal(await page.locator('.terminal-page-heading').count(), 0);
+  const data = await page.evaluate(() =>
+    window.__TAURI_INTERNALS__.invoke('bootstrap'),
+  );
+  assert.equal(data.info.version, '0.1.1');
+  const id = data.sessions.find((s) => !s.projectId).id;
+  await page.locator('.xterm-helper-textarea').focus();
+  await page.keyboard.type("Write-Output 'OLUZA_RELEASE_OK'");
+  await page.keyboard.press('Enter');
+  let found = false;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const snapshot = await page.evaluate(
+      (id) => window.__TAURI_INTERNALS__.invoke('get_output', { id }),
+      id,
+    );
+    const text = Buffer.concat(
+      snapshot.chunks.map((c) => Buffer.from(c.data)),
+    ).toString('utf8');
+    if (text.includes('OLUZA_RELEASE_OK\r\n')) {
+      found = true;
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  assert(found, 'Packaged terminal must execute keyboard input');
+  await page.screenshot({ path: path.join(output, 'release-terminal.png') });
+  await page
+    .getByRole('button', { name: 'New session menu', exact: true })
+    .click();
+  const adminChoice = page.getByRole('button', {
+    name: /Administrator Windows UAC approval required/,
+  });
+  assert(await adminChoice.isEnabled());
+  await adminChoice.click();
+  assert.equal(await adminChoice.getAttribute('aria-pressed'), 'true');
+  await page.screenshot({
+    path: path.join(output, 'release-administrator-menu.png'),
+  });
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByRole('heading', { name: /^Projects/ }).waitFor();
+  await page.screenshot({ path: path.join(output, 'release-projects.png') });
+  await page.getByRole('button', { name: 'Close window', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Close workspace', exact: true })
+    .click();
+  for (let attempt = 0; attempt < 100 && app.exitCode === null; attempt++)
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.notEqual(app.exitCode, null, 'Release must shut down');
+  assert.deepEqual(errors, []);
+  const report = {
+    passed: true,
+    date: new Date().toISOString(),
+    packagedAssets: true,
+    nativeKeyboard: true,
+    gracefulShutdown: true,
+    artifacts: output,
+  };
+  await writeFile(
+    path.join(output, 'report.json'),
+    JSON.stringify(report, null, 2),
+  );
+  console.log(JSON.stringify(report, null, 2));
+} finally {
+  await browser?.close().catch(() => {});
+  if (app.exitCode === null) app.kill();
+}

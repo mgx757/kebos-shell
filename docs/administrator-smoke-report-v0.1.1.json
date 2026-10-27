@@ -1,0 +1,11 @@
+{
+  "passed": true,
+  "date": "2026-10-26T08:03:14.326Z",
+  "checks": [
+    "powershell: real UAC, verified elevated process, interactive output, resize",
+    "Elevated transport: concurrent output and a 16 KiB paste remain responsive",
+    "cmd: real UAC, verified elevated process, interactive output, resize",
+    "No elevation of parent app; both elevated shells closed; direct unapproved broker rejected"
+  ],
+  "artifacts": "D:\\myprojects2\\oluza-shell\\test-results\\administrator-1793001753938"
+}

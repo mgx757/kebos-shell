@@ -1,0 +1,151 @@
+use crate::models::Project;
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+pub struct ProjectStore {
+    pub path: PathBuf,
+    pub projects: Vec<Project>,
+    pub load_error: Option<String>,
+}
+
+pub fn validate_project(project: &Project) -> Result<(), String> {
+    if uuid::Uuid::parse_str(&project.id).is_err() {
+        return Err("Invalid project ID.".into());
+    }
+    let name = project.name.trim();
+    if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
+        return Err("Enter a project name between 1 and 100 characters.".into());
+    }
+    if project.command.trim().is_empty()
+        || project.command.len() > 8192
+        || project.command.contains('\0')
+    {
+        return Err("Enter a launch command of up to 8,192 bytes.".into());
+    }
+    let path = Path::new(&project.directory);
+    if !path.is_absolute() || !path.is_dir() {
+        return Err("Project directory must be an existing absolute folder path.".into());
+    }
+    Ok(())
+}
+
+impl ProjectStore {
+    pub fn open(path: PathBuf) -> Result<Self, String> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Cannot create application data folder: {e}"))?;
+        }
+        let mut store = Self {
+            path,
+            projects: vec![],
+            load_error: None,
+        };
+        if store.path.exists() {
+            match fs::read(&store.path).map_err(|e| e.to_string()).and_then(|data| {
+                serde_json::from_slice::<Vec<Project>>(&data).map_err(|e| e.to_string())
+            }) {
+                Ok(projects) => {
+                    let mut ids = std::collections::HashSet::new();
+                    if projects.iter().any(|p| uuid::Uuid::parse_str(&p.id).is_err() || !ids.insert(p.id.clone())) {
+                        store.load_error = Some("projects.json contains invalid or duplicate IDs. The file has been preserved; repair it and restart the app.".into());
+                    } else {
+                        // A saved folder may be temporarily unavailable. Keep its definition.
+                        store.projects = projects;
+                    }
+                }
+                Err(error) => store.load_error = Some(format!("Could not read projects.json: {error}. The file has been preserved; repair it and restart the app.")),
+            }
+        }
+        Ok(store)
+    }
+
+    fn persist(&self, projects: &[Project]) -> Result<(), String> {
+        if let Some(error) = &self.load_error {
+            return Err(error.clone());
+        }
+        let data = serde_json::to_vec_pretty(projects).map_err(|e| e.to_string())?;
+        let temp = self.path.with_extension("json.tmp");
+        let mut file = fs::File::create(&temp).map_err(|e| format!("Cannot save projects: {e}"))?;
+        file.write_all(&data)
+            .and_then(|_| file.sync_all())
+            .map_err(|e| e.to_string())?;
+        drop(file);
+        // Rust's Windows rename uses MoveFileExW(REPLACE_EXISTING).
+        fs::rename(&temp, &self.path).map_err(|e| format!("Cannot replace projects.json: {e}"))
+    }
+
+    pub fn save(&mut self, mut project: Project) -> Result<Vec<Project>, String> {
+        project.name = project.name.trim().into();
+        project.directory = project.directory.trim().into();
+        project.command = project.command.trim().into();
+        validate_project(&project)?;
+        let mut updated = self.projects.clone();
+        if let Some(existing) = updated.iter_mut().find(|p| p.id == project.id) {
+            *existing = project;
+        } else {
+            updated.push(project);
+        }
+        self.persist(&updated)?;
+        self.projects = updated;
+        Ok(self.projects.clone())
+    }
+
+    pub fn remove(&mut self, id: &str) -> Result<Vec<Project>, String> {
+        if !self.projects.iter().any(|p| p.id == id) {
+            return Err("Project not found.".into());
+        }
+        let updated: Vec<_> = self
+            .projects
+            .iter()
+            .filter(|p| p.id != id)
+            .cloned()
+            .collect();
+        self.persist(&updated)?;
+        self.projects = updated;
+        Ok(self.projects.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::Shell;
+
+    #[test]
+    fn projects_survive_reopen_and_remove_never_deletes_directory() {
+        let root = std::env::temp_dir().join(format!("oluza-store-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("project")).unwrap();
+        fs::write(root.join("project/keep.txt"), "keep").unwrap();
+        let file = root.join("data/projects.json");
+        let project = Project {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: " Example ".into(),
+            directory: root.join("project").to_string_lossy().into(),
+            command: "echo hello".into(),
+            shell: Shell::Cmd,
+        };
+        let mut store = ProjectStore::open(file.clone()).unwrap();
+        store.save(project.clone()).unwrap();
+        let mut reopened = ProjectStore::open(file).unwrap();
+        assert_eq!(reopened.projects[0].name, "Example");
+        reopened.remove(&project.id).unwrap();
+        assert!(root.join("project/keep.txt").is_file());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn corrupt_storage_is_preserved_and_writes_are_blocked() {
+        let root = std::env::temp_dir().join(format!("oluza-corrupt-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let file = root.join("projects.json");
+        fs::write(&file, "broken json").unwrap();
+        let store = ProjectStore::open(file.clone()).unwrap();
+        assert!(store.load_error.is_some());
+        assert!(store.persist(&[]).is_err());
+        assert_eq!(fs::read_to_string(file).unwrap(), "broken json");
+        fs::remove_dir_all(root).unwrap();
+    }
+}

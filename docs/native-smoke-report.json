@@ -1,0 +1,14 @@
+{
+  "passed": true,
+  "date": "2026-10-26T06:55:25.437Z",
+  "checks": [
+    "Native PowerShell input/output through Tauri IPC and xterm keyboard",
+    "Create PowerShell/CMD sessions, split four, assign independent PTYs",
+    "Keyboard new/close shortcuts and individual process cleanup",
+    "Session directory, open session, and layouts 1/2/4",
+    "Project add/save/start/restart/stop, real stdout+stderr, descendant cleanup, CPU/RAM metrics",
+    "Administrator IPC request rejected; honest security status rendered",
+    "Graceful app cleanup, restart persistence, edit, remove without deleting files"
+  ],
+  "artifacts": "D:\\myprojects2\\oluza-shell\\test-results\\native-1792997650106"
+}

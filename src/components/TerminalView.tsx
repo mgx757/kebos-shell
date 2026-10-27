@@ -1,0 +1,314 @@
+import { useCallback, useEffect, useRef } from 'react';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import { Check, Copy, Eraser, FolderOpen, X } from 'lucide-react';
+import '@xterm/xterm/css/xterm.css';
+import { api, subscribeOutput } from '../api';
+import { workspace } from '../workspace';
+import type { OutputChunk, Session } from '../types';
+import { IconButton, ShellIcon } from './ui';
+
+interface Props {
+  session: Session;
+  shown: boolean;
+  focused?: boolean;
+  pane?: number;
+  sessions?: Session[];
+  readOnly?: boolean;
+  closable?: boolean;
+}
+
+/* Warm palette matched to the ink / paper / amber identity. */
+const terminalTheme = {
+  background: '#07080B',
+  foreground: '#E9E4DA',
+  cursor: '#FFB020',
+  cursorAccent: '#07080B',
+  selectionBackground: '#4A3A1A',
+  selectionForeground: '#FFF6E5',
+  black: '#1B1F28',
+  red: '#FF7A68',
+  green: '#93D79A',
+  yellow: '#FFC657',
+  blue: '#86ACFF',
+  magenta: '#D6A2FF',
+  cyan: '#74D4CF',
+  white: '#E9E4DA',
+  brightBlack: '#77726A',
+  brightRed: '#FFA193',
+  brightGreen: '#B5E8B9',
+  brightYellow: '#FFDB8F',
+  brightBlue: '#AFC8FF',
+  brightMagenta: '#E6C4FF',
+  brightCyan: '#A0E8E4',
+  brightWhite: '#FFFFFF',
+};
+
+const permissionLabel = (p: Session['permission']) =>
+  p === 'user'
+    ? 'User'
+    : p === 'administrator'
+      ? 'Administrator'
+      : 'Inherited administrator';
+
+export default function TerminalView({
+  session,
+  shown,
+  focused = false,
+  pane = 0,
+  sessions = [],
+  readOnly = false,
+  closable = false,
+}: Props) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const terminalRef = useRef<Terminal | null>(null);
+  const fitRef = useRef<(() => void) | null>(null);
+  const id = session.id;
+  const runningRef = useRef(session.status === 'running');
+  runningRef.current = session.status === 'running';
+  const copy = useCallback(async () => {
+    const selection = terminalRef.current?.getSelection();
+    if (!selection) {
+      workspace.notify('Select some terminal text to copy.');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(selection);
+      workspace.notify('Selection copied.');
+    } catch {
+      workspace.notify(
+        'Could not access the clipboard. Try Ctrl+Shift+C.',
+        true,
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const term = new Terminal({
+      cursorBlink: true,
+      cursorStyle: 'bar',
+      cursorWidth: 2,
+      fontFamily: '"Cascadia Code", "Cascadia Mono", Consolas, monospace',
+      fontSize: 13,
+      lineHeight: 1.35,
+      letterSpacing: 0,
+      scrollback: 5000,
+      allowProposedApi: false,
+      disableStdin: readOnly,
+      theme: terminalTheme,
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(container);
+    terminalRef.current = term;
+    let disposed = false,
+      live = false,
+      lastSeq = 0;
+    let pending: OutputChunk[] = [];
+    let inputChain = Promise.resolve();
+    const write = (chunk: OutputChunk) => {
+      if (disposed || chunk.seq <= lastSeq) return;
+      lastSeq = chunk.seq;
+      term.write(new Uint8Array(chunk.data));
+    };
+    const unsubscribe = subscribeOutput(id, (chunk) => {
+      if (live) write(chunk);
+      else pending.push(chunk);
+    });
+    api
+      .output(id)
+      .then((snapshot) => {
+        if (disposed) return;
+        if (snapshot.truncated)
+          term.writeln(
+            '\x1b[90m[Earlier output was trimmed from the 512 KiB history.]\x1b[0m',
+          );
+        [...snapshot.chunks, ...pending]
+          .sort((a, b) => a.seq - b.seq)
+          .forEach(write);
+        pending = [];
+        live = true;
+      })
+      .catch((error) => {
+        if (!disposed) {
+          term.writeln(
+            `\x1b[31mCould not load output: ${String(error)}\x1b[0m`,
+          );
+          pending.forEach(write);
+          live = true;
+        }
+      });
+    const input = term.onData((data) => {
+      if (!runningRef.current) return;
+      inputChain = inputChain
+        .then(() => api.write(id, data))
+        .catch((error) => {
+          if (!disposed && runningRef.current)
+            workspace.notify(String(error), true);
+        });
+    });
+    let fitFrame = 0,
+      resizeTimeout: ReturnType<typeof setTimeout> | undefined;
+    const resize = term.onResize(({ cols, rows }) => {
+      clearTimeout(resizeTimeout);
+      resizeTimeout = setTimeout(() => {
+        if (runningRef.current)
+          api.resize(id, cols, rows).catch((error) => {
+            if (!disposed) workspace.notify(String(error), true);
+          });
+      }, 60);
+    });
+    const fitTerminal = () => {
+      cancelAnimationFrame(fitFrame);
+      fitFrame = requestAnimationFrame(() => {
+        if (
+          !disposed &&
+          container.clientWidth > 0 &&
+          container.clientHeight > 0
+        )
+          fit.fit();
+      });
+    };
+    fitRef.current = fitTerminal;
+    const observer = new ResizeObserver(fitTerminal);
+    observer.observe(container);
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.ctrlKey && event.shiftKey && event.code === 'KeyC') {
+        if (event.type === 'keydown') {
+          event.preventDefault();
+          void copy();
+        }
+        return false;
+      }
+      if (event.ctrlKey && event.shiftKey && event.code === 'KeyV') {
+        if (event.type === 'keydown' && !readOnly) {
+          event.preventDefault();
+          navigator.clipboard
+            .readText()
+            .then((text) => term.paste(text))
+            .catch(() =>
+              workspace.notify('Clipboard access was denied.', true),
+            );
+        }
+        return false;
+      }
+      if (
+        event.ctrlKey &&
+        event.shiftKey &&
+        ['KeyT', 'KeyW'].includes(event.code)
+      )
+        return false;
+      return true;
+    });
+    fitTerminal();
+    return () => {
+      disposed = true;
+      unsubscribe();
+      input.dispose();
+      resize.dispose();
+      observer.disconnect();
+      clearTimeout(resizeTimeout);
+      cancelAnimationFrame(fitFrame);
+      terminalRef.current = null;
+      fitRef.current = null;
+      term.dispose();
+    };
+  }, [id, readOnly, copy]);
+
+  useEffect(() => {
+    if (shown) {
+      fitRef.current?.();
+      if (focused && !readOnly) terminalRef.current?.focus();
+    }
+  }, [shown, focused, readOnly]);
+
+  const running = session.status === 'running';
+  const elevated = session.permission !== 'user';
+
+  return (
+    <section
+      className={`terminal-panel ${focused ? 'panel-focused' : ''} ${readOnly ? 'log-terminal' : ''} ${elevated ? 'panel-elevated' : ''}`}
+      onFocusCapture={() => {
+        if (!readOnly) workspace.focusPane(pane);
+      }}
+      onMouseDown={() => {
+        if (!readOnly) workspace.focusPane(pane);
+      }}
+      aria-label={
+        readOnly ? `${session.name} logs` : `Terminal panel ${pane + 1}`
+      }
+    >
+      {!readOnly ? (
+        <header className="panel-bar">
+          <div className="panel-session">
+            <ShellIcon small cmd={session.shell === 'cmd'} />
+            <select
+              aria-label={`Session in panel ${pane + 1}`}
+              value={id}
+              onChange={(event) =>
+                workspace.selectSession(event.target.value, pane)
+              }
+            >
+              {sessions.map((s) => (
+                <option value={s.id} key={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            {elevated ? (
+              <span className="elevated-tag">
+                {permissionLabel(session.permission)}
+              </span>
+            ) : null}
+          </div>
+          <div className="panel-tools">
+            <span className={`live-state ${running ? 'is-running' : ''}`}>
+              <i />
+              {running ? 'Connected' : `Exited ${session.exitCode ?? '—'}`}
+            </span>
+            <IconButton label="Copy selection" onClick={() => void copy()}>
+              <Copy size={14} />
+            </IconButton>
+            <IconButton
+              label="Clear terminal display"
+              onClick={() => terminalRef.current?.clear()}
+            >
+              <Eraser size={14} />
+            </IconButton>
+            {closable ? (
+              <IconButton
+                label={`Close ${session.name} in panel ${pane + 1}`}
+                onClick={() => void workspace.closeSession(session.id)}
+              >
+                <X size={14} />
+              </IconButton>
+            ) : null}
+          </div>
+        </header>
+      ) : null}
+      <div className="terminal-well">
+        <div className="terminal-content" ref={containerRef} />
+      </div>
+      {!readOnly ? (
+        <footer className="panel-foot">
+          <span className="panel-path" title={session.directory}>
+            <FolderOpen size={12} />
+            {session.directory}
+          </span>
+          <span className="panel-meta">
+            <span>{session.pid ? `PID ${session.pid}` : 'Process exited'}</span>
+            <span>{permissionLabel(session.permission)}</span>
+          </span>
+        </footer>
+      ) : null}
+      {readOnly && session.status === 'exited' ? (
+        <div className="log-exit">
+          <Check size={13} />
+          Process exited with code {session.exitCode ?? 'unknown'}.
+        </div>
+      ) : null}
+    </section>
+  );
+}

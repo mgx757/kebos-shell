@@ -1,0 +1,123 @@
+# OLUZA Shell
+
+A Windows desktop terminal and local development project manager by OLUZA Digital. Built with Rust, Tauri 2, React, TypeScript, and xterm.js. The English interface uses the Classic Dark palette from the v0.1 specification.
+
+## Run on Windows
+
+Requirements: Windows 10 1809 or later / Windows 11, Node.js 22.12+, Rust stable **MSVC**, Visual Studio C++ Build Tools with a Windows SDK, and Microsoft Edge WebView2 Runtime.
+
+```powershell
+cd D:\myprojects2\oluza-shell
+npm ci
+npm run desktop
+```
+
+Or run `./start-dev.ps1` from PowerShell. This script checks the basic tools, installs locked dependencies if needed, and starts Tauri.
+
+This implementation lives in the assigned `D:\myprojects2\oluza-shell` workspace. The separate `D:\myprojects2\oluza-shell-v0.1` folder referenced by the specification already contains an earlier source copy, which has been preserved.
+
+## Build a Windows installer
+
+```powershell
+npm run release
+```
+
+The Windows executable is written to `src-tauri/target/release/oluza-shell.exe`. The current-user NSIS installer is written to `src-tauri/target/release/bundle/nsis/`. The installer is unsigned. It installs WebView2 using the official bootstrapper if the runtime is missing (network access is required in that case).
+
+## Features
+
+- Independent Windows PowerShell 5.1 and CMD sessions on native Windows ConPTY, through `portable-pty`.
+- Session tabs, individual close, and single/two/four-pane layouts. Use the **+ menu** for all layout choices. Panel selectors can assign existing sessions; selecting a session already in another panel swaps assignments.
+- Interactive input, ANSI color, scrolling, copy/paste, and resize. xterm instances remain mounted across navigation and tab changes; background processes keep running.
+- A Sessions directory with process IDs, shell, actual permission status, and open/close controls.
+- Add, edit, start, stop, restart, inspect logs, and remove local projects. Definitions are saved in `%APPDATA%\com.oluza.shell\projects.json`. The exact location appears in Settings & Security.
+- Native directory picker and validation of project paths, names, and commands.
+- System CPU, RAM, total RAM and process count, sampled approximately every two seconds on Projects. Project metrics cover the **main shell process only** and CPU is normalized to total system capacity.
+- Live project logs, including stdout and stderr, displayed through the same ANSI terminal renderer.
+- Explicit app-close confirmation while processes are running, followed by process cleanup.
+- Per-session Administrator mode for PowerShell and CMD through actual Windows UAC. The terminal workspace header has been removed to leave more room for the terminal in v0.1.1.
+
+The initial workspace opens one real PowerShell session in the current user's home folder. No sample projects or fabricated process metrics are inserted.
+
+## Shortcuts
+
+| Shortcut     | Action                                            |
+| ------------ | ------------------------------------------------- |
+| Ctrl+Shift+T | New PowerShell session in the focused panel       |
+| Ctrl+Shift+W | Close the focused terminal session                |
+| Ctrl+Shift+C | Copy selected terminal text                       |
+| Ctrl+Shift+V | Paste into the terminal                           |
+| Ctrl+C       | Pass interrupt to the foreground terminal process |
+
+## Permissions and lifecycle boundaries
+
+**Administrator sessions are available in v0.1.1.** Open **+ → Permission Mode → Administrator → Create administrator session**, then approve Windows UAC. Only the new terminal host and its child shell are elevated; the main app keeps its existing token. Declining UAC creates no session. Restricted/sandbox sessions remain unavailable. If the whole app was launched as administrator, ordinary child sessions are accurately marked **inherited administrator**.
+
+The elevated host runs from the same executable as the main app. It connects over a random, local-only named pipe restricted to the current Windows SID and SYSTEM. The main app verifies the process handle returned by Windows, pipe peer PID, executable path, account SID, protocol nonce/version, and actual elevated shell token before exposing an Administrator session. The helper verifies the live parent handle, pipe server PID, executable path and account. The client uses identification-only security quality of service, so the main app cannot impersonate the elevated token. Frames are length-prefixed and capped at 2 MiB. Closing a session or losing its parent connection makes the helper stop its owned process tree.
+
+The UAC account must be the **same Windows account** as the main app and must have administrator rights. Elevation with another user's credentials is rejected. Windows decides whether to show a consent or credentials prompt according to its UAC policy; OLUZA Shell never changes that policy.
+
+A working directory does not restrict filesystem access. Shell commands are intentional, user-supplied executable code and run with their session's Windows permissions. No cloud account or server is required.
+
+The frontend has a restrictive Content Security Policy. Its local Tauri capability grants event subscriptions, the directory picker, and the specific window controls used by this application. It has no general filesystem, HTTP, or shell plugin permission.
+
+On Windows, Stop/Close targets the owned live child and calls the system `taskkill /T /F` to stop its current descendants, falling back to the owned process handle if needed. This is best-effort cleanup, **not Job Object containment**; independently detached processes can escape it. Processes are not guaranteed to be cleaned up after an OS crash or forced app termination.
+
+Terminal output history is limited to 512 KiB per process in Rust and 5,000 scrollback lines in xterm. History is held in memory, trimmed when full, and replayed using sequence numbers to avoid duplicate or missed startup output. Restarting a project starts a new log history. Logs and terminal sessions are not restored after application exit. Project definitions persist. Writes use a temporary file and rename; malformed saved JSON is preserved and further writes are blocked until it is repaired.
+
+PowerShell sessions use `-NoProfile` for predictable startup. Set up any preferred environment in the shell or project command. Project commands run as a single noninteractive shell invocation and exit with the command's exit code.
+
+## Development checks
+
+```powershell
+npm run build
+npm run check
+npm run test:core
+```
+
+Core tests use actual PowerShell/CMD ConPTY processes on Windows. They cover interactive input, output, resize, exit, Unicode output, process stop, project storage persistence, preservation of project files, corrupt storage, and rejected permission modes.
+
+`npm run test:admin` is an opt-in integration test against the debug app. It opens real Windows UAC requests for PowerShell and CMD; a human must respond to Windows. It verifies elevated tokens through the pipe and shell output, keyboard input, resize and shutdown, and confirms the parent app's token is unchanged. This test is deliberately separate from the unattended smoke test. Protocol frame limits and token identity checks are also covered by the eight core tests.
+
+For the native WebView2 integration smoke test, first compile the debug executable and start Vite in a separate terminal:
+
+```powershell
+cargo build --manifest-path src-tauri/Cargo.toml
+npm run dev
+# In another terminal:
+node scripts/smoke-desktop.mjs
+```
+
+The smoke test launches the debug app with an isolated project store (`OLUZA_SHELL_TEST_DATA_DIR`, supported in debug builds only) and WebView profile, attaches through a localhost-only development debugging endpoint, and exercises the real UI and Tauri IPC. It checks layouts, sessions, keyboard shortcuts, project lifecycle, child process cleanup, resource monitoring, security status, persistence across app restart, and edit/remove behavior. It saves a report and screenshots under `test-results/`. Debugging is enabled only for the test process; it is not part of the shipped configuration.
+
+`npm run dev` alone is a browser preview. Native actions remain unavailable there and a preview banner explains how to launch the desktop runtime.
+
+After `npm run release`, `npm run test:release` checks the packaged executable without Vite. It opens the normal project store read-only, executes a harmless output command in its own session, captures the interface, and closes its test window. It never launches saved projects or changes their definitions.
+
+See [the v0.1.1 verification record](docs/verification-v0.1.1.md) and [the original v0.1.0 verification record](docs/verification.md) for the checks completed on this machine. Distribution files are collected in `release/`.
+
+## Source map
+
+```text
+src/
+  App.tsx                  Window chrome, sidebar and terminal workspace
+  api.ts                   Typed IPC and shared output event subscriptions
+  workspace.ts             Session/project state and pane assignments
+  types.ts                 Frontend data contracts
+  components/
+    TerminalView.tsx        Persistent xterm, replay, input and resize
+    NewSessionMenu.tsx      Shell, permission status, and layout choices
+    SessionsPage.tsx        Session directory
+    ProjectsPage.tsx        Projects, resource cards, forms and logs
+    SettingsPage.tsx        Permission boundaries and app information
+src-tauri/src/
+  lib.rs                   Tauri commands, app setup and exit cleanup
+  engine.rs                Native PTY lifecycle, bounded history, process stop
+  storage.rs               Project validation and local JSON persistence
+  monitor.rs               System and main-project-process resource samples
+  security.rs              Windows elevation detection and permission checks
+  admin.rs                 UAC host, authenticated named pipe, remote terminal transport
+  models.rs                Serialized IPC data contracts
+```
+
+Deferred: sandbox isolation, Job Objects, whole-process-tree metrics, persistent logs, session restoration, GPU, WSL, SSH, AI, and cloud sync.
