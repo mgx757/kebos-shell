@@ -569,7 +569,7 @@ export default function ProjectsPage() {
             <div className="empty-prompt" aria-hidden="true">
               <span>&gt;</span> npm run dev<i />
             </div>
-            <h2>Your first project is one command away</h2>
+            <h2>A home for every project.</h2>
             <p>
               Add a local folder and the command that starts it. Your files stay
               exactly where they are.
