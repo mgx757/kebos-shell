@@ -21,7 +21,7 @@ import {
 import type { FormEvent } from 'react';
 import { api, desktop } from '../api';
 import { formatMemory, shellLabel } from '../types';
-import type { Project, ProjectLogRun, Session, Shell } from '../types';
+import type { Project, ProjectLogRun, Restart, Session, Shell } from '../types';
 import { workspace, useWorkspace } from '../workspace';
 import { Badge, IconButton, Modal, ShellIcon, StripeMeter } from './ui';
 import TerminalView from './TerminalView';
@@ -37,6 +37,7 @@ function ProjectDialog({
   const [directory, setDirectory] = useState(project?.directory ?? '');
   const [command, setCommand] = useState(project?.command ?? '');
   const [shell, setShell] = useState<Shell>(project?.shell ?? 'powershell');
+  const [restart, setRestart] = useState<Restart>(project?.restart ?? 'never');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function browse() {
@@ -66,6 +67,7 @@ function ProjectDialog({
         directory: directory.trim(),
         command: command.trim(),
         shell,
+        restart,
       });
       onClose();
     } catch (e) {
@@ -158,6 +160,34 @@ function ProjectDialog({
             ))}
           </div>
         </fieldset>
+        <fieldset>
+          <legend>Restart</legend>
+          <div className="segmented">
+            {(
+              [
+                ['never', 'Never'],
+                ['on-failure', 'If it fails'],
+              ] as [Restart, string][]
+            ).map(([value, label]) => (
+              <button
+                type="button"
+                key={value}
+                className={restart === value ? 'selected' : ''}
+                disabled={saving}
+                onClick={() => setRestart(value)}
+                aria-pressed={restart === value}
+              >
+                {label}
+                {restart === value ? <Check size={14} /> : null}
+              </button>
+            ))}
+          </div>
+          <small>
+            {restart === 'on-failure'
+              ? 'A run that exits with an error is started again after 1, 2 and 4 seconds, then it stops trying. Stop and Restart never trigger this.'
+              : 'A run that exits stays stopped until you start it.'}
+          </small>
+        </fieldset>
         {error ? (
           <div className="inline-error" role="alert">
             {error}
@@ -212,6 +242,48 @@ function runNote(run: ProjectLogRun) {
   return run.truncated
     ? `${code} · output stopped at the size limit and the rest was not saved`
     : code;
+}
+
+function RestartNotice({ session }: { session: Session }) {
+  const [now, setNow] = useState(() => Date.now());
+  const waiting = session.restartState === 'waiting';
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [waiting]);
+  if (waiting) {
+    const seconds = Math.max(
+      0,
+      Math.ceil(((session.restartAt ?? now) - now) / 1000),
+    );
+    return (
+      <div className="restart-note restart-waiting" role="status">
+        <RotateCw size={13} />
+        Restarting in {seconds}s
+        {session.exitCode != null ? ` · exited ${session.exitCode}` : ''}
+      </div>
+    );
+  }
+  if (session.restartState === 'gave-up')
+    return (
+      <div className="restart-note restart-gave-up" role="status">
+        <X size={13} />
+        Stopped after {session.restartCount} failed restart
+        {session.restartCount === 1 ? '' : 's'}
+        {session.exitCode != null
+          ? ` · last exit code ${session.exitCode}`
+          : ''}
+      </div>
+    );
+  if (session.restartCount > 0 && session.status === 'running')
+    return (
+      <div className="restart-note">
+        <RotateCw size={13} />
+        Restarted after a failure · attempt {session.restartCount} of 3
+      </div>
+    );
+  return null;
 }
 
 function LogsDialog({
@@ -298,6 +370,9 @@ function LogsDialog({
         startedAt: selectedRun.startedAt,
         exitCode: selectedRun.exitCode,
         containment: 'job',
+        restartCount: 0,
+        restartState: 'idle',
+        restartAt: null,
       }
     : null;
   async function openFolder() {
@@ -566,6 +641,7 @@ export default function ProjectsPage() {
             {filtered.map((project) => {
               const session = projectSessions.get(project.id);
               const isRunning = session?.status === 'running';
+              const isWaiting = session?.restartState === 'waiting';
               const busy = busyProjects.includes(project.id);
               const metric = isRunning
                 ? resources.projects.find((p) => p.projectId === project.id)
@@ -582,9 +658,21 @@ export default function ProjectsPage() {
                         {project.directory}
                       </div>
                     </div>
-                    <Badge tone={isRunning ? 'success' : 'neutral'}>
+                    <Badge
+                      tone={
+                        isRunning
+                          ? 'success'
+                          : isWaiting
+                            ? 'warning'
+                            : 'neutral'
+                      }
+                    >
                       <i />
-                      {isRunning ? 'Running' : 'Stopped'}
+                      {isRunning
+                        ? 'Running'
+                        : isWaiting
+                          ? 'Restarting'
+                          : 'Stopped'}
                     </Badge>
                   </header>
                   <div className="project-command">
@@ -651,8 +739,24 @@ export default function ProjectsPage() {
                       </div>
                     ) : null}
                   </dl>
+                  {session ? <RestartNotice session={session} /> : null}
                   <div className="project-actions">
-                    {isRunning ? (
+                    {isWaiting ? (
+                      <button
+                        className="button button-stop"
+                        disabled={busy}
+                        onClick={() =>
+                          void workspace.projectAction(project.id, 'stop')
+                        }
+                      >
+                        {busy ? (
+                          <LoaderCircle size={13} className="spin" />
+                        ) : (
+                          <Square size={11} fill="currentColor" />
+                        )}
+                        Stop
+                      </button>
+                    ) : isRunning ? (
                       <>
                         <button
                           className="button button-stop"

@@ -112,7 +112,55 @@ impl ProjectStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::Shell;
+    use crate::models::{Restart, Shell};
+
+    #[test]
+    fn a_0_1_2_projects_file_loads_with_restart_defaulting_to_never() {
+        let root = std::env::temp_dir().join(format!("oluza-legacy-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("app")).unwrap();
+        let file = root.join("projects.json");
+        let id = uuid::Uuid::new_v4();
+        // Exactly the shape 0.1.2 wrote: no "restart" field.
+        fs::write(
+            &file,
+            format!(
+                r#"[
+  {{
+    "id": "{id}",
+    "name": "Old project",
+    "directory": {directory},
+    "command": "npm run dev",
+    "shell": "powershell"
+  }}
+]"#,
+                directory = serde_json::to_string(&root.join("app").to_string_lossy()).unwrap()
+            ),
+        )
+        .unwrap();
+        let mut store = ProjectStore::open(file.clone()).unwrap();
+        assert_eq!(store.load_error, None);
+        assert_eq!(store.projects.len(), 1);
+        assert_eq!(store.projects[0].restart, Restart::Never);
+        // Saving writes the new field, and a 0.2 file reads back.
+        let mut project = store.projects[0].clone();
+        project.restart = Restart::OnFailure;
+        store.save(project).unwrap();
+        assert!(fs::read_to_string(&file)
+            .unwrap()
+            .contains(r#""restart": "on-failure""#));
+        let reopened = ProjectStore::open(file.clone()).unwrap();
+        assert_eq!(reopened.projects[0].restart, Restart::OnFailure);
+        // Unknown fields are still rejected.
+        fs::write(
+            &file,
+            format!(
+                r#"[{{"id":"{id}","name":"x","directory":"C:\\","command":"x","shell":"cmd","surprise":1}}]"#
+            ),
+        )
+        .unwrap();
+        assert!(ProjectStore::open(file).unwrap().load_error.is_some());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn projects_survive_reopen_and_remove_never_deletes_directory() {
@@ -126,6 +174,7 @@ mod tests {
             directory: root.join("project").to_string_lossy().into(),
             command: "echo hello".into(),
             shell: Shell::Cmd,
+            restart: Restart::Never,
         };
         let mut store = ProjectStore::open(file.clone()).unwrap();
         store.save(project.clone()).unwrap();

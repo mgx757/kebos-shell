@@ -1144,6 +1144,25 @@ kbd {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.restart-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 12px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--paper-3);
+}
+.restart-waiting {
+  color: var(--amber);
+  background: var(--amber-wash);
+  border: 1px solid var(--amber-line);
+}
+.restart-gave-up {
+  color: var(--stop);
+  background: var(--stop-wash);
+}
 .project-actions {
   display: flex;
   align-items: center;

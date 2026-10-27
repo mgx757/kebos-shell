@@ -1,4 +1,5 @@
 export type Shell = 'powershell' | 'cmd';
+export type Restart = 'never' | 'on-failure';
 export type Permission = 'user' | 'administrator';
 export type Page = 'terminal' | 'sessions' | 'projects' | 'settings';
 export type Layout = 1 | 2 | 4;
@@ -15,6 +16,11 @@ export interface Session {
   startedAt: number;
   exitCode: number | null;
   containment: 'job' | 'best-effort';
+  /** Automatic restarts that led to this run. */
+  restartCount: number;
+  restartState: 'idle' | 'waiting' | 'gave-up';
+  /** When a waiting restart fires, in milliseconds since the Unix epoch. */
+  restartAt: number | null;
 }
 
 export interface Project {
@@ -23,6 +29,7 @@ export interface Project {
   directory: string;
   command: string;
   shell: Shell;
+  restart: Restart;
 }
 
 /** One saved run of a project (`list_project_logs`). Times are Unix seconds. */

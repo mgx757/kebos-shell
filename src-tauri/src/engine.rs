@@ -113,6 +113,10 @@ struct Process {
     remote: Mutex<Option<crate::admin::RemoteControl>>,
     output: Mutex<OutputBuffer>,
     stopping: AtomicBool,
+    /// Set by any explicit stop (Stop, Restart, removal, app shutdown) and never
+    /// cleared, so an exit can be told apart from a failure without looking at the
+    /// exit code a terminated process happens to report.
+    stop_requested: AtomicBool,
     log: Option<RunLog>,
     /// Declared last so it is dropped last: closing it kills whatever is left.
     #[cfg(windows)]
@@ -171,6 +175,64 @@ pub struct Engine {
     sink: EventSink,
     /// Where project runs are saved. Interactive sessions are never saved.
     logs: Option<Arc<LogStore>>,
+    exit_hook: Mutex<Option<ExitHook>>,
+}
+
+/// A session's process ended on its own or because it was stopped.
+pub struct ExitEvent {
+    pub session: SessionInfo,
+    /// The engine was asked to stop it (Stop, Restart, removal, app shutdown).
+    pub stop_requested: bool,
+}
+
+pub type ExitHook = Arc<dyn Fn(ExitEvent) + Send + Sync>;
+
+impl Engine {
+    /// Called from the process-watching thread, so the hook must not block.
+    pub fn set_exit_hook(&self, hook: ExitHook) {
+        *self.exit_hook.lock().unwrap() = Some(hook);
+    }
+
+    fn report_exit(&self, event: ExitEvent) {
+        let hook = self.exit_hook.lock().unwrap().clone();
+        if let Some(hook) = hook {
+            hook(event);
+        }
+    }
+
+    /// Updates a session's restart fields and tells the UI. `count` is left alone when `None`.
+    pub fn set_restart(&self, id: &str, count: Option<u32>, state: &str, at: Option<u64>) {
+        let Ok(process) = self.process(id) else {
+            return;
+        };
+        let mut info = process.info.lock().unwrap();
+        if let Some(count) = count {
+            info.restart_count = count;
+        }
+        info.restart_state = state.into();
+        info.restart_at = at;
+        (self.sink)(EngineEvent::Changed(info.clone()));
+    }
+
+    /// Ends any "waiting" restart shown on a project's sessions (the restart was cancelled).
+    pub fn clear_waiting_restart(&self, project_id: &str) {
+        let waiting: Vec<_> = self
+            .list()
+            .into_iter()
+            .filter(|s| s.project_id.as_deref() == Some(project_id) && s.restart_state == "waiting")
+            .map(|s| s.id)
+            .collect();
+        for id in waiting {
+            self.set_restart(&id, None, "idle", None);
+        }
+    }
+
+    /// Writes a dim status line into a session's output (and its saved log).
+    pub fn note_session(&self, id: &str, text: &str) {
+        if let Ok(process) = self.process(id) {
+            process.note(&self.sink, text);
+        }
+    }
 }
 
 impl Engine {
@@ -190,6 +252,7 @@ impl Engine {
             shutting_down: AtomicBool::new(false),
             sink,
             logs,
+            exit_hook: Mutex::new(None),
         })
     }
 
@@ -295,6 +358,9 @@ impl Engine {
             started_at: now(),
             exit_code: None,
             containment: if contained { "job" } else { "best-effort" }.into(),
+            restart_count: 0,
+            restart_state: "idle".into(),
+            restart_at: None,
         };
         // Only project runs are saved to disk; interactive sessions have no project.
         let (log, log_error) = match (&self.logs, &info.project_id, command) {
@@ -316,6 +382,7 @@ impl Engine {
             remote: Mutex::new(None),
             output: Mutex::new(OutputBuffer::default()),
             stopping: AtomicBool::new(false),
+            stop_requested: AtomicBool::new(false),
             log,
             #[cfg(windows)]
             job,
@@ -330,6 +397,7 @@ impl Engine {
         // closing a session) drops the Process and with it the Job handle.
         let output_process = Arc::downgrade(&process);
         let waiting = Arc::downgrade(&process);
+        let engine = Arc::downgrade(self);
         drop(process);
         let sink = self.sink.clone();
         thread::spawn(move || {
@@ -371,9 +439,17 @@ impl Engine {
                     info.status = "exited".into();
                     info.exit_code = Some(status.exit_code());
                     sink(EngineEvent::Changed(info.clone()));
+                    let exited = info.clone();
                     drop(info);
                     process.writer.lock().unwrap().take();
                     process.master.lock().unwrap().take();
+                    let stop_requested = process.stop_requested.load(Ordering::SeqCst);
+                    if let Some(engine) = engine.upgrade() {
+                        engine.report_exit(ExitEvent {
+                            session: exited,
+                            stop_requested,
+                        });
+                    }
                     break;
                 }
                 Err(_) => break,
@@ -424,6 +500,9 @@ impl Engine {
                 started_at: now(),
                 exit_code: None,
                 containment: "best-effort".into(),
+                restart_count: 0,
+                restart_state: "idle".into(),
+                restart_at: None,
             };
             let process = Arc::new(Process {
                 id: info.id.clone(),
@@ -434,6 +513,7 @@ impl Engine {
                 remote: Mutex::new(None),
                 output: Mutex::new(OutputBuffer::default()),
                 stopping: AtomicBool::new(false),
+                stop_requested: AtomicBool::new(false),
                 log: None,
                 job: None,
             });
@@ -549,6 +629,7 @@ impl Engine {
         if process.info.lock().unwrap().status != "running" {
             return Ok(());
         }
+        process.stop_requested.store(true, Ordering::SeqCst);
         if process.stopping.swap(true, Ordering::SeqCst) {
             return Err("This process is already stopping.".into());
         }

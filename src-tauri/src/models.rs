@@ -16,6 +16,15 @@ impl Shell {
     }
 }
 
+/// Whether a project run that fails is started again automatically.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Restart {
+    #[default]
+    Never,
+    OnFailure,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Project {
@@ -24,6 +33,9 @@ pub struct Project {
     pub directory: String,
     pub command: String,
     pub shell: Shell,
+    /// Absent from projects.json files written before 0.2.0.
+    #[serde(default)]
+    pub restart: Restart,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -42,10 +54,23 @@ pub struct SessionInfo {
     /// "job" when every process of the session is held by a Job Object, otherwise "best-effort".
     #[serde(default = "default_containment")]
     pub containment: String,
+    /// Automatic restarts that led to this run (0 for a run the user started).
+    #[serde(default)]
+    pub restart_count: u32,
+    /// "idle", "waiting" (a restart is scheduled) or "gave-up" (the limit was reached).
+    #[serde(default = "default_restart_state")]
+    pub restart_state: String,
+    /// When a waiting restart fires, in milliseconds since the Unix epoch.
+    #[serde(default)]
+    pub restart_at: Option<u64>,
 }
 
 fn default_containment() -> String {
     "best-effort".into()
+}
+
+fn default_restart_state() -> String {
+    "idle".into()
 }
 
 #[derive(Clone, Deserialize, Serialize)]

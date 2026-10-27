@@ -6,12 +6,16 @@ mod job;
 mod logs;
 mod models;
 mod monitor;
+mod restart;
 mod security;
 mod storage;
 
 use engine::{Engine, EngineEvent};
 use logs::{LogContents, LogStore, RunLogInfo};
-use models::{AppInfo, Bootstrap, OutputSnapshot, Project, ResourceSnapshot, SessionInfo, Shell};
+use models::{
+    AppInfo, Bootstrap, OutputSnapshot, Project, ResourceSnapshot, Restart, SessionInfo, Shell,
+};
+use restart::{Host, Policy, Supervisor};
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -23,6 +27,7 @@ struct AppState {
     engine: Arc<Engine>,
     store: Mutex<ProjectStore>,
     logs: Arc<LogStore>,
+    supervisor: Arc<Supervisor>,
     resources: Arc<Mutex<ResourceSnapshot>>,
     project_ops: Mutex<()>,
     home: String,
@@ -128,6 +133,7 @@ async fn save_project(
     {
         return Err("Stop the project before editing its launch settings.".into());
     }
+    state.supervisor.cancel(&project.id);
     state.store.lock().unwrap().save(project)
 }
 
@@ -143,6 +149,7 @@ async fn remove_project(state: State<'_, AppState>, id: String) -> Result<Vec<Pr
     if sessions.iter().any(|s| s.status == "running") {
         return Err("Stop the project before removing it.".into());
     }
+    state.supervisor.cancel(&id);
     let projects = state.store.lock().unwrap().remove(&id)?;
     for session in sessions {
         let _ = state.engine.close(&session.id);
@@ -229,12 +236,15 @@ fn start_project_inner(state: &AppState, id: &str) -> Result<SessionInfo, String
 #[tauri::command]
 async fn start_project(state: State<'_, AppState>, id: String) -> Result<SessionInfo, String> {
     let _operation = state.project_ops.lock().unwrap();
+    state.supervisor.cancel(&id);
     start_project_inner(&state, &id)
 }
 
 #[tauri::command]
 async fn stop_project(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let _operation = state.project_ops.lock().unwrap();
+    // Stop also cancels a restart that is waiting for its backoff to pass.
+    state.supervisor.cancel(&id);
     let session = state
         .engine
         .list()
@@ -249,6 +259,7 @@ async fn stop_project(state: State<'_, AppState>, id: String) -> Result<(), Stri
 #[tauri::command]
 async fn restart_project(state: State<'_, AppState>, id: String) -> Result<SessionInfo, String> {
     let _operation = state.project_ops.lock().unwrap();
+    state.supervisor.cancel(&id);
     let old: Vec<_> = state
         .engine
         .list()
@@ -259,6 +270,34 @@ async fn restart_project(state: State<'_, AppState>, id: String) -> Result<Sessi
         state.engine.close(&previous.id)?;
     }
     start_project_inner(&state, &id)
+}
+
+/// Lets the restart supervisor start projects the same way the Start button does.
+struct AppHost(tauri::AppHandle);
+
+impl Host for AppHost {
+    fn restart_setting(&self, project_id: &str) -> Option<Restart> {
+        let state = self.0.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        store
+            .projects
+            .iter()
+            .find(|p| p.id == project_id)
+            .map(|p| p.restart)
+    }
+
+    fn start_if(
+        &self,
+        project_id: &str,
+        wanted: &dyn Fn() -> bool,
+    ) -> Result<Option<SessionInfo>, String> {
+        let state = self.0.state::<AppState>();
+        let _operation = state.project_ops.lock().unwrap();
+        if !wanted() {
+            return Ok(None);
+        }
+        start_project_inner(&state, project_id).map(Some)
+    }
 }
 
 pub fn run() {
@@ -301,14 +340,17 @@ pub fn run() {
                 .map(PathBuf::from)
                 .filter(|p| p.is_dir())
                 .unwrap_or(std::env::current_dir()?);
+            let supervisor = Supervisor::install(&engine, Policy::default());
             app.manage(AppState {
                 engine,
                 store: Mutex::new(store),
                 logs,
+                supervisor: supervisor.clone(),
                 resources,
                 project_ops: Mutex::new(()),
                 home: home.to_string_lossy().into(),
             });
+            supervisor.attach_host(Arc::new(AppHost(app.handle().clone())));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

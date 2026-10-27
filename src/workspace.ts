@@ -86,6 +86,15 @@ export const workspace = {
                 s.id === session.id ? session : s,
               ),
             });
+          else if (session.projectId) {
+            // An automatic restart creates a new session for a project we know.
+            // A newer start time keeps late events of an already replaced run out.
+            const current = state.sessions.find(
+              (s) => s.projectId === session.projectId,
+            );
+            if (current && session.startedAt > current.startedAt)
+              upsertSession(session);
+          }
         },
         (resources) => update({ resources }),
       );
