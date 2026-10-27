@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "date": "2026-10-27T10:02:27.345Z",
+  "date": "2026-10-27T10:05:29.877Z",
   "checks": [
     "Native PowerShell input/output through Tauri IPC and xterm keyboard",
     "Create PowerShell/CMD sessions, split four, assign independent PTYs",
@@ -10,5 +10,5 @@
     "Restricted permission rejected; Administrator UAC availability and security status rendered",
     "Graceful app cleanup, restart persistence, edit, remove without deleting files"
   ],
-  "artifacts": "D:\\myprojects2\\oluza-shell\\test-results\\native-1793095334846"
+  "artifacts": "D:\\myprojects2\\oluza-shell\\test-results\\native-1793095514890"
 }

@@ -1,6 +1,6 @@
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -52,7 +52,10 @@ try {
   const data = await page.evaluate(() =>
     window.__TAURI_INTERNALS__.invoke('bootstrap'),
   );
-  assert.equal(data.info.version, '0.1.1');
+  assert.equal(
+    data.info.version,
+    JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version,
+  );
   const id = data.sessions.find((s) => !s.projectId).id;
   await page.locator('.xterm-helper-textarea').focus();
   await page.keyboard.type("Write-Output 'OLUZA_RELEASE_OK'");
