@@ -5,6 +5,8 @@ import type {
   OutputEvent,
   OutputSnapshot,
   Project,
+  ProjectLogContents,
+  ProjectLogRun,
   Resources,
   Session,
   Shell,
@@ -43,6 +45,12 @@ export const api = {
   startProject: (id: string) => call<Session>('start_project', { id }),
   stopProject: (id: string) => call<void>('stop_project', { id }),
   restartProject: (id: string) => call<Session>('restart_project', { id }),
+  listProjectLogs: (projectId: string) =>
+    call<ProjectLogRun[]>('list_project_logs', { projectId }),
+  readProjectLog: (projectId: string, logId: string) =>
+    call<ProjectLogContents>('read_project_log', { projectId, logId }),
+  openProjectLogFolder: (projectId: string) =>
+    call<void>('open_project_log_folder', { projectId }),
 };
 
 type OutputListener = (chunk: OutputEvent['chunk']) => void;

@@ -2048,6 +2048,25 @@ kbd {
   align-items: center;
   gap: 8px;
 }
+.log-picker {
+  min-width: 0;
+  max-width: 340px;
+  margin-left: 6px;
+  padding: 4px 24px 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+  background: var(--ink-2)
+    linear-gradient(45deg, transparent 50%, var(--paper-3) 50%) no-repeat
+    calc(100% - 10px) 52% / 4px 4px;
+  appearance: none;
+  cursor: pointer;
+  text-overflow: ellipsis;
+  field-sizing: content;
+}
+.log-picker option {
+  background: var(--ink-3);
+}
 .logs-container {
   flex: 1;
   min-height: 0;

@@ -71,8 +71,8 @@ export default function SettingsPage() {
                 <p>
                   AppContainer and restricted tokens are not implemented yet.
                   Every session runs in a Windows Job Object, so closing or
-                  stopping it ends everything it started; this is cleanup, not
-                  a security boundary.
+                  stopping it ends everything it started; this is cleanup, not a
+                  security boundary.
                 </p>
               </div>
               <Badge>Not available</Badge>
@@ -82,10 +82,9 @@ export default function SettingsPage() {
             <Info size={18} />
             <p>
               A working directory sets where a shell starts — it doesn’t limit
-              which files a command can reach. Commands run with the
-              permissions of their Windows process, and administrator sessions
-              run in a separate elevated host. Only run commands and projects
-              you trust.
+              which files a command can reach. Commands run with the permissions
+              of their Windows process, and administrator sessions run in a
+              separate elevated host. Only run commands and projects you trust.
             </p>
           </div>
         </section>
@@ -103,10 +102,22 @@ export default function SettingsPage() {
               </code>
             </div>
           </div>
+          <div className="storage-card">
+            <HardDrive size={20} />
+            <div>
+              <strong>Saved project logs</strong>
+              <p>
+                Project runs are saved next to the project definitions, in a
+                logs folder per project: the last 20 runs, up to 20 MiB each and
+                200 MiB per project. Removing a project deletes its logs.
+                Interactive terminal sessions are never written to disk.
+              </p>
+            </div>
+          </div>
           <p className="page-note">
-            Each process keeps up to 512 KiB of output in memory. Output and
-            running sessions are cleared when the app closes; project
-            definitions are kept.
+            Each process also keeps up to 512 KiB of output in memory. Running
+            sessions and terminal output are cleared when the app closes;
+            project definitions and saved project logs are kept.
           </p>
           {info?.storageError ? (
             <div className="inline-error" role="alert">

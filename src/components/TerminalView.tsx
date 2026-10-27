@@ -16,6 +16,10 @@ interface Props {
   sessions?: Session[];
   readOnly?: boolean;
   closable?: boolean;
+  /** Saved output to show instead of the live session (past runs in Logs). */
+  replay?: string;
+  /** Replaces the "Process exited" line under a read-only terminal. */
+  note?: string;
 }
 
 /* Warm palette matched to the ink / paper / amber identity. */
@@ -59,6 +63,8 @@ export default function TerminalView({
   sessions = [],
   readOnly = false,
   closable = false,
+  replay,
+  note,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
@@ -113,33 +119,39 @@ export default function TerminalView({
       lastSeq = chunk.seq;
       term.write(new Uint8Array(chunk.data));
     };
-    const unsubscribe = subscribeOutput(id, (chunk) => {
-      if (live) write(chunk);
-      else pending.push(chunk);
-    });
-    api
-      .output(id)
-      .then((snapshot) => {
-        if (disposed) return;
-        if (snapshot.truncated)
-          term.writeln(
-            '\x1b[90m[Earlier output was trimmed from the 512 KiB history.]\x1b[0m',
-          );
-        [...snapshot.chunks, ...pending]
-          .sort((a, b) => a.seq - b.seq)
-          .forEach(write);
-        pending = [];
-        live = true;
-      })
-      .catch((error) => {
-        if (!disposed) {
-          term.writeln(
-            `\x1b[31mCould not load output: ${String(error)}\x1b[0m`,
-          );
-          pending.forEach(write);
+    // A replay shows saved text and has no live process behind it.
+    const unsubscribe =
+      replay !== undefined
+        ? () => {}
+        : subscribeOutput(id, (chunk) => {
+            if (live) write(chunk);
+            else pending.push(chunk);
+          });
+    if (replay !== undefined) term.write(replay);
+    else
+      api
+        .output(id)
+        .then((snapshot) => {
+          if (disposed) return;
+          if (snapshot.truncated)
+            term.writeln(
+              '\x1b[90m[Earlier output was trimmed from the 512 KiB history.]\x1b[0m',
+            );
+          [...snapshot.chunks, ...pending]
+            .sort((a, b) => a.seq - b.seq)
+            .forEach(write);
+          pending = [];
           live = true;
-        }
-      });
+        })
+        .catch((error) => {
+          if (!disposed) {
+            term.writeln(
+              `\x1b[31mCould not load output: ${String(error)}\x1b[0m`,
+            );
+            pending.forEach(write);
+            live = true;
+          }
+        });
     const input = term.onData((data) => {
       if (!runningRef.current) return;
       inputChain = inputChain
@@ -215,7 +227,7 @@ export default function TerminalView({
       fitRef.current = null;
       term.dispose();
     };
-  }, [id, readOnly, copy]);
+  }, [id, readOnly, copy, replay]);
 
   useEffect(() => {
     if (shown) {
@@ -308,10 +320,10 @@ export default function TerminalView({
           </span>
         </footer>
       ) : null}
-      {readOnly && session.status === 'exited' ? (
+      {readOnly && (note || session.status === 'exited') ? (
         <div className="log-exit">
           <Check size={13} />
-          Process exited with code {session.exitCode ?? 'unknown'}.
+          {note ?? `Process exited with code ${session.exitCode ?? 'unknown'}.`}
         </div>
       ) : null}
     </section>

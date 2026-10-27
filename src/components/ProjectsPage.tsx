@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
   Check,
@@ -19,9 +19,9 @@ import {
   X,
 } from 'lucide-react';
 import type { FormEvent } from 'react';
-import { desktop } from '../api';
+import { api, desktop } from '../api';
 import { formatMemory, shellLabel } from '../types';
-import type { Project, Session, Shell } from '../types';
+import type { Project, ProjectLogRun, Session, Shell } from '../types';
 import { workspace, useWorkspace } from '../workspace';
 import { Badge, IconButton, Modal, ShellIcon, StripeMeter } from './ui';
 import TerminalView from './TerminalView';
@@ -190,6 +190,30 @@ function ProjectDialog({
   );
 }
 
+function formatDuration(seconds: number) {
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60)
+    return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`;
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+}
+
+function runLabel(run: ProjectLogRun) {
+  const started = new Date(run.startedAt * 1000).toLocaleString();
+  if (run.interrupted) return `${started} · Interrupted`;
+  if (run.endedAt === null) return `${started} · In progress`;
+  return `${started} · ${formatDuration(Math.max(0, run.endedAt - run.startedAt))} · exit ${run.exitCode ?? '—'}`;
+}
+
+function runNote(run: ProjectLogRun) {
+  if (run.interrupted)
+    return 'Interrupted: the app closed before this run ended.';
+  const code = `Saved log · exit code ${run.exitCode ?? 'unknown'}`;
+  return run.truncated
+    ? `${code} · output stopped at the size limit and the rest was not saved`
+    : code;
+}
+
 function LogsDialog({
   project,
   session,
@@ -199,6 +223,90 @@ function LogsDialog({
   session: Session | undefined;
   onClose: () => void;
 }) {
+  const [runs, setRuns] = useState<ProjectLogRun[]>([]);
+  const [choice, setChoice] = useState('current');
+  const [saved, setSaved] = useState<{
+    logId: string;
+    text: string;
+    error?: string;
+  } | null>(null);
+  const sessionId = session?.id;
+  const status = session?.status;
+  useEffect(() => {
+    let cancelled = false;
+    const load = () =>
+      api
+        .listProjectLogs(project.id)
+        .then((list) => {
+          if (!cancelled) setRuns(list);
+        })
+        .catch(() => {});
+    void load();
+    // A run's metadata is finished a moment after its process exits.
+    const retry = setTimeout(() => void load(), 900);
+    return () => {
+      cancelled = true;
+      clearTimeout(retry);
+    };
+  }, [project.id, sessionId, status]);
+  // The current run is shown live, not from its file.
+  const past = runs.filter(
+    (run) => !sessionId || !run.logId.endsWith(sessionId),
+  );
+  const selected =
+    choice === 'current' && session
+      ? 'current'
+      : past.some((run) => run.logId === choice)
+        ? choice
+        : session
+          ? 'current'
+          : (past[0]?.logId ?? null);
+  const selectedRun = past.find((run) => run.logId === selected);
+  const selectedLogId = selectedRun?.logId;
+  useEffect(() => {
+    if (!selectedLogId) return;
+    let cancelled = false;
+    api
+      .readProjectLog(project.id, selectedLogId)
+      .then((contents) => {
+        if (cancelled) return;
+        setSaved({
+          logId: selectedLogId,
+          text: contents.truncatedHead
+            ? `\x1b[90m[Showing only the last 2 MiB of this log.]\x1b[0m\r\n${contents.text}`
+            : contents.text,
+        });
+      })
+      .catch((error) => {
+        if (!cancelled)
+          setSaved({ logId: selectedLogId, text: '', error: String(error) });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [project.id, selectedLogId]);
+  const replaySession: Session | null = selectedRun
+    ? {
+        id: selectedRun.logId,
+        name: project.name,
+        shell: selectedRun.shell,
+        directory: project.directory,
+        permission: 'user',
+        status: 'exited',
+        pid: null,
+        projectId: project.id,
+        startedAt: selectedRun.startedAt,
+        exitCode: selectedRun.exitCode,
+        containment: 'job',
+      }
+    : null;
+  async function openFolder() {
+    try {
+      await api.openProjectLogFolder(project.id);
+    } catch (error) {
+      workspace.notify(String(error), true);
+    }
+  }
   return (
     <Modal
       wide
@@ -210,19 +318,68 @@ function LogsDialog({
         <span>
           <ShellIcon small cmd={project.shell === 'cmd'} />
           {shellLabel(project.shell)}
+          {session || past.length ? (
+            <select
+              className="log-picker"
+              aria-label="Run"
+              value={selected ?? ''}
+              onChange={(event) => setChoice(event.target.value)}
+            >
+              {session ? <option value="current">Current run</option> : null}
+              {past.map((run) => (
+                <option value={run.logId} key={run.logId}>
+                  {runLabel(run)}
+                </option>
+              ))}
+            </select>
+          ) : null}
         </span>
-        {session ? (
-          <Badge tone={session.status === 'running' ? 'success' : 'neutral'}>
-            <i />
-            {session.status === 'running' ? 'Running' : 'Stopped'}
-          </Badge>
-        ) : (
-          <Badge>No runs yet</Badge>
-        )}
+        <span>
+          {session ? (
+            <Badge tone={session.status === 'running' ? 'success' : 'neutral'}>
+              <i />
+              {session.status === 'running' ? 'Running' : 'Stopped'}
+            </Badge>
+          ) : (
+            <Badge>No runs yet</Badge>
+          )}
+          <button
+            className="button button-secondary"
+            disabled={!desktop}
+            onClick={() => void openFolder()}
+          >
+            <FolderOpen size={14} />
+            Open log folder
+          </button>
+        </span>
       </div>
       <div className="logs-container">
-        {session ? (
+        {selected === 'current' && session ? (
           <TerminalView key={session.id} session={session} shown readOnly />
+        ) : selectedRun && replaySession ? (
+          saved?.logId === selectedRun.logId ? (
+            saved.error ? (
+              <div className="empty-state compact">
+                <FileText size={28} />
+                <h2>Could not open this log</h2>
+                <p>{saved.error}</p>
+              </div>
+            ) : (
+              <TerminalView
+                key={selectedRun.logId}
+                session={replaySession}
+                shown
+                readOnly
+                replay={saved.text}
+                note={runNote(selectedRun)}
+              />
+            )
+          ) : (
+            <div className="empty-state compact">
+              <LoaderCircle size={22} className="spin" />
+              <p>Loading saved log…</p>
+            </div>
+          )
         ) : (
           <div className="empty-state compact">
             <FileText size={28} />
@@ -240,8 +397,9 @@ function LogsDialog({
         )}
       </div>
       <div className="modal-note">
-        Select text and press Ctrl+Shift+C to copy. Output is kept for the
-        current run.
+        Select text and press Ctrl+Shift+C to copy. Project runs are saved to
+        disk (the last 20 runs, up to 200 MiB per project). Interactive
+        terminals are never saved.
       </div>
     </Modal>
   );
@@ -352,13 +510,19 @@ export default function ProjectsPage() {
               {measured ? resources.processCount : '—'}
             </span>
             <span className="sys-foot">
-              {measured ? 'Sampled every 2 seconds' : 'Waiting for the desktop app'}
+              {measured
+                ? 'Sampled every 2 seconds'
+                : 'Waiting for the desktop app'}
             </span>
           </div>
         </section>
 
         <div className="project-toolbar">
-          <div className="filter-tabs" role="group" aria-label="Project filters">
+          <div
+            className="filter-tabs"
+            role="group"
+            aria-label="Project filters"
+          >
             {(['all', 'running', 'stopped'] as const).map((value) => (
               <button
                 key={value}
@@ -475,7 +639,9 @@ export default function ProjectsPage() {
                     <div>
                       <dt>Memory</dt>
                       <dd>
-                        {isRunning && metric ? formatMemory(metric.memory) : '—'}
+                        {isRunning && metric
+                          ? formatMemory(metric.memory)
+                          : '—'}
                       </dd>
                     </div>
                     {isRunning ? (
@@ -573,7 +739,8 @@ export default function ProjectsPage() {
         ) : (
           <div className="empty-state projects-empty">
             <div className="empty-prompt" aria-hidden="true">
-              <span>&gt;</span> npm run dev<i />
+              <span>&gt;</span> npm run dev
+              <i />
             </div>
             <h2>A home for every project.</h2>
             <p>
@@ -590,8 +757,8 @@ export default function ProjectsPage() {
           </div>
         )}
         <p className="page-note">
-          CPU, memory and process count per project cover the whole process
-          tree started from it.{' '}
+          CPU, memory and process count per project cover the whole process tree
+          started from it.{' '}
           <button
             className="text-link"
             onClick={() => workspace.navigate('settings')}
@@ -625,8 +792,8 @@ export default function ProjectsPage() {
           >
             <div className="confirm-body">
               <p>
-                The folder and its files stay on disk. You can add the project
-                again at any time.
+                The folder and its files stay on disk. The project’s saved run
+                logs are deleted. You can add the project again at any time.
               </p>
             </div>
             <div className="form-footer">

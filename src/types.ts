@@ -25,6 +25,24 @@ export interface Project {
   shell: Shell;
 }
 
+/** One saved run of a project (`list_project_logs`). Times are Unix seconds. */
+export interface ProjectLogRun {
+  logId: string;
+  startedAt: number;
+  endedAt: number | null;
+  exitCode: number | null;
+  bytes: number;
+  truncated: boolean;
+  command: string;
+  shell: Shell;
+  interrupted: boolean;
+}
+
+export interface ProjectLogContents {
+  text: string;
+  truncatedHead: boolean;
+}
+
 export interface ProjectResource {
   projectId: string;
   pid: number;

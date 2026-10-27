@@ -3,12 +3,14 @@ mod admin;
 mod engine;
 #[cfg(windows)]
 mod job;
+mod logs;
 mod models;
 mod monitor;
 mod security;
 mod storage;
 
 use engine::{Engine, EngineEvent};
+use logs::{LogContents, LogStore, RunLogInfo};
 use models::{AppInfo, Bootstrap, OutputSnapshot, Project, ResourceSnapshot, SessionInfo, Shell};
 use std::{
     path::PathBuf,
@@ -20,6 +22,7 @@ use tauri::{Emitter, Manager, State};
 struct AppState {
     engine: Arc<Engine>,
     store: Mutex<ProjectStore>,
+    logs: Arc<LogStore>,
     resources: Arc<Mutex<ResourceSnapshot>>,
     project_ops: Mutex<()>,
     home: String,
@@ -144,7 +147,49 @@ async fn remove_project(state: State<'_, AppState>, id: String) -> Result<Vec<Pr
     for session in sessions {
         let _ = state.engine.close(&session.id);
     }
+    // The project is already gone from projects.json, so a log folder that cannot
+    // be deleted is reported rather than failing the removal.
+    if let Err(error) = state.logs.remove_project(&id) {
+        eprintln!("{error}");
+    }
     Ok(projects)
+}
+
+#[tauri::command]
+async fn list_project_logs(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> Result<Vec<RunLogInfo>, String> {
+    state.logs.list(&project_id)
+}
+
+#[tauri::command]
+async fn read_project_log(
+    state: State<'_, AppState>,
+    project_id: String,
+    log_id: String,
+) -> Result<LogContents, String> {
+    state.logs.read(&project_id, &log_id)
+}
+
+/// Opens only the project's own log folder in Explorer. The path is built by the
+/// backend from a validated project ID, so the window needs no shell or opener
+/// permission and cannot ask for any other location.
+#[tauri::command]
+async fn open_project_log_folder(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> Result<(), String> {
+    let folder = state.logs.folder(&project_id)?;
+    let explorer = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+        .join("explorer.exe");
+    std::process::Command::new(explorer)
+        .arg(folder)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Cannot open Explorer: {e}"))
 }
 
 fn start_project_inner(state: &AppState, id: &str) -> Result<SessionInfo, String> {
@@ -224,20 +269,27 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let handle = app.handle().clone();
-            let engine = Engine::new(Arc::new(move |event| match event {
-                EngineEvent::Output(output) => {
-                    let _ = handle.emit_to("main", "terminal-output", output);
-                }
-                EngineEvent::Changed(session) => {
-                    let _ = handle.emit_to("main", "session-changed", session);
-                }
-            }));
             let data = app.path().app_data_dir()?;
             #[cfg(debug_assertions)]
             let data = std::env::var_os("OLUZA_SHELL_TEST_DATA_DIR")
                 .map(PathBuf::from)
                 .unwrap_or(data);
+            // Before any run can start: whatever is unfinished on disk is from a
+            // previous app instance that died.
+            let logs = Arc::new(LogStore::new(data.join("logs")));
+            logs.recover_and_prune();
+            let handle = app.handle().clone();
+            let engine = Engine::with_logs(
+                Arc::new(move |event| match event {
+                    EngineEvent::Output(output) => {
+                        let _ = handle.emit_to("main", "terminal-output", output);
+                    }
+                    EngineEvent::Changed(session) => {
+                        let _ = handle.emit_to("main", "session-changed", session);
+                    }
+                }),
+                logs.clone(),
+            );
             let store =
                 ProjectStore::open(data.join("projects.json")).map_err(std::io::Error::other)?;
             let resources = Arc::new(Mutex::new(ResourceSnapshot::default()));
@@ -252,6 +304,7 @@ pub fn run() {
             app.manage(AppState {
                 engine,
                 store: Mutex::new(store),
+                logs,
                 resources,
                 project_ops: Mutex::new(()),
                 home: home.to_string_lossy().into(),
@@ -269,7 +322,10 @@ pub fn run() {
             remove_project,
             start_project,
             stop_project,
-            restart_project
+            restart_project,
+            list_project_logs,
+            read_project_log,
+            open_project_log_folder
         ])
         .build(tauri::generate_context!())
         .expect("Unable to launch OLUZA Shell");

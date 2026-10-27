@@ -1,3 +1,4 @@
+use crate::logs::{LogStore, RunLog};
 use crate::models::{OutputChunk, OutputEvent, OutputSnapshot, SessionInfo, Shell};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use std::{
@@ -112,6 +113,7 @@ struct Process {
     remote: Mutex<Option<crate::admin::RemoteControl>>,
     output: Mutex<OutputBuffer>,
     stopping: AtomicBool,
+    log: Option<RunLog>,
     /// Declared last so it is dropped last: closing it kills whatever is left.
     #[cfg(windows)]
     job: Option<crate::job::Job>,
@@ -142,6 +144,9 @@ impl Drop for Process {
 impl Process {
     /// Stores output and forwards it to the UI.
     fn publish(&self, sink: &EventSink, bytes: &[u8]) {
+        if let Some(log) = &self.log {
+            log.write(bytes);
+        }
         let chunk = self.output.lock().unwrap().push(bytes);
         sink(EngineEvent::Output(OutputEvent {
             id: self.id.clone(),
@@ -164,16 +169,27 @@ pub struct Engine {
     pending: AtomicUsize,
     pub shutting_down: AtomicBool,
     sink: EventSink,
+    /// Where project runs are saved. Interactive sessions are never saved.
+    logs: Option<Arc<LogStore>>,
 }
 
 impl Engine {
     pub fn new(sink: EventSink) -> Arc<Self> {
+        Self::build(sink, None)
+    }
+
+    pub fn with_logs(sink: EventSink, logs: Arc<LogStore>) -> Arc<Self> {
+        Self::build(sink, Some(logs))
+    }
+
+    fn build(sink: EventSink, logs: Option<Arc<LogStore>>) -> Arc<Self> {
         Arc::new(Self {
             processes: Mutex::new(HashMap::new()),
             counter: AtomicUsize::new(0),
             pending: AtomicUsize::new(0),
             shutting_down: AtomicBool::new(false),
             sink,
+            logs,
         })
     }
 
@@ -280,6 +296,16 @@ impl Engine {
             exit_code: None,
             containment: if contained { "job" } else { "best-effort" }.into(),
         };
+        // Only project runs are saved to disk; interactive sessions have no project.
+        let (log, log_error) = match (&self.logs, &info.project_id, command) {
+            (Some(logs), Some(project_id), Some(command)) => {
+                match logs.start_run(project_id, &info.id, info.started_at, command, shell) {
+                    Ok(log) => (Some(log), None),
+                    Err(error) => (None, Some(error)),
+                }
+            }
+            _ => (None, None),
+        };
         let process = Arc::new(Process {
             id: info.id.clone(),
             info: Mutex::new(info.clone()),
@@ -290,11 +316,15 @@ impl Engine {
             remote: Mutex::new(None),
             output: Mutex::new(OutputBuffer::default()),
             stopping: AtomicBool::new(false),
+            log,
             #[cfg(windows)]
             job,
         });
         processes.insert(info.id.clone(), process.clone());
         drop(processes);
+        if let Some(error) = log_error {
+            process.note(&self.sink, &format!("this run is not being saved: {error}"));
+        }
         (self.sink)(EngineEvent::Changed(info.clone()));
         // The helper threads hold only weak references, so dropping the Engine (or
         // closing a session) drops the Process and with it the Job handle.
@@ -334,6 +364,9 @@ impl Engine {
             let result = process.child.lock().unwrap().as_mut().unwrap().try_wait();
             match result {
                 Ok(Some(status)) => {
+                    if let Some(log) = &process.log {
+                        log.finish(Some(status.exit_code()));
+                    }
                     let mut info = process.info.lock().unwrap();
                     info.status = "exited".into();
                     info.exit_code = Some(status.exit_code());
@@ -401,6 +434,7 @@ impl Engine {
                 remote: Mutex::new(None),
                 output: Mutex::new(OutputBuffer::default()),
                 stopping: AtomicBool::new(false),
+                log: None,
                 job: None,
             });
             let target = process.clone();
@@ -845,6 +879,63 @@ mod tests {
             )
             .unwrap();
         (engine, session)
+    }
+
+    #[test]
+    fn project_runs_are_saved_and_interactive_sessions_never_are() {
+        let root = std::env::temp_dir().join(format!("oluza-engine-logs-{}", uuid::Uuid::new_v4()));
+        let logs = Arc::new(LogStore::new(root.clone()));
+        let engine = Engine::with_logs(Arc::new(|_| {}), logs.clone());
+        let directory = std::env::temp_dir().to_string_lossy().into_owned();
+        let interactive = engine
+            .spawn(Shell::Powershell, &directory, None, None, None)
+            .unwrap();
+        engine
+            .write(&interactive.id, "echo INTERACTIVE_SECRET\r")
+            .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while !output_text(&engine, &interactive.id).contains("INTERACTIVE_SECRET")
+            && std::time::Instant::now() < deadline
+        {
+            thread::sleep(Duration::from_millis(100));
+        }
+        engine.close(&interactive.id).unwrap();
+        assert!(!root.exists(), "an interactive session created log files");
+
+        let project = uuid::Uuid::new_v4().to_string();
+        let session = engine
+            .spawn(
+                Shell::Powershell,
+                &directory,
+                Some("Write-Output 'LOGGED_OK'; exit 5"),
+                Some(project.clone()),
+                None,
+            )
+            .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let run = loop {
+            if let Some(run) = logs
+                .list(&project)
+                .unwrap()
+                .into_iter()
+                .find(|r| r.meta.ended_at.is_some())
+            {
+                break run;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "run never finished: {}",
+                output_text(&engine, &session.id)
+            );
+            thread::sleep(Duration::from_millis(100));
+        };
+        assert_eq!(run.meta.exit_code, Some(5));
+        assert!(run.log_id.ends_with(&session.id));
+        let saved = logs.read(&project, &run.log_id).unwrap();
+        assert!(saved.text.contains("LOGGED_OK"), "{}", saved.text);
+        assert!(!saved.text.contains("INTERACTIVE_SECRET"));
+        engine.shutdown();
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
