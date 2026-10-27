@@ -3,11 +3,21 @@ use crate::{
     models::{ProjectResource, ResourceSnapshot},
 };
 use std::{
+    collections::HashMap,
     sync::{atomic::Ordering, Arc, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+/// Share of the whole machine used by `cpu_time` over `wall`, in percent.
+fn cpu_percent(cpu_time: Duration, wall: Duration, cpus: usize) -> f32 {
+    let capacity = wall.as_secs_f64() * cpus.max(1) as f64;
+    if capacity <= 0.0 {
+        return 0.0;
+    }
+    (cpu_time.as_secs_f64() / capacity * 100.0).min(100.0) as f32
+}
 
 pub fn start(
     engine: &Arc<Engine>,
@@ -17,6 +27,8 @@ pub fn start(
     let weak = Arc::downgrade(engine);
     thread::spawn(move || {
         let mut system = System::new();
+        // Last (cumulative job CPU time, sample instant) per session.
+        let mut previous: HashMap<String, (Duration, Instant)> = HashMap::new();
         loop {
             let Some(engine) = weak.upgrade() else {
                 break;
@@ -24,6 +36,18 @@ pub fn start(
             if engine.shutting_down.load(Ordering::Relaxed) {
                 break;
             }
+            // The job's PIDs are read before the process table is refreshed, so every
+            // PID in a tree is already in the table when its memory is summed.
+            let sampled = Instant::now();
+            let running: Vec<_> = engine
+                .list()
+                .into_iter()
+                .filter(|s| s.status == "running" && s.project_id.is_some())
+                .map(|s| {
+                    let tree = engine.tree_usage(&s.id);
+                    (s, tree)
+                })
+                .collect();
             system.refresh_cpu_usage();
             system.refresh_memory();
             system.refresh_processes_specifics(
@@ -31,19 +55,46 @@ pub fn start(
                 true,
                 ProcessRefreshKind::nothing().with_cpu().with_memory(),
             );
-            let projects = engine
-                .list()
-                .iter()
-                .filter(|s| s.status == "running")
-                .filter_map(|session| {
+            let cpus = system.cpus().len().max(1);
+            previous.retain(|id, _| running.iter().any(|(s, _)| &s.id == id));
+            let projects = running
+                .into_iter()
+                .filter_map(|(session, tree)| {
                     let project_id = session.project_id.as_ref()?;
                     let pid = session.pid?;
-                    let process = system.process(Pid::from_u32(pid))?;
+                    let main = system.process(Pid::from_u32(pid))?;
+                    // Whole-tree numbers come from the session's Job Object. Without one
+                    // (or if it can't be queried) only the main process is measured.
+                    let Some(tree) = tree else {
+                        previous.remove(&session.id);
+                        return Some(ProjectResource {
+                            project_id: project_id.clone(),
+                            pid,
+                            cpu: main.cpu_usage() / cpus as f32,
+                            memory: main.memory(),
+                            process_count: 1,
+                        });
+                    };
+                    let cpu = match previous.insert(session.id.clone(), (tree.cpu_time, sampled)) {
+                        Some((before, at)) => cpu_percent(
+                            tree.cpu_time.saturating_sub(before),
+                            sampled.duration_since(at),
+                            cpus,
+                        ),
+                        None => 0.0,
+                    };
+                    let memory = tree
+                        .pids
+                        .iter()
+                        .filter_map(|&id| system.process(Pid::from_u32(id)))
+                        .map(|p| p.memory())
+                        .sum();
                     Some(ProjectResource {
                         project_id: project_id.clone(),
                         pid,
-                        cpu: process.cpu_usage() / system.cpus().len().max(1) as f32,
-                        memory: process.memory(),
+                        cpu,
+                        memory,
+                        process_count: tree.pids.len(),
                     })
                 })
                 .collect();
@@ -61,4 +112,70 @@ pub fn start(
             thread::sleep(Duration::from_secs(2));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::Shell;
+    use std::time::Instant;
+
+    #[test]
+    fn cpu_percent_is_share_of_all_logical_cpus() {
+        let one_second = Duration::from_secs(1);
+        assert_eq!(cpu_percent(Duration::from_millis(500), one_second, 1), 50.0);
+        assert_eq!(cpu_percent(Duration::from_secs(2), one_second, 4), 50.0);
+        assert_eq!(cpu_percent(one_second, Duration::ZERO, 4), 0.0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn project_metrics_cover_the_whole_tree() {
+        let engine = Engine::new(Arc::new(|_| {}));
+        let snapshot = Arc::new(Mutex::new(ResourceSnapshot::default()));
+        start(&engine, snapshot.clone(), |_| {});
+        let hidden = "Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','Start-Sleep 60'";
+        let command = format!("{hidden}; {hidden}; Start-Sleep 60");
+        let root = std::env::temp_dir().to_string_lossy().into_owned();
+        let session = engine
+            .spawn(
+                Shell::Powershell,
+                &root,
+                Some(&command),
+                Some("metrics-test".into()),
+                None,
+            )
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let found = loop {
+            let found = snapshot
+                .lock()
+                .unwrap()
+                .projects
+                .iter()
+                .find(|p| p.project_id == "metrics-test" && p.process_count >= 3)
+                .cloned();
+            if found.is_some() || Instant::now() > deadline {
+                break found;
+            }
+            thread::sleep(Duration::from_millis(250));
+        };
+        let tree = found.expect("tree of at least three processes was never reported");
+        let mut system = System::new();
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing().with_memory(),
+        );
+        let shell_alone = system
+            .process(Pid::from_u32(session.pid.unwrap()))
+            .unwrap()
+            .memory();
+        assert!(
+            tree.memory > shell_alone,
+            "tree {} should exceed the main shell alone {shell_alone}",
+            tree.memory
+        );
+        engine.shutdown();
+    }
 }

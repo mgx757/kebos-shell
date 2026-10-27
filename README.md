@@ -34,7 +34,7 @@ The Windows executable is written to `src-tauri/target/release/oluza-shell.exe`.
 - A Sessions directory with process IDs, shell, actual permission status, and open/close controls.
 - Add, edit, start, stop, restart, inspect logs, and remove local projects. Definitions are saved in `%APPDATA%\com.oluza.shell\projects.json`. The exact location appears in Settings & Security.
 - Native directory picker and validation of project paths, names, and commands.
-- System CPU, RAM, total RAM and process count, sampled approximately every two seconds on Projects. Project metrics cover the **main shell process only** and CPU is normalized to total system capacity.
+- System CPU, RAM, total RAM and process count, sampled approximately every two seconds on Projects. Project metrics cover the **whole process tree** in the project's Job Object: CPU is the change in the job's CPU time divided by wall time and logical CPUs, memory is the sum over every process in the job, and the card shows the process count. Sessions without a job (including elevated ones, whose job lives in the elevated host) fall back to measuring the main shell process only.
 - Live project logs, including stdout and stderr, displayed through the same ANSI terminal renderer.
 - Explicit app-close confirmation while processes are running, followed by process cleanup.
 - Per-session Administrator mode for PowerShell and CMD through actual Windows UAC. The terminal workspace header has been removed to leave more room for the terminal in v0.1.1.
@@ -128,4 +128,4 @@ src-tauri/src/
   models.rs                Serialized IPC data contracts
 ```
 
-Deferred: sandbox isolation, whole-process-tree metrics, persistent logs, session restoration, GPU, WSL, SSH, AI, and cloud sync.
+Deferred: sandbox isolation, persistent logs, session restoration, GPU, WSL, SSH, AI, and cloud sync.

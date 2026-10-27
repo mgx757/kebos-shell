@@ -30,6 +30,7 @@ export interface ProjectResource {
   pid: number;
   cpu: number;
   memory: number;
+  processCount: number;
 }
 export interface Resources {
   cpu: number;

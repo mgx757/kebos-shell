@@ -97,6 +97,11 @@ impl OutputBuffer {
     }
 }
 
+pub struct TreeUsage {
+    pub pids: Vec<u32>,
+    pub cpu_time: std::time::Duration,
+}
+
 struct Process {
     id: String,
     info: Mutex<SessionInfo>,
@@ -110,6 +115,28 @@ struct Process {
     /// Declared last so it is dropped last: closing it kills whatever is left.
     #[cfg(windows)]
     job: Option<crate::job::Job>,
+}
+
+#[cfg(windows)]
+impl Drop for Process {
+    /// End the process tree, then close the pseudo console on its own thread.
+    /// `ClosePseudoConsole` blocks until the console's output is drained, and the
+    /// last reference to a `Process` can be dropped by the very thread that drains
+    /// it (the output reader). Closing here would then wait on itself until a
+    /// system timeout, so the close is moved off whichever thread dropped us.
+    fn drop(&mut self) {
+        if let Some(job) = &self.job {
+            let _ = job.terminate();
+        }
+        let writer = self.writer.get_mut().unwrap().take();
+        let master = self.master.get_mut().unwrap().take();
+        if master.is_some() {
+            thread::spawn(move || {
+                drop(writer);
+                drop(master);
+            });
+        }
+    }
 }
 
 impl Process {
@@ -160,6 +187,25 @@ impl Engine {
             .collect();
         sessions.sort_by(|a, b| a.started_at.cmp(&b.started_at).then(a.name.cmp(&b.name)));
         sessions
+    }
+
+    /// PIDs and cumulative CPU time of everything in a session's Job Object, or
+    /// `None` when the session is not contained (or its job can't be queried).
+    pub fn tree_usage(&self, id: &str) -> Option<TreeUsage> {
+        #[cfg(windows)]
+        {
+            let process = self.processes.lock().unwrap().get(id).cloned()?;
+            let job = process.job.as_ref()?;
+            Some(TreeUsage {
+                pids: job.process_ids().ok()?,
+                cpu_time: job.cpu_time().ok()?,
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = id;
+            None
+        }
     }
 
     pub fn spawn(

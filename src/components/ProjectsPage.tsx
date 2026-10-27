@@ -478,6 +478,12 @@ export default function ProjectsPage() {
                         {isRunning && metric ? formatMemory(metric.memory) : '—'}
                       </dd>
                     </div>
+                    {isRunning ? (
+                      <div>
+                        <dt>Processes</dt>
+                        <dd>{metric ? metric.processCount : '—'}</dd>
+                      </div>
+                    ) : null}
                   </dl>
                   <div className="project-actions">
                     {isRunning ? (
@@ -584,8 +590,8 @@ export default function ProjectsPage() {
           </div>
         )}
         <p className="page-note">
-          CPU and memory per project measure its main shell process; child
-          processes aren’t included.{' '}
+          CPU, memory and process count per project cover the whole process
+          tree started from it.{' '}
           <button
             className="text-link"
             onClick={() => workspace.navigate('settings')}

@@ -8,6 +8,7 @@ use std::{
     mem::{size_of, zeroed},
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle},
     ptr::{null, null_mut},
+    time::Duration,
 };
 use windows_sys::Win32::{
     Foundation::{GetLastError, ERROR_MORE_DATA, HANDLE, INVALID_HANDLE_VALUE},
@@ -17,9 +18,10 @@ use windows_sys::Win32::{
             TH32CS_SNAPPROCESS,
         },
         JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicProcessIdList,
-            JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
-            TerminateJobObject, JOBOBJECT_BASIC_PROCESS_ID_LIST,
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicAccountingInformation,
+            JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation,
+            QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
+            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_PROCESS_ID_LIST,
             JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         },
         Threading::{
@@ -119,6 +121,30 @@ impl Job {
             return Err(io::Error::last_os_error());
         }
         Ok(())
+    }
+
+    /// Total user + kernel CPU time of every process that has ever run in the job,
+    /// including ones that already exited. Callers must diff two samples.
+    pub fn cpu_time(&self) -> io::Result<Duration> {
+        // SAFETY: plain-integer struct; the all-zero pattern is valid.
+        let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { zeroed() };
+        // SAFETY: the handle is a live job; the pointer and size describe `info`,
+        // which matches the JobObjectBasicAccountingInformation class.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                raw(&self.0),
+                JobObjectBasicAccountingInformation,
+                &mut info as *mut _ as *mut _,
+                size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                null_mut(),
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // Both fields are in 100 ns ticks.
+        let ticks = (info.TotalUserTime as u64).saturating_add(info.TotalKernelTime as u64);
+        Ok(Duration::from_nanos(ticks.saturating_mul(100)))
     }
 
     /// PIDs of the processes currently in the job.

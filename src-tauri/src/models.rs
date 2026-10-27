@@ -87,6 +87,7 @@ pub struct ProjectResource {
     pub pid: u32,
     pub cpu: f32,
     pub memory: u64,
+    pub process_count: usize,
 }
 
 #[derive(Serialize)]
