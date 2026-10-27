@@ -1,6 +1,8 @@
 # OLUZA Shell
 
-A Windows desktop terminal and local development project manager by OLUZA Digital. Built with Rust, Tauri 2, React, TypeScript, and xterm.js. The English interface uses the Classic Dark palette from the v0.1 specification.
+> The visual design has moved on from the "Classic Dark" section of [the v0.1 specification](docs/specification-v0.1.md), which is kept unchanged as a historical document. The current look is the "Ink" design described below.
+
+A Windows desktop terminal and local development project manager by OLUZA Digital. Built with Rust, Tauri 2, React, TypeScript, and xterm.js. The English interface uses the "Ink" design: near-black ink surfaces, warm paper-white text, and a single amber accent that marks the one focused panel and primary actions. Headings use the bundled Space Grotesk font (SIL OFL, no network fetch), and each OS page carries a striped monogram numeral. Administrator sessions are marked with a striped amber tag.
 
 ## Run on Windows
 
@@ -90,11 +92,17 @@ node scripts/smoke-desktop.mjs
 
 The smoke test launches the debug app with an isolated project store (`OLUZA_SHELL_TEST_DATA_DIR`, supported in debug builds only) and WebView profile, attaches through a localhost-only development debugging endpoint, and exercises the real UI and Tauri IPC. It checks layouts, sessions, keyboard shortcuts, project lifecycle, child process cleanup, resource monitoring, security status, persistence across app restart, and edit/remove behavior. It saves a report and screenshots under `test-results/`. Debugging is enabled only for the test process; it is not part of the shipped configuration.
 
+`node scripts/capture-screenshots.mjs <outDir> <suffix>` (same prerequisites as the smoke test) regenerates the documentation screenshots from the real app.
+
 `npm run dev` alone is a browser preview. Native actions remain unavailable there and a preview banner explains how to launch the desktop runtime.
 
 After `npm run release`, `npm run test:release` checks the packaged executable without Vite. It opens the normal project store read-only, executes a harmless output command in its own session, captures the interface, and closes its test window. It never launches saved projects or changes their definitions.
 
-See [the v0.1.1 verification record](docs/verification-v0.1.1.md) and [the original v0.1.0 verification record](docs/verification.md) for the checks completed on this machine. Distribution files are collected in `release/`.
+## Releases
+
+The latest release is 0.1.2 (the Ink UI redesign, no backend changes). See [the v0.1.2 verification record](docs/verification-v0.1.2.md) for exactly which checks were run and which were not. Screenshots: [terminal](docs/screenshots/terminal-v0.1.2.png), [split layout](docs/screenshots/split-layout-v0.1.2.png), [new-session menu](docs/screenshots/new-session-menu-v0.1.2.png), [sessions](docs/screenshots/sessions-v0.1.2.png), [projects](docs/screenshots/projects-v0.1.2.png), [settings](docs/screenshots/settings-v0.1.2.png).
+
+Older records: [the v0.1.1 verification record](docs/verification-v0.1.1.md) and [the original v0.1.0 verification record](docs/verification.md) for the checks completed on this machine. Distribution files are collected in `release/`.
 
 ## Source map
 

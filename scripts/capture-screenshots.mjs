@@ -1,0 +1,81 @@
+// Captures documentation screenshots from the real native app (debug build + Vite).
+// Usage: node scripts/capture-screenshots.mjs [outDir] [suffix]
+import { chromium } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const out = path.resolve(process.argv[2] ?? path.join(root, 'test-results', `shots-${Date.now()}`));
+const suffix = process.argv[3] ?? '';
+const data = path.join(out, 'appdata');
+await mkdir(data, { recursive: true });
+const port = 9338;
+const app = spawn(path.join(root, 'src-tauri', 'target', 'debug', 'oluza-shell.exe'), [], {
+  cwd: root,
+  windowsHide: true,
+  stdio: 'ignore',
+  env: {
+    ...process.env,
+    APPDATA: data,
+    OLUZA_SHELL_TEST_DATA_DIR: data,
+    WEBVIEW2_USER_DATA_FOLDER: path.join(out, 'webview'),
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+  },
+});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let browser;
+try {
+  for (let i = 0; i < 200; i++) {
+    try { if ((await fetch(`http://127.0.0.1:${port}/json/version`)).ok) break; } catch {}
+    await sleep(150);
+  }
+  browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+  let page;
+  for (let i = 0; i < 100 && !page; i++) {
+    page = browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes('1420') || p.url().includes('tauri.localhost'));
+    await sleep(150);
+  }
+  await page.getByRole('tab', { name: /PowerShell/ }).first().waitFor();
+  await page.waitForSelector('.xterm-screen');
+  const shot = async (name) => { await sleep(500); await page.screenshot({ path: path.join(out, `${name}${suffix}.png`) }); };
+  const menu = () => page.getByRole('button', { name: 'New session menu', exact: true });
+
+  await page.locator('.terminal-slot:not(.slot-hidden) .xterm-helper-textarea').focus();
+  await page.keyboard.type('Write-Output "Hello from OLUZA Shell"; Get-Date');
+  await page.keyboard.press('Enter');
+  await shot('terminal');
+
+  await menu().click();
+  await shot('new-session-menu');
+  await page.getByRole('button', { name: /Command Prompt Windows command processor/ }).click();
+  await page.getByRole('button', { name: 'Split 2', exact: true }).click();
+  await page.getByRole('button', { name: 'Create session', exact: true }).click();
+  await page.getByRole('tab', { name: /Command Prompt/ }).waitFor();
+  await sleep(800);
+  await shot('split-layout');
+  await page.setViewportSize({ width: 860, height: 600 });
+  await shot('min-size-split');
+
+  await page.getByRole('button', { name: 'Sessions', exact: true }).click();
+  await shot('min-size-sessions');
+  await page.setViewportSize({ width: 1340, height: 850 });
+  await shot('sessions');
+
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await shot('projects-empty');
+  await page.setViewportSize({ width: 860, height: 600 });
+  await shot('min-size-projects');
+  await page.setViewportSize({ width: 1340, height: 850 });
+  await page.getByRole('button', { name: 'Settings & Security', exact: true }).click();
+  await shot('settings');
+  await page.setViewportSize({ width: 860, height: 600 });
+  await shot('min-size-settings');
+  await page.setViewportSize({ width: 1340, height: 850 });
+  console.log('done', out);
+} finally {
+  await browser?.close().catch(() => {});
+  app.kill();
+  spawn('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' });
+}
