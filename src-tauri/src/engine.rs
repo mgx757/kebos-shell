@@ -13,6 +13,10 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+/// Pseudo consoles being closed off-thread (see `Process::drop`), so `shutdown` can
+/// wait for them: a process that exits first would leave their console hosts behind.
+static PTY_CLOSES: (Mutex<usize>, std::sync::Condvar) = (Mutex::new(0), std::sync::Condvar::new());
+
 const OUTPUT_LIMIT: usize = 512 * 1024;
 const SESSION_LIMIT: usize = 32;
 
@@ -134,12 +138,27 @@ impl Drop for Process {
         if let Some(job) = &self.job {
             let _ = job.terminate();
         }
+        // The watcher thread polls, so a run closed right after Stop may be dropped
+        // before it saw the exit; read the status here so the saved log has a code.
+        if let Some(log) = &self.log {
+            let code = self
+                .child
+                .get_mut()
+                .unwrap()
+                .as_mut()
+                .and_then(|child| child.try_wait().ok().flatten())
+                .map(|status| status.exit_code());
+            log.finish(code);
+        }
         let writer = self.writer.get_mut().unwrap().take();
         let master = self.master.get_mut().unwrap().take();
         if master.is_some() {
+            *PTY_CLOSES.0.lock().unwrap() += 1;
             thread::spawn(move || {
                 drop(writer);
                 drop(master);
+                *PTY_CLOSES.0.lock().unwrap() -= 1;
+                PTY_CLOSES.1.notify_all();
             });
         }
     }
@@ -408,7 +427,9 @@ impl Engine {
                     Ok(0) | Err(_) => break,
                     Ok(count) => {
                         let Some(process) = output_process.upgrade() else {
-                            break;
+                            // The session is gone. Keep draining until EOF: closing the
+                            // pseudo console blocks until its output has been read.
+                            continue;
                         };
                         let (bytes, reply) = cursor.filter(&buffer[..count]);
                         if reply {
@@ -712,6 +733,9 @@ impl Engine {
         for id in ids {
             let _ = self.close(&id);
         }
+        let (count, closed) = &PTY_CLOSES;
+        let _ =
+            closed.wait_timeout_while(count.lock().unwrap(), Duration::from_secs(3), |n| *n > 0);
     }
 }
 
@@ -1020,6 +1044,43 @@ mod tests {
     }
 
     #[test]
+    fn closing_a_running_project_still_records_an_exit_code_in_its_log() {
+        let root = std::env::temp_dir().join(format!("oluza-close-logs-{}", uuid::Uuid::new_v4()));
+        let logs = Arc::new(LogStore::new(root.clone()));
+        let engine = Engine::with_logs(Arc::new(|_| {}), logs.clone());
+        let directory = std::env::temp_dir().to_string_lossy().into_owned();
+        let project = uuid::Uuid::new_v4().to_string();
+        let session = engine
+            .spawn(
+                Shell::Powershell,
+                &directory,
+                Some("Start-Sleep 60"),
+                Some(project.clone()),
+                None,
+            )
+            .unwrap();
+        // Close right away, as Restart does, without waiting for the watcher thread.
+        engine.close(&session.id).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let run = loop {
+            if let Some(run) = logs
+                .list(&project)
+                .unwrap()
+                .into_iter()
+                .find(|r| r.meta.ended_at.is_some())
+            {
+                break run;
+            }
+            assert!(std::time::Instant::now() < deadline, "run never ended");
+            thread::sleep(Duration::from_millis(50));
+        };
+        assert!(run.meta.exit_code.is_some(), "no exit code: {:?}", run.meta);
+        assert!(!run.meta.interrupted);
+        engine.shutdown();
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn normal_sessions_are_contained_in_a_job() {
         let (engine, session) = project_engine("Start-Sleep 60");
         assert_eq!(session.containment, "job");
@@ -1086,6 +1147,7 @@ mod tests {
         let text = std::fs::read_to_string(&file).expect("helper never reported PIDs");
         let pids: Vec<u32> = text.split(' ').map(|p| p.parse().unwrap()).collect();
         assert!(pids.iter().all(|&p| crate::job::process_alive(p)));
+        let hosts = console_hosts_of(helper.id());
         helper.kill().unwrap(); // TerminateProcess: no Drop, no shutdown(), no cleanup code
         helper.wait().unwrap();
         for pid in pids {
@@ -1094,7 +1156,33 @@ mod tests {
                 "process {pid} survived the app being killed"
             );
         }
+        // The ConPTY host (conhost/OpenConsole) is not part of the shell's job. Report
+        // whether any outlived the kill, then remove them so the test leaves nothing behind.
+        thread::sleep(Duration::from_secs(1));
+        let left: Vec<_> = hosts
+            .iter()
+            .filter(|&&p| crate::job::process_alive(p))
+            .collect();
+        println!("console hosts that outlived the killed app: {left:?} of {hosts:?}");
+        for pid in left {
+            taskkill(*pid);
+        }
         let _ = std::fs::remove_file(file);
+    }
+
+    /// PIDs of conhost/OpenConsole processes started by `parent`.
+    fn console_hosts_of(parent: u32) -> Vec<u32> {
+        let script = format!(
+            "Get-CimInstance Win32_Process -Filter 'ParentProcessId={parent}' | Where-Object {{ $_.Name -in 'OpenConsole.exe','conhost.exe' }} | ForEach-Object {{ $_.ProcessId }}"
+        );
+        let output = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", &script])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout)
+            .split_whitespace()
+            .filter_map(|p| p.parse().ok())
+            .collect()
     }
 
     #[test]

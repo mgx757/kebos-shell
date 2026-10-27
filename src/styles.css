@@ -1124,10 +1124,10 @@ kbd {
   color: var(--paper);
 }
 .project-facts {
-  display: grid;
-  grid-template-columns: repeat(4, auto);
+  display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 10px;
+  gap: 10px 14px;
   margin: 0;
 }
 .project-facts div {

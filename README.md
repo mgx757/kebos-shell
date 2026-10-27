@@ -32,12 +32,14 @@ The Windows executable is written to `src-tauri/target/release/oluza-shell.exe`.
 - Session tabs, individual close, and single/two/four-pane layouts. Use the **+ menu** for all layout choices. Panel selectors can assign existing sessions; selecting a session already in another panel swaps assignments.
 - Interactive input, ANSI color, scrolling, copy/paste, and resize. xterm instances remain mounted across navigation and tab changes; background processes keep running.
 - A Sessions directory with process IDs, shell, actual permission status, and open/close controls.
-- Add, edit, start, stop, restart, inspect logs, and remove local projects. Definitions are saved in `%APPDATA%\com.oluza.shell\projects.json`. The exact location appears in Settings & Security.
+- Add, edit, start, stop, restart, inspect logs (current and saved runs), and remove local projects. Definitions are saved in `%APPDATA%\com.oluza.shell\projects.json`. The exact location appears in Settings & Security.
 - Native directory picker and validation of project paths, names, and commands.
 - System CPU, RAM, total RAM and process count, sampled approximately every two seconds on Projects. Project metrics cover the **whole process tree** in the project's Job Object: CPU is the change in the job's CPU time divided by wall time and logical CPUs, memory is the sum over every process in the job, and the card shows the process count. Sessions without a job (including elevated ones, whose job lives in the elevated host) fall back to measuring the main shell process only.
-- Live project logs, including stdout and stderr, displayed through the same ANSI terminal renderer.
+- Live project logs, including stdout and stderr, displayed through the same ANSI terminal renderer, plus saved runs: every project run is written to disk with rotation and can be replayed from the Logs dialog (see below).
+- Every session runs in a Windows Job Object, so Stop, closing a session, closing the app and even a crash end the whole process tree.
+- Optional "restart if it fails" for each project, with 1 s / 2 s / 4 s backoff and a limit of three restarts.
 - Explicit app-close confirmation while processes are running, followed by process cleanup.
-- Per-session Administrator mode for PowerShell and CMD through actual Windows UAC. The terminal workspace header has been removed to leave more room for the terminal in v0.1.1.
+- Per-session Administrator mode for PowerShell and CMD through actual Windows UAC.
 
 The initial workspace opens one real PowerShell session in the current user's home folder. No sample projects or fabricated process metrics are inserted.
 
@@ -63,13 +65,13 @@ A working directory does not restrict filesystem access. Shell commands are inte
 
 The frontend has a restrictive Content Security Policy. Its local Tauri capability grants event subscriptions, the directory picker, and the specific window controls used by this application. It has no general filesystem, HTTP, or shell plugin permission.
 
-On Windows every session (terminal or project) is placed in its own Job Object with `KILL_ON_JOB_CLOSE`. **Closing or stopping a session ends everything that was started from it**, including detached or hidden grandchildren, and so does closing the app, crashing it, or ending `oluza-shell.exe` in Task Manager. Stop terminates the job and waits up to 5 seconds; `taskkill /T /F` is only a fallback, and the session output gets a dim line saying which path was taken. If a process cannot be placed in a job, the panel footer and Sessions table show "Best-effort cleanup" next to the PID. A Job Object is process cleanup, not a sandbox or security boundary. Elevated sessions are contained by the elevated host with the same mechanism (confirm with `npm run test:admin`).
+On Windows every session (terminal or project) is placed in its own Job Object with `KILL_ON_JOB_CLOSE`. **Closing or stopping a session ends everything that was started from it**, including detached or hidden grandchildren, and so does closing the app, crashing it, or ending `oluza-shell.exe` in Task Manager. Stop terminates the job and waits up to 5 seconds; `taskkill /T /F` is only a fallback, and the session output gets a dim line saying which path was taken. If a process cannot be placed in a job, the panel footer and Sessions table show "Best-effort cleanup" next to the PID. portable-pty cannot create a shell suspended, so a shell could start a child in the instant between spawn and joining the job; right after the shell is assigned, a process-table snapshot adopts any descendant that slipped through (the whole spawn including containment took 34-83 ms in the runs recorded in the verification record; the real unprotected gap is a part of that). A Job Object is process cleanup, not a sandbox or security boundary. Known limit: the pseudo-console host that portable-pty starts (`conhost.exe`, or an `OpenConsole.exe` when a third-party `conpty.dll` such as WezTerm's is on `PATH`) is not a member of the shell's job; closing a session within about a second of starting it was seen to leave such an `OpenConsole.exe` running on a machine with WezTerm on `PATH`, using about one CPU core each until ended. The shell and everything it started are gone; only that console host remains, and it can be ended in Task Manager (its parent process no longer exists). Elevated sessions are contained by the elevated host with the same mechanism (confirm with `npm run test:admin`).
 
-Terminal output history is limited to 512 KiB per process in Rust and 5,000 scrollback lines in xterm. History is held in memory, trimmed when full, and replayed using sequence numbers to avoid duplicate or missed startup output. Restarting a project starts a new in-memory history. Terminal sessions are not restored after application exit. Project definitions persist.
+Terminal output history is limited to 512 KiB per process in Rust and 5,000 scrollback lines in xterm. History is held in memory, trimmed when full, and replayed using sequence numbers to avoid duplicate or missed startup output. Restarting a project starts a new in-memory history. Terminal sessions are not restored after application exit. Project definitions persist. Writes use a temporary file and rename; malformed saved JSON is preserved and further writes are blocked until it is repaired.
 
 **Saved project logs.** Every project run is also written to `<app data>\logs\<projectId>\<UTC time>-<sessionId>.log` (raw output, including ANSI codes) with a same-name `.json` file holding `startedAt`, `endedAt`, `exitCode`, `bytes`, `truncated`, `command` and `shell`. Interactive terminal sessions are **never** written to disk. The output reader never waits for the disk: it hands bytes to a bounded queue read by one writer thread per run, which flushes about every 500 ms; if the disk cannot keep up, the dropped bytes are counted and a `[OLUZA: N bytes not saved — disk too slow]` line is written once there is room again. A run stops being saved at 20 MiB (and is marked `truncated`); each project keeps its 20 newest runs and at most 200 MiB, applied when a run ends and at app start. A run whose metadata has no `endedAt` when the app starts again (for example after `oluza-shell.exe` was ended in Task Manager) is shown as "Interrupted". The Logs dialog has a run picker ("Current run" and past runs), replays past runs in the same read-only terminal (last 2 MiB), and an "Open log folder" button that opens only that project's folder in Explorer. Removing a project deletes its log folder.
 
-**Restart policy.** Each project has a "Restart" setting: "Never" (default) or "If it fails". A run has failed when it exits with a non-zero code and nobody stopped it: Stop, Restart, removing the project and closing the app are recorded explicitly as stop requests, so they never trigger a restart whatever exit code the terminated process reports, and an exit code of 0 never restarts. A failed run is started again after 1 s, then 2 s, then 4 s; after three failed restarts the project stays stopped and the card says "Stopped after 3 failed restarts" with the last exit code. A run that stayed up for 60 s starts the count again. Each restart writes a dim `[OLUZA: restarted after exit code N — attempt K of 3]` line into the new run's output (and its saved log). Restarts take the same operation lock as the Start/Stop buttons, and Stop, editing, removing the project or closing the app cancels a pending one; the card shows "Restarting in Ns" while waiting. Projects saved by 0.1.x have no restart setting and load as "Never". Writes use a temporary file and rename; malformed saved JSON is preserved and further writes are blocked until it is repaired.
+**Restart policy.** Each project has a "Restart" setting: "Never" (default) or "If it fails". A run has failed when it exits with a non-zero code and nobody stopped it: Stop, Restart, removing the project and closing the app are recorded explicitly as stop requests, so they never trigger a restart whatever exit code the terminated process reports, and an exit code of 0 never restarts. A failed run is started again after 1 s, then 2 s, then 4 s; after three failed restarts the project stays stopped and the card says "Stopped after 3 failed restarts" with the last exit code. A run that stayed up for 60 s starts the count again. Each restart writes a dim `[OLUZA: restarted after exit code N — attempt K of 3]` line into the new run's output (and its saved log). Restarts take the same operation lock as the Start/Stop buttons, and Stop, editing, removing the project or closing the app cancels a pending one; the card shows "Restarting in Ns" while waiting. Projects saved by 0.1.x have no restart setting and load as "Never".
 
 PowerShell sessions use `-NoProfile` for predictable startup. Set up any preferred environment in the shell or project command. Project commands run as a single noninteractive shell invocation and exit with the command's exit code.
 
@@ -81,7 +83,7 @@ npm run check
 npm run test:core
 ```
 
-Core tests use actual PowerShell/CMD ConPTY processes on Windows. They cover interactive input, output, resize, exit, Unicode output, process stop, project storage persistence, preservation of project files, corrupt storage, and rejected permission modes.
+Core tests use actual PowerShell/CMD ConPTY processes on Windows. They cover interactive input, output, resize, exit, Unicode output, process stop, project storage persistence (including loading a 0.1.2-shaped `projects.json`), preservation of project files, corrupt storage, and rejected permission modes; Job Object containment (Stop and Engine drop end a hidden grandchild, and a hard-killed app process takes its shell and grandchild with it); whole-tree metrics; saved logs (caps, retention, a full queue, path-traversal rejection, project removal, interrupted runs); and the restart policy (1+3 runs then gave-up, Stop cancels, "Never" and exit 0 never restart).
 
 `npm run test:admin` is an opt-in integration test against the debug app. It opens real Windows UAC requests for PowerShell and CMD; a human must respond to Windows. It verifies elevated tokens through the pipe and shell output, keyboard input, resize and shutdown, and confirms the parent app's token is unchanged. This test is deliberately separate from the unattended smoke test. Protocol frame limits and token identity checks are also covered by the eight core tests.
 
@@ -94,7 +96,7 @@ npm run dev
 node scripts/smoke-desktop.mjs
 ```
 
-The smoke test launches the debug app with an isolated project store (`OLUZA_SHELL_TEST_DATA_DIR`, supported in debug builds only) and WebView profile, attaches through a localhost-only development debugging endpoint, and exercises the real UI and Tauri IPC. It checks layouts, sessions, keyboard shortcuts, project lifecycle, child process cleanup, resource monitoring, security status, persistence across app restart, and edit/remove behavior. It saves a report and screenshots under `test-results/`. Debugging is enabled only for the test process; it is not part of the shipped configuration.
+The smoke test launches the debug app with an isolated project store (`OLUZA_SHELL_TEST_DATA_DIR`, supported in debug builds only) and WebView profile, attaches through a localhost-only development debugging endpoint, and exercises the real UI and Tauri IPC. It checks layouts, sessions, keyboard shortcuts, project lifecycle, child process cleanup, resource monitoring (including the Processes count on the project card), the Logs dialog replaying a past run after a restart, security status, persistence across app restart, and edit/remove behavior. It saves a report and screenshots under `test-results/`. Debugging is enabled only for the test process; it is not part of the shipped configuration.
 
 `node scripts/capture-screenshots.mjs <outDir> <suffix>` (same prerequisites as the smoke test) regenerates the documentation screenshots from the real app.
 
@@ -104,9 +106,9 @@ After `npm run release`, `npm run test:release` checks the packaged executable w
 
 ## Releases
 
-The latest release is 0.1.2 (the Ink UI redesign, no backend changes). See [the v0.1.2 verification record](docs/verification-v0.1.2.md) for exactly which checks were run and which were not. Screenshots: [terminal](docs/screenshots/terminal-v0.1.2.png), [split layout](docs/screenshots/split-layout-v0.1.2.png), [new-session menu](docs/screenshots/new-session-menu-v0.1.2.png), [sessions](docs/screenshots/sessions-v0.1.2.png), [projects](docs/screenshots/projects-v0.1.2.png), [settings](docs/screenshots/settings-v0.1.2.png).
+The latest release is 0.2.0 (reliable processes: Job Object containment, whole-tree metrics, saved project logs and optional restart on failure). See [the v0.2.0 verification record](docs/verification-v0.2.0.md) for exactly which checks were run and which were not. Screenshots: [project card with Processes](docs/screenshots/projects-v0.2.0.png), [saved run replay](docs/screenshots/project-logs-past-v0.2.0.png).
 
-Older records: [the v0.1.1 verification record](docs/verification-v0.1.1.md) and [the original v0.1.0 verification record](docs/verification.md) for the checks completed on this machine. Distribution files are collected in `release/`.
+Older records: [the v0.1.2 verification record](docs/verification-v0.1.2.md), [the v0.1.1 verification record](docs/verification-v0.1.1.md) and [the original v0.1.0 verification record](docs/verification.md) for the checks completed on this machine. Distribution files are collected in `release/`.
 
 ## Source map
 
@@ -125,8 +127,11 @@ src/
 src-tauri/src/
   lib.rs                   Tauri commands, app setup and exit cleanup
   engine.rs                Native PTY lifecycle, bounded history, process stop
+  job.rs                   Windows Job Object wrapper (all containment unsafe code)
+  logs.rs                  Saved project run logs: writer thread, rotation, reads
+  restart.rs               Restart-on-failure supervisor and backoff policy
   storage.rs               Project validation and local JSON persistence
-  monitor.rs               System and main-project-process resource samples
+  monitor.rs               System and whole-project-tree resource samples
   security.rs              Windows elevation detection and permission checks
   admin.rs                 UAC host, authenticated named pipe, remote terminal transport
   models.rs                Serialized IPC data contracts

@@ -1,0 +1,17 @@
+{
+  "passed": true,
+  "date": "2026-10-27T13:51:05.505Z",
+  "checks": [
+    "Native PowerShell input/output through Tauri IPC and xterm keyboard",
+    "Create PowerShell/CMD sessions, split four, assign independent PTYs",
+    "Keyboard new/close shortcuts and individual process cleanup",
+    "Session directory, open session, and layouts 1/2/4",
+    "Project card shows Processes (2) for the whole job tree",
+    "Logs dialog: past run picked after a restart and its saved output replayed",
+    "Project add/save/start/restart/stop, real stdout+stderr, descendant cleanup, CPU/RAM metrics",
+    "Restart \"If it fails\": waiting countdown shown, gave up after 3 failed restarts with the last exit code",
+    "Restricted permission rejected; Administrator UAC availability and security status rendered",
+    "Graceful app cleanup, restart persistence, edit, remove without deleting files"
+  ],
+  "artifacts": "D:\\myprojects2\\oluza-shell\\test-results\\native-1793109041593"
+}

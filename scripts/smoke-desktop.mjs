@@ -2,7 +2,7 @@
 // No mock IPC, simulated terminals, or user project data are used.
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -285,6 +285,25 @@ try {
     data.resources.processCount > 0 &&
       data.resources.projects.some((p) => p.projectId === project.id),
   );
+  assert.equal(run.containment, 'job', 'project run is not Job-contained');
+  // The card counts every process in the project's Job Object (shell + node).
+  const projectCard = page.locator('article.project-card', {
+    hasText: 'Smoke project',
+  });
+  const processesFact = projectCard.locator('dl.project-facts > div', {
+    has: page.locator('dt', { hasText: /^Processes$/ }),
+  });
+  await waitFor(async () => {
+    const shown = Number(await processesFact.locator('dd').innerText());
+    return shown >= 2;
+  }, 'Processes count on the project card');
+  const measured = (await ipc(page, 'bootstrap')).resources.projects.find(
+    (p) => p.projectId === project.id,
+  );
+  assert(measured.processCount >= 2, `processCount ${measured.processCount}`);
+  checks.push(
+    `Project card shows Processes (${measured.processCount}) for the whole job tree`,
+  );
   await page.screenshot({ path: path.join(result, 'projects-running.png') });
   await page
     .getByRole('button', { name: 'Restart Smoke project', exact: true })
@@ -309,6 +328,41 @@ try {
   } catch (e) {
     if (e.message === 'Previous project child survived restart') throw e;
   }
+  // The first run was closed by the restart; it is now a saved past run.
+  const logFolder = path.join(result, 'appdata', 'logs', project.id);
+  await waitFor(async () => {
+    const runs = await ipc(page, 'list_project_logs', {
+      projectId: project.id,
+    });
+    return runs.some((r) => r.endedAt !== null);
+  }, 'saved metadata of the first run');
+  await page.getByRole('button', { name: 'Logs', exact: true }).click();
+  const pastLogs = page.getByRole('dialog', { name: 'Smoke project · Logs' });
+  await pastLogs.waitFor();
+  const picker = pastLogs.getByLabel('Run', { exact: true });
+  await waitFor(
+    async () => (await picker.locator('option').count()) >= 2,
+    'past run in the run picker',
+  );
+  const options = await picker.locator('option').allInnerTexts();
+  assert.equal(options[0], 'Current run');
+  assert(/exit \d+|Interrupted/.test(options[1]), options[1]);
+  await picker.selectOption({ index: 1 });
+  await waitFor(
+    async () =>
+      (await pastLogs.locator('.xterm-rows').innerText()).includes(
+        'OLUZA_PROJECT_STARTED',
+      ),
+    'past run output replayed in the read-only terminal',
+  );
+  assert(
+    (await pastLogs.locator('.log-exit').innerText()).includes('Saved log'),
+  );
+  await page.screenshot({ path: path.join(result, 'project-logs-past.png') });
+  await pastLogs.getByRole('button', { name: 'Close dialog' }).click();
+  checks.push(
+    'Logs dialog: past run picked after a restart and its saved output replayed',
+  );
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await waitFor(
     async () =>
@@ -327,6 +381,52 @@ try {
   }
   checks.push(
     'Project add/save/start/restart/stop, real stdout+stderr, descendant cleanup, CPU/RAM metrics',
+  );
+  // Restart on failure, through the real dialog: exit 3 is restarted three times, then given up.
+  await page.getByRole('button', { name: 'Add project', exact: true }).click();
+  await page.getByLabel('Project name', { exact: true }).fill('Failing project');
+  await page.getByLabel('Project directory', { exact: true }).fill(fixture);
+  await page.getByLabel('Launch command', { exact: true }).fill('exit 3');
+  await page.getByRole('button', { name: 'If it fails', exact: true }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Add project', exact: true })
+    .click();
+  await page
+    .getByRole('heading', { name: 'Failing project', exact: true })
+    .waitFor();
+  data = await ipc(page, 'bootstrap');
+  assert.equal(
+    data.projects.find((p) => p.name === 'Failing project').restart,
+    'on-failure',
+  );
+  const failing = page.locator('article.project-card', {
+    hasText: 'Failing project',
+  });
+  await failing.getByRole('button', { name: 'Start', exact: true }).click();
+  await failing.getByText(/Restarting in \d+s/).waitFor({ timeout: 30000 });
+  await page.screenshot({ path: path.join(result, 'restart-waiting.png') });
+  await failing
+    .getByText(/Stopped after 3 failed restarts/)
+    .waitFor({ timeout: 60000 });
+  assert(
+    (await failing.locator('.restart-gave-up').innerText()).includes(
+      'last exit code 3',
+    ),
+  );
+  await page.screenshot({ path: path.join(result, 'restart-gave-up.png') });
+  await failing
+    .getByRole('button', { name: 'Remove Failing project', exact: true })
+    .click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Remove project', exact: true })
+    .click();
+  await page
+    .getByRole('heading', { name: 'Failing project', exact: true })
+    .waitFor({ state: 'detached' });
+  checks.push(
+    'Restart "If it fails": waiting countdown shown, gave up after 3 failed restarts with the last exit code',
   );
   const rejected = await page.evaluate(async () => {
     const { invoke } = await import('/node_modules/@tauri-apps/api/core.js');
@@ -385,6 +485,10 @@ try {
   assert.equal(
     await readFile(path.join(fixture, 'keep.txt'), 'utf8'),
     'Project removal must preserve this file.',
+  );
+  await access(logFolder).then(
+    () => assert.fail('Removing the project left its log folder behind'),
+    () => {},
   );
   checks.push(
     'Graceful app cleanup, restart persistence, edit, remove without deleting files',
