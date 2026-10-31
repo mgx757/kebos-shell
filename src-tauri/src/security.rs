@@ -1,3 +1,5 @@
+use crate::models::Permission;
+
 #[cfg(windows)]
 pub fn is_elevated() -> bool {
     use windows_sys::Win32::{
@@ -29,11 +31,14 @@ pub fn is_elevated() -> bool {
     false
 }
 
-pub fn check_permission(permission: &str) -> Result<(), String> {
-    if !matches!(permission, "user" | "administrator") {
-        return Err("Unknown permission mode. Restricted sessions are unavailable.".into());
+/// Parses the permission mode the frontend asks for. Only "user" and
+/// "administrator" can be requested; "inherited-administrator" is a status.
+pub fn check_permission(permission: &str) -> Result<Permission, String> {
+    match permission {
+        "user" => Ok(Permission::User),
+        "administrator" => Ok(Permission::Administrator),
+        _ => Err("Unknown permission mode. Restricted sessions are unavailable.".into()),
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -42,7 +47,7 @@ mod tests {
     fn rejects_unknown_permission_modes() {
         assert!(super::check_permission("user").is_ok());
         assert!(super::check_permission("administrator").is_ok());
-        for permission in ["restricted", "admin", "", "User"] {
+        for permission in ["restricted", "admin", "", "User", "inherited-administrator"] {
             assert!(super::check_permission(permission).is_err());
         }
     }

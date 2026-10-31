@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     logs::RunLog,
-    models::{OutputEvent, SessionInfo, Shell},
+    models::{OutputEvent, SessionInfo, SessionStatus, Shell},
 };
 use portable_pty::{native_pty_system, Child, MasterPty, PtySize};
 use std::{
@@ -240,7 +240,7 @@ impl Process {
     }
 
     pub(super) fn stop(&self, sink: &EventSink) -> Result<(), String> {
-        if self.info.lock().unwrap().status != "running" {
+        if self.info.lock().unwrap().status != SessionStatus::Running {
             return Ok(());
         }
         self.stop_requested.store(true, Ordering::SeqCst);
@@ -360,7 +360,7 @@ pub(super) fn spawn_waiter(waiting: Weak<Process>, engine: Weak<Engine>, sink: E
                     log.finish(Some(status.exit_code()));
                 }
                 let mut info = process.info.lock().unwrap();
-                info.status = "exited".into();
+                info.status = SessionStatus::Exited;
                 info.exit_code = Some(status.exit_code());
                 sink(EngineEvent::Changed(info.clone()));
                 let exited = info.clone();

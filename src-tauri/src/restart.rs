@@ -11,7 +11,7 @@
 //! slip through.
 use crate::{
     engine::{now, Engine, ExitEvent},
-    models::{Restart, SessionInfo},
+    models::{Restart, RestartState, SessionInfo},
 };
 use std::{
     collections::HashMap,
@@ -183,13 +183,18 @@ impl Supervisor {
             step
         };
         match step {
-            Step::GiveUp => engine.set_restart(&session.id, None, "gave-up", None),
+            Step::GiveUp => engine.set_restart(&session.id, None, RestartState::GaveUp, None),
             Step::Retry { attempt, delay } => {
                 let due = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .unwrap_or_default()
                     + delay;
-                engine.set_restart(&session.id, None, "waiting", Some(due.as_millis() as u64));
+                engine.set_restart(
+                    &session.id,
+                    None,
+                    RestartState::Waiting,
+                    Some(due.as_millis() as u64),
+                );
                 let this = self.clone();
                 thread::spawn(move || {
                     this.restart_later(&project_id, &session, token, attempt, delay, &*host)
@@ -230,7 +235,7 @@ impl Supervisor {
             !engine.shutting_down.load(Ordering::SeqCst) && self.is_current(project_id, token)
         }) {
             Ok(Some(next)) => {
-                engine.set_restart(&next.id, Some(attempt), "idle", None);
+                engine.set_restart(&next.id, Some(attempt), RestartState::Idle, None);
                 engine.note_session(
                     &next.id,
                     &format!(
@@ -243,7 +248,7 @@ impl Supervisor {
             Err(error) => {
                 self.entries.lock().unwrap().remove(project_id);
                 engine.note_session(&failed.id, &format!("could not restart: {error}"));
-                engine.set_restart(&failed.id, None, "gave-up", None);
+                engine.set_restart(&failed.id, None, RestartState::GaveUp, None);
             }
         }
     }
@@ -252,7 +257,7 @@ impl Supervisor {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
-    use crate::models::Shell;
+    use crate::models::{SessionStatus, Shell};
     use std::sync::atomic::AtomicUsize;
 
     fn quick() -> Policy {
@@ -393,7 +398,8 @@ mod tests {
     fn exit_3_with_on_failure_runs_once_plus_three_restarts_then_gives_up() {
         let fixture = fixture(Restart::OnFailure, "exit 3", quick());
         fixture.wait_for("gave-up", 60, |f| {
-            f.session().is_some_and(|s| s.restart_state == "gave-up")
+            f.session()
+                .is_some_and(|s| s.restart_state == RestartState::GaveUp)
         });
         let last = fixture.session().unwrap();
         assert_eq!(fixture.starts(), 4, "the first run plus three restarts");
@@ -421,10 +427,11 @@ mod tests {
         };
         let fixture = fixture(Restart::OnFailure, "exit 1", slow);
         fixture.wait_for("waiting", 30, |f| {
-            f.session().is_some_and(|s| s.restart_state == "waiting")
+            f.session()
+                .is_some_and(|s| s.restart_state == RestartState::Waiting)
         });
         fixture.supervisor.cancel(&fixture.project);
-        assert_eq!(fixture.session().unwrap().restart_state, "idle");
+        assert_eq!(fixture.session().unwrap().restart_state, RestartState::Idle);
         thread::sleep(Duration::from_secs(4));
         assert_eq!(fixture.starts(), 1, "the cancelled restart still ran");
         fixture.engine.shutdown();
@@ -434,11 +441,12 @@ mod tests {
     fn never_does_not_restart() {
         let fixture = fixture(Restart::Never, "exit 3", quick());
         fixture.wait_for("exit", 30, |f| {
-            f.session().is_some_and(|s| s.status == "exited")
+            f.session()
+                .is_some_and(|s| s.status == SessionStatus::Exited)
         });
         thread::sleep(Duration::from_millis(800));
         assert_eq!(fixture.starts(), 1);
-        assert_eq!(fixture.session().unwrap().restart_state, "idle");
+        assert_eq!(fixture.session().unwrap().restart_state, RestartState::Idle);
         fixture.engine.shutdown();
     }
 
@@ -446,7 +454,8 @@ mod tests {
     fn exit_0_does_not_restart() {
         let fixture = fixture(Restart::OnFailure, "exit 0", quick());
         fixture.wait_for("exit", 30, |f| {
-            f.session().is_some_and(|s| s.status == "exited")
+            f.session()
+                .is_some_and(|s| s.status == SessionStatus::Exited)
         });
         thread::sleep(Duration::from_millis(800));
         assert_eq!(fixture.starts(), 1);
@@ -459,7 +468,8 @@ mod tests {
         let id = fixture.session().unwrap().id;
         fixture.engine.stop(&id).unwrap();
         fixture.wait_for("exit", 30, |f| {
-            f.session().is_some_and(|s| s.status == "exited")
+            f.session()
+                .is_some_and(|s| s.status == SessionStatus::Exited)
         });
         assert_ne!(fixture.session().unwrap().exit_code, Some(0));
         thread::sleep(Duration::from_millis(800));

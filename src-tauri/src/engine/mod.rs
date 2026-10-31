@@ -8,7 +8,10 @@ mod shells;
 mod tests;
 
 use crate::logs::LogStore;
-use crate::models::{OutputEvent, OutputSnapshot, SessionInfo, Shell};
+use crate::models::{
+    Containment, OutputEvent, OutputSnapshot, Permission, RestartState, SessionInfo, SessionStatus,
+    Shell,
+};
 use process::Process;
 use std::{
     collections::HashMap,
@@ -74,7 +77,7 @@ impl Engine {
     }
 
     /// Updates a session's restart fields and tells the UI. `count` is left alone when `None`.
-    pub fn set_restart(&self, id: &str, count: Option<u32>, state: &str, at: Option<u64>) {
+    pub fn set_restart(&self, id: &str, count: Option<u32>, state: RestartState, at: Option<u64>) {
         let Ok(process) = self.process(id) else {
             return;
         };
@@ -82,7 +85,7 @@ impl Engine {
         if let Some(count) = count {
             info.restart_count = count;
         }
-        info.restart_state = state.into();
+        info.restart_state = state;
         info.restart_at = at;
         (self.sink)(EngineEvent::Changed(info.clone()));
     }
@@ -92,11 +95,14 @@ impl Engine {
         let waiting: Vec<_> = self
             .list()
             .into_iter()
-            .filter(|s| s.project_id.as_deref() == Some(project_id) && s.restart_state == "waiting")
+            .filter(|s| {
+                s.project_id.as_deref() == Some(project_id)
+                    && s.restart_state == RestartState::Waiting
+            })
             .map(|s| s.id)
             .collect();
         for id in waiting {
-            self.set_restart(&id, None, "idle", None);
+            self.set_restart(&id, None, RestartState::Idle, None);
         }
     }
 
@@ -178,7 +184,7 @@ impl Engine {
         let mut processes = self.processes.lock().unwrap();
         if processes
             .values()
-            .filter(|p| p.info.lock().unwrap().status == "running")
+            .filter(|p| p.info.lock().unwrap().status == SessionStatus::Running)
             .count()
             + self.pending.load(Ordering::SeqCst)
             >= SESSION_LIMIT
@@ -195,24 +201,22 @@ impl Engine {
             shell,
             directory: directory.into(),
             permission: if crate::security::is_elevated() {
-                "inherited-administrator"
+                Permission::InheritedAdministrator
             } else {
-                "user"
-            }
-            .into(),
-            status: "running".into(),
+                Permission::User
+            },
+            status: SessionStatus::Running,
             pid: pty.child.process_id(),
             project_id,
             started_at: now(),
             exit_code: None,
             containment: if pty.contained() {
-                "job"
+                Containment::Job
             } else {
-                "best-effort"
-            }
-            .into(),
+                Containment::BestEffort
+            },
             restart_count: 0,
-            restart_state: "idle".into(),
+            restart_state: RestartState::Idle,
             restart_at: None,
         };
         // Only project runs are saved to disk; interactive sessions have no project.
@@ -261,7 +265,7 @@ impl Engine {
             let processes = self.processes.lock().unwrap();
             let running = processes
                 .values()
-                .filter(|p| p.info.lock().unwrap().status == "running")
+                .filter(|p| p.info.lock().unwrap().status == SessionStatus::Running)
                 .count();
             if running + self.pending.load(Ordering::SeqCst) >= SESSION_LIMIT {
                 return Err("The limit of 32 running processes has been reached.".into());
@@ -275,15 +279,15 @@ impl Engine {
                 name: format!("{} {sequence:02} · Admin", shell.label()),
                 shell,
                 directory: directory.into(),
-                permission: "administrator".into(),
-                status: "starting".into(),
+                permission: Permission::Administrator,
+                status: SessionStatus::Starting,
                 pid: None,
                 project_id: None,
                 started_at: now(),
                 exit_code: None,
-                containment: "best-effort".into(),
+                containment: Containment::BestEffort,
                 restart_count: 0,
-                restart_state: "idle".into(),
+                restart_state: RestartState::Idle,
                 restart_at: None,
             };
             let process = Arc::new(Process::remote(info));
@@ -300,7 +304,7 @@ impl Engine {
                     }
                     RemoteEvent::Exited(code) => {
                         let mut info = target.info.lock().unwrap();
-                        info.status = "exited".into();
+                        info.status = SessionStatus::Exited;
                         if code.is_some() {
                             info.exit_code = code;
                         }
@@ -313,9 +317,9 @@ impl Engine {
                 let mut info = process.info.lock().unwrap();
                 info.pid = verified.pid;
                 // The elevated broker's own Engine owns the job for this session.
-                info.containment = verified.containment.clone();
-                if info.status == "starting" {
-                    info.status = "running".into();
+                info.containment = verified.containment;
+                if info.status == SessionStatus::Starting {
+                    info.status = SessionStatus::Running;
                 }
                 info.clone()
             };

@@ -1,5 +1,6 @@
 use super::process::taskkill;
 use super::*;
+use crate::models::{Containment, SessionStatus};
 use std::{sync::mpsc, thread};
 
 fn test_shell(shell: Shell) {
@@ -28,10 +29,11 @@ fn test_shell(shell: Shell) {
     assert!(!engine.output(&session.id).unwrap().chunks.is_empty());
     engine.write(&session.id, "exit\r").unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(8);
-    while std::time::Instant::now() < deadline && engine.list()[0].status == "running" {
+    while std::time::Instant::now() < deadline && engine.list()[0].status == SessionStatus::Running
+    {
         thread::sleep(Duration::from_millis(100));
     }
-    assert_eq!(engine.list()[0].status, "exited");
+    assert_eq!(engine.list()[0].status, SessionStatus::Exited);
     engine.close(&session.id).unwrap();
     assert!(engine.list().is_empty());
 }
@@ -59,7 +61,8 @@ fn project_output_exit_code_and_stop() {
         )
         .unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(15);
-    while std::time::Instant::now() < deadline && engine.list()[0].status == "running" {
+    while std::time::Instant::now() < deadline && engine.list()[0].status == SessionStatus::Running
+    {
         thread::sleep(Duration::from_millis(100));
     }
     assert_eq!(engine.list()[0].exit_code, Some(7));
@@ -83,10 +86,11 @@ fn project_output_exit_code_and_stop() {
         .unwrap();
     engine.stop(&running.id).unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while std::time::Instant::now() < deadline && engine.list()[0].status == "running" {
+    while std::time::Instant::now() < deadline && engine.list()[0].status == SessionStatus::Running
+    {
         thread::sleep(Duration::from_millis(100));
     }
-    assert_eq!(engine.list()[0].status, "exited");
+    assert_eq!(engine.list()[0].status, SessionStatus::Exited);
     engine.shutdown();
 }
 
@@ -241,7 +245,7 @@ fn closing_a_running_project_still_records_an_exit_code_in_its_log() {
 #[test]
 fn normal_sessions_are_contained_in_a_job() {
     let (engine, session) = project_engine("Start-Sleep 60");
-    assert_eq!(session.containment, "job");
+    assert_eq!(session.containment, Containment::Job);
     engine.shutdown();
 }
 
@@ -352,10 +356,11 @@ fn an_already_exited_grandchild_does_not_fail_stop() {
     assert!(wait_dead(grandchild, 5));
     engine.stop(&session.id).unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(3);
-    while engine.list()[0].status == "running" && std::time::Instant::now() < deadline {
+    while engine.list()[0].status == SessionStatus::Running && std::time::Instant::now() < deadline
+    {
         thread::sleep(Duration::from_millis(50));
     }
-    assert_eq!(engine.list()[0].status, "exited");
+    assert_eq!(engine.list()[0].status, SessionStatus::Exited);
     engine.shutdown();
 }
 

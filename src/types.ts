@@ -1,6 +1,12 @@
 export type Shell = 'powershell' | 'cmd';
 export type Restart = 'never' | 'on-failure';
+/** A permission mode the UI can request (`create_session`). */
 export type Permission = 'user' | 'administrator';
+// The unions below mirror the Rust enums in src-tauri/src/models.rs exactly.
+export type SessionPermission = Permission | 'inherited-administrator';
+export type SessionStatus = 'starting' | 'running' | 'exited';
+export type Containment = 'job' | 'best-effort';
+export type RestartState = 'idle' | 'waiting' | 'gave-up';
 export type Page = 'terminal' | 'sessions' | 'projects' | 'settings';
 export type Layout = 1 | 2 | 4;
 
@@ -9,16 +15,16 @@ export interface Session {
   name: string;
   shell: Shell;
   directory: string;
-  permission: Permission | 'inherited-administrator';
-  status: 'running' | 'exited';
+  permission: SessionPermission;
+  status: SessionStatus;
   pid: number | null;
   projectId: string | null;
   startedAt: number;
   exitCode: number | null;
-  containment: 'job' | 'best-effort';
+  containment: Containment;
   /** Automatic restarts that led to this run. */
   restartCount: number;
-  restartState: 'idle' | 'waiting' | 'gave-up';
+  restartState: RestartState;
   /** When a waiting restart fires, in milliseconds since the Unix epoch. */
   restartAt: number | null;
 }

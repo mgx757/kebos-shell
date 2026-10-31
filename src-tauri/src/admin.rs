@@ -3,7 +3,7 @@
 //! Both peers verify live process handles, image paths and account identity.
 use crate::{
     engine::{Engine, EngineEvent},
-    models::{SessionInfo, Shell},
+    models::{SessionInfo, SessionStatus, Shell},
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
@@ -451,7 +451,7 @@ pub fn run_if_requested() -> Option<i32> {
                     while let Some(event) = events_rx.recv().await {
                         match event {
                             EngineEvent::Output(event) => send(&mut writer, &Response::Output { data: event.chunk.data }).await?,
-                            EngineEvent::Changed(info) if info.status == "exited" => {
+                            EngineEvent::Changed(info) if info.status == SessionStatus::Exited => {
                                 send(&mut writer, &Response::Exited { code: info.exit_code }).await?;
                                 return Ok::<(), String>(());
                             }

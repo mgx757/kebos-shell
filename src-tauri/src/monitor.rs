@@ -1,6 +1,6 @@
 use crate::{
     engine::{now, Engine},
-    models::{ProjectResource, ResourceSnapshot},
+    models::{ProjectResource, ResourceSnapshot, SessionStatus},
 };
 use std::{
     collections::HashMap,
@@ -42,7 +42,7 @@ pub fn start(
             let running: Vec<_> = engine
                 .list()
                 .into_iter()
-                .filter(|s| s.status == "running" && s.project_id.is_some())
+                .filter(|s| s.status == SessionStatus::Running && s.project_id.is_some())
                 .map(|s| {
                     let tree = engine.tree_usage(&s.id);
                     (s, tree)

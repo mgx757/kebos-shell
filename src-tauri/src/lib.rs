@@ -13,7 +13,8 @@ mod storage;
 use engine::{Engine, EngineEvent};
 use logs::{LogContents, LogStore, RunLogInfo};
 use models::{
-    AppInfo, Bootstrap, OutputSnapshot, Project, ResourceSnapshot, Restart, SessionInfo, Shell,
+    AppInfo, Bootstrap, OutputSnapshot, Permission, Project, ResourceSnapshot, Restart,
+    SessionInfo, SessionStatus, Shell,
 };
 use restart::{Host, Policy, Supervisor};
 use std::{
@@ -58,8 +59,7 @@ async fn create_session(
     permission: String,
     directory: Option<String>,
 ) -> Result<SessionInfo, String> {
-    security::check_permission(&permission)?;
-    if permission == "administrator" {
+    if security::check_permission(&permission)? == Permission::Administrator {
         #[cfg(windows)]
         {
             let engine = state.engine.clone();
@@ -129,7 +129,7 @@ async fn save_project(
         .engine
         .list()
         .iter()
-        .any(|s| s.project_id.as_deref() == Some(&project.id) && s.status == "running")
+        .any(|s| s.project_id.as_deref() == Some(&project.id) && s.status == SessionStatus::Running)
     {
         return Err("Stop the project before editing its launch settings.".into());
     }
@@ -146,7 +146,7 @@ async fn remove_project(state: State<'_, AppState>, id: String) -> Result<Vec<Pr
         .into_iter()
         .filter(|s| s.project_id.as_deref() == Some(&id))
         .collect();
-    if sessions.iter().any(|s| s.status == "running") {
+    if sessions.iter().any(|s| s.status == SessionStatus::Running) {
         return Err("Stop the project before removing it.".into());
     }
     state.supervisor.cancel(&id);
@@ -216,7 +216,7 @@ fn start_project_inner(state: &AppState, id: &str) -> Result<SessionInfo, String
         .into_iter()
         .filter(|s| s.project_id.as_deref() == Some(id))
         .collect();
-    if old.iter().any(|s| s.status == "running") {
+    if old.iter().any(|s| s.status == SessionStatus::Running) {
         return Err("This project is already running.".into());
     }
     // Spawn before removing the previous run so failed launches preserve its logs.
@@ -249,7 +249,7 @@ async fn stop_project(state: State<'_, AppState>, id: String) -> Result<(), Stri
         .engine
         .list()
         .into_iter()
-        .find(|s| s.project_id.as_deref() == Some(&id) && s.status == "running");
+        .find(|s| s.project_id.as_deref() == Some(&id) && s.status == SessionStatus::Running);
     if let Some(session) = session {
         state.engine.stop(&session.id)?;
     }
