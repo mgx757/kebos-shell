@@ -635,22 +635,26 @@ fn the_reader_pauses_at_the_high_watermark_and_resumes_on_ack() {
     }
     // Nothing was lost: every published byte was streamed, and the history
     // (trimmed to 512 KiB) is exactly the end of it.
-    // The shell may still print a byte or two after the marker; let it settle.
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    loop {
+    // The shell still prints a few bytes as it exits. Compare once it has
+    // exited and both counts have stayed equal across two checks.
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let mut stable = 0;
+    let (shown, last, total) = loop {
         let (shown, last) = as_shown(&frames.lock());
         engine.ack_output(&session.id, last).unwrap();
         let total = published.load(std::sync::atomic::Ordering::SeqCst);
-        if shown.len() == total || std::time::Instant::now() > deadline {
-            break;
+        let exited = status_of(&engine, &session.id) == Some(SessionStatus::Exited);
+        stable = if exited && shown.len() == total {
+            stable + 1
+        } else {
+            0
+        };
+        if stable >= 2 || std::time::Instant::now() > deadline {
+            break (shown, last, total);
         }
-        thread::sleep(Duration::from_millis(50));
-    }
-    let (shown, last) = as_shown(&frames.lock());
-    assert_eq!(
-        shown.len(),
-        published.load(std::sync::atomic::Ordering::SeqCst)
-    );
+        thread::sleep(Duration::from_millis(200));
+    };
+    assert_eq!(shown.len(), total);
     assert!(shown.ends_with(&history_up_to(&engine, &session.id, last)));
     engine.shutdown();
 }
