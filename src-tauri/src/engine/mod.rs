@@ -1,6 +1,9 @@
 //! Terminal sessions: the process map and the public API used by the commands.
 //! `process` owns a session's pseudo console, child and stop logic, `output` its
 //! in-memory history, and `shells` the shell command lines.
+#[cfg(test)]
+#[cfg(windows)]
+mod bench;
 mod output;
 mod process;
 mod shells;
@@ -27,6 +30,11 @@ use std::{
 };
 
 const SESSION_LIMIT: usize = 32;
+
+/// The pseudo-console layer sessions run on, as written to the diagnostics log.
+pub fn backend_name() -> &'static str {
+    "portable-pty"
+}
 
 pub fn now() -> u64 {
     SystemTime::now()
@@ -274,6 +282,7 @@ impl Engine {
             shell = ?info.shell,
             permission = ?info.permission,
             containment = ?info.containment,
+            outside_job_us = process.outside_job.map(|d| d.as_micros() as u64),
             project = info.project_id.as_deref(),
             "session created"
         );
@@ -394,6 +403,12 @@ impl Engine {
             }
         }
         result
+    }
+
+    /// How long a session's shell ran before it joined its job.
+    #[cfg(test)]
+    pub fn outside_job(&self, id: &str) -> Option<Duration> {
+        self.process(id).ok()?.outside_job
     }
 
     fn process(&self, id: &str) -> AppResult<Arc<Process>> {

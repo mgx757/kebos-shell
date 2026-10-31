@@ -1,0 +1,35 @@
+# Benchmarks
+
+Measured on the development machine: Windows 11 x64 (10.0.26200), 6 logical CPUs, 24 GB RAM, Rust 1.95 MSVC debug builds, Node 24. Every figure is the median of 3 runs. The raw samples are in the JSON files next to this one.
+
+- `npm run bench:core` runs the `#[ignore]` tests in `src-tauri/src/engine/bench.rs` (no UI):
+  - **throughput**: a project session runs PowerShell, which writes 100 MiB as 1 KiB lines (1,600 writes of 64 lines) and then an end marker. The time runs from `Engine::spawn` until the marker has gone through the engine's output path (output buffer and event sink). The engine receives about 109 MiB, because the console adds VT sequences.
+  - **spawn**: 20 interactive PowerShell sessions started one after another. *Outside the job* is the shell's age (from its kernel creation stamp, `GetProcessTimes`) at the moment it joined its Job Object. This is how long it could run uncontained.
+  - **orphans**: a helper copy of the test binary opens and closes 50 sessions, each closed 0–900 ms after it started, then exits normally. Afterwards the bench counts every `conhost.exe` / `OpenConsole.exe` that is still a child of the helper or whose parent is gone. A parent created after the host counts as gone, because PIDs are reused. Leftovers are counted, then ended. The spawn bench counts its own leftovers the same way.
+- `npm run bench:ui` starts the debug app the way `smoke-desktop.mjs` does: isolated data folder, WebView2 debugging endpoint, and Vite started if it is not running. It then types the same 100 MiB command into the visible terminal. An injected `requestAnimationFrame` probe records the longest gap between frames, and the time when the end marker first appears in xterm's rows. A PowerShell sampler reads the working set and CPU time of the app process and of its whole tree (WebView2, shell, console host) every 250 ms.
+
+Run either one with `--out docs/bench/<file>.json` to record results, and use `node scripts/bench-table.mjs <before.json> [<after.json>]` to print the table below.
+
+## Baseline: v0.2.1 (portable-pty, JSON number-array events)
+
+| Median of 3 runs | baseline-v0.2.1 |
+| --- | --- |
+| Engine: 100 MiB printed, until the last byte | 23.2 s |
+| Engine: throughput | 4.73 MiB/s |
+| 20 sessions started in a row | 512 ms |
+| Mean time a shell ran outside its job | 2.45 ms |
+| Worst time a shell ran outside its job | 9.42 ms |
+| Console hosts left by the 20-session start | 3 |
+| Console hosts left after 50 quick sessions | 1 |
+| UI: 100 MiB printed, until the last byte is rendered | 48.9 s |
+| UI: longest gap between animation frames | 53.9 ms |
+| UI: app process peak working set | 502 MiB |
+| UI: whole tree peak working set | 2,639 MiB |
+| UI: app process CPU (share of the machine) | 28.3 % |
+| UI: whole tree CPU (share of the machine) | 80.3 % |
+
+Notes on the baseline:
+
+- **Orphans need a quick close.** Sessions closed after their first prompt leave nothing behind. Sessions closed within a few hundred milliseconds of starting sometimes leave a WezTerm `OpenConsole.exe` (portable-pty loads `C:\Program Files\WezTerm\conpty.dll` from PATH). Each one keeps using a full core after its parent exits. Three `test:core` tests do exactly this (`normal_sessions_are_contained_in_a_job`, `closing_a_running_project_still_records_an_exit_code_in_its_log`, `two_starts_of_the_same_project_at_once_start_it_exactly_once`), which is why every test run left orphans behind.
+- **Leftovers distort every other number.** The first attempts ran with 5–8 orphans on the machine, and the engine throughput then took 38–45 s instead of 23 s. The UI flood of 5 MiB took 157 s instead of 6 s. The benches now end their own leftovers, and the runs above were taken with none on the machine.
+- One of the three UI runs had a 225 ms frame gap; the median is 54 ms.

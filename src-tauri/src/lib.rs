@@ -203,6 +203,7 @@ pub fn run() {
             };
             diagnostics::init(&data);
             diagnostics::log_start();
+            tracing::info!(backend = engine::backend_name(), "pseudo console backend");
             let home = std::env::var_os("USERPROFILE")
                 .map(PathBuf::from)
                 .filter(|p| p.is_dir())

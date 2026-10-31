@@ -64,6 +64,8 @@ pub(super) struct Process {
     /// exit code a terminated process happens to report.
     stop_requested: AtomicBool,
     log: Option<RunLog>,
+    /// How long the shell ran before it joined its job, for diagnostics and benches.
+    pub(super) outside_job: Option<Duration>,
     /// Declared last so it is dropped last: closing it kills whatever is left.
     #[cfg(windows)]
     pub(super) job: Option<crate::job::Job>,
@@ -94,6 +96,8 @@ pub(super) struct Pty {
     pub(super) child: Box<dyn Child + Send + Sync>,
     #[cfg(windows)]
     pub(super) job: Option<crate::job::Job>,
+    /// How long the shell ran before it joined its job (`None` if unknown).
+    pub(super) outside_job: Option<Duration>,
 }
 
 impl Pty {
@@ -138,7 +142,12 @@ pub(super) fn open(shell: Shell, directory: &Path, command: Option<&str>) -> App
         .map_err(|e| AppError::io(format!("Cannot start {}: {e}", shell.label())))?;
     drop(pair.slave);
     #[cfg(windows)]
-    let job = contain(child.as_ref());
+    let (job, outside_job) = match contain(child.as_ref()) {
+        Some((job, outside)) => (Some(job), outside),
+        None => (None, None),
+    };
+    #[cfg(not(windows))]
+    let outside_job = None;
     Ok(Pty {
         master: pair.master,
         reader,
@@ -146,6 +155,7 @@ pub(super) fn open(shell: Shell, directory: &Path, command: Option<&str>) -> App
         child,
         #[cfg(windows)]
         job,
+        outside_job,
     })
 }
 
@@ -209,6 +219,7 @@ impl Process {
             stopping: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
             log,
+            outside_job: pty.outside_job,
             #[cfg(windows)]
             job: pty.job,
         };
@@ -226,6 +237,7 @@ impl Process {
             stopping: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
             log: None,
+            outside_job: None,
             job: None,
         }
     }
@@ -570,8 +582,9 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Creates the session's Job Object and puts the freshly spawned shell in it.
 /// A failure is not fatal: the session runs with best-effort cleanup instead.
+/// Also returns how long the shell had been running when it joined the job.
 #[cfg(windows)]
-fn contain(child: &(dyn Child + Send + Sync)) -> Option<crate::job::Job> {
+fn contain(child: &(dyn Child + Send + Sync)) -> Option<(crate::job::Job, Option<Duration>)> {
     let job = crate::job::Job::new().ok()?;
     let pid = child.process_id()?;
     // Prefer the handle portable-pty already owns for the child; otherwise open one
@@ -581,8 +594,11 @@ fn contain(child: &(dyn Child + Send + Sync)) -> Option<crate::job::Job> {
         None => job.assign_pid(pid),
     }
     .ok()?;
+    let outside = child
+        .as_raw_handle()
+        .and_then(|handle| crate::job::process_age(handle).ok());
     job.adopt_descendants(pid);
-    Some(job)
+    Some((job, outside))
 }
 
 #[cfg(windows)]

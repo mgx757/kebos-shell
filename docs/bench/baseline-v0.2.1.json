@@ -1,0 +1,270 @@
+{
+  "core": {
+    "date": "2026-10-31T17:25:54.229Z",
+    "orphans": {
+      "backend": "portable-pty",
+      "bench": "orphans",
+      "elapsedMs": 23727.607500000002,
+      "orphanedHosts": 1,
+      "sessions": 50,
+      "runs": 3,
+      "samples": [
+        {
+          "backend": "portable-pty",
+          "bench": "orphans",
+          "elapsedMs": 23740.1918,
+          "orphanedHosts": 1,
+          "sessions": 50
+        },
+        {
+          "backend": "portable-pty",
+          "bench": "orphans",
+          "elapsedMs": 23727.607500000002,
+          "orphanedHosts": 1,
+          "sessions": 50
+        },
+        {
+          "backend": "portable-pty",
+          "bench": "orphans",
+          "elapsedMs": 23726.4202,
+          "orphanedHosts": 1,
+          "sessions": 50
+        }
+      ]
+    },
+    "spawn": {
+      "backend": "portable-pty",
+      "bench": "spawn",
+      "leakedHosts": 3,
+      "maxOutsideJobMs": 9.4225,
+      "maxSpawnMs": 32.5993,
+      "meanOutsideJobMs": 2.4533200000000006,
+      "meanOutsideJobShare": 0.09559409512403272,
+      "meanSpawnMs": 25.575405,
+      "outsideJobMs": [
+        9.4225,
+        1.8451,
+        2.007,
+        2.0404,
+        2.2065,
+        2.1494999999999997,
+        2.0258,
+        2.0084,
+        1.9823000000000002,
+        2.0157,
+        1.9201000000000001,
+        2.9408,
+        2.0681,
+        1.935,
+        2.0000999999999998,
+        2.2519,
+        2.0784000000000002,
+        2.2447,
+        1.9626000000000001,
+        1.9615000000000002
+      ],
+      "sessions": 20,
+      "totalMs": 511.6560999999999,
+      "runs": 3,
+      "samples": [
+        {
+          "backend": "portable-pty",
+          "bench": "spawn",
+          "leakedHosts": 2,
+          "maxOutsideJobMs": 9.4225,
+          "maxSpawnMs": 53.4622,
+          "meanOutsideJobMs": 2.4533200000000006,
+          "meanOutsideJobShare": 0.09647784312092587,
+          "meanSpawnMs": 25.575405,
+          "outsideJobMs": [
+            9.4225,
+            1.8451,
+            2.007,
+            2.0404,
+            2.2065,
+            2.1494999999999997,
+            2.0258,
+            2.0084,
+            1.9823000000000002,
+            2.0157,
+            1.9201000000000001,
+            2.9408,
+            2.0681,
+            1.935,
+            2.0000999999999998,
+            2.2519,
+            2.0784000000000002,
+            2.2447,
+            1.9626000000000001,
+            1.9615000000000002
+          ],
+          "sessions": 20,
+          "totalMs": 511.6560999999999
+        },
+        {
+          "backend": "portable-pty",
+          "bench": "spawn",
+          "leakedHosts": 3,
+          "maxOutsideJobMs": 9.6491,
+          "maxSpawnMs": 32.5993,
+          "meanOutsideJobMs": 2.45392,
+          "meanOutsideJobShare": 0.09559409512403272,
+          "meanSpawnMs": 24.850945,
+          "outsideJobMs": [
+            9.6491,
+            1.9937000000000002,
+            1.8734,
+            3.7467,
+            1.9156,
+            1.9849999999999999,
+            2.0092,
+            1.9266999999999999,
+            1.9442000000000002,
+            1.9545000000000001,
+            1.8976,
+            1.9344,
+            1.9200000000000002,
+            2.5122,
+            1.8956000000000002,
+            2.0861,
+            1.9551999999999998,
+            2.021,
+            1.9805000000000001,
+            1.8777
+          ],
+          "sessions": 20,
+          "totalMs": 497.1586
+        },
+        {
+          "backend": "portable-pty",
+          "bench": "spawn",
+          "leakedHosts": 3,
+          "maxOutsideJobMs": 9.2237,
+          "maxSpawnMs": 32.3582,
+          "meanOutsideJobMs": 2.4216699999999998,
+          "meanOutsideJobShare": 0.09062461279678517,
+          "meanSpawnMs": 26.333540000000006,
+          "outsideJobMs": [
+            9.2237,
+            1.794,
+            1.8756000000000002,
+            2.3832,
+            2.2003,
+            1.9507,
+            2.0179,
+            1.8644,
+            2.1111,
+            2.1068,
+            2.0628,
+            3.0761,
+            1.9480000000000002,
+            1.9479,
+            2.0616,
+            1.9521,
+            1.9648,
+            1.9935999999999998,
+            1.8661,
+            2.0327
+          ],
+          "sessions": 20,
+          "totalMs": 526.8168
+        }
+      ]
+    },
+    "throughput": {
+      "backend": "portable-pty",
+      "bench": "throughput",
+      "firstByteMs": 42.9521,
+      "mibPerSecond": 4.731048055121419,
+      "payloadBytes": 104857600,
+      "receivedBytes": 114687793,
+      "streamMs": 23118.5144,
+      "totalMs": 23161.4665,
+      "runs": 3,
+      "samples": [
+        {
+          "backend": "portable-pty",
+          "bench": "throughput",
+          "firstByteMs": 42.9521,
+          "mibPerSecond": 4.731048055121419,
+          "payloadBytes": 104857600,
+          "receivedBytes": 114687793,
+          "streamMs": 23118.5144,
+          "totalMs": 23161.4665
+        },
+        {
+          "backend": "portable-pty",
+          "bench": "throughput",
+          "firstByteMs": 42.4106,
+          "mibPerSecond": 4.671810101714919,
+          "payloadBytes": 104857600,
+          "receivedBytes": 114687793,
+          "streamMs": 23411.6542,
+          "totalMs": 23454.0648
+        },
+        {
+          "backend": "portable-pty",
+          "bench": "throughput",
+          "firstByteMs": 43.6143,
+          "mibPerSecond": 4.965454566738876,
+          "payloadBytes": 104857600,
+          "receivedBytes": 114687792,
+          "streamMs": 22027.147800000002,
+          "totalMs": 22070.7621
+        }
+      ]
+    }
+  },
+  "ui": {
+    "date": "2026-10-31T17:32:31.058Z",
+    "bench": "ui-flood",
+    "payloadMiB": 100,
+    "renderMs": 48902.400000023845,
+    "maxFrameGapMs": 53.900000000001455,
+    "frames": 2743,
+    "appPeakWorkingSetMiB": 502.12890625,
+    "treePeakWorkingSetMiB": 2638.5390625,
+    "appCpuPercent": 28.305320456878146,
+    "treeCpuPercent": 80.28845103053351,
+    "cpus": 6,
+    "runs": 3,
+    "samples": [
+      {
+        "bench": "ui-flood",
+        "payloadMiB": 100,
+        "renderMs": 48902.400000023845,
+        "maxFrameGapMs": 53.900000000001455,
+        "frames": 2743,
+        "appPeakWorkingSetMiB": 502.12890625,
+        "treePeakWorkingSetMiB": 2638.5390625,
+        "appCpuPercent": 27.496945737072576,
+        "treeCpuPercent": 78.41026472566543,
+        "cpus": 6
+      },
+      {
+        "bench": "ui-flood",
+        "payloadMiB": 100,
+        "renderMs": 61166.6,
+        "maxFrameGapMs": 224.6999999999971,
+        "frames": 2811,
+        "appPeakWorkingSetMiB": 625.7734375,
+        "treePeakWorkingSetMiB": 3121.77734375,
+        "appCpuPercent": 28.305320456878146,
+        "treeCpuPercent": 81.11676216978698,
+        "cpus": 6
+      },
+      {
+        "bench": "ui-flood",
+        "payloadMiB": 100,
+        "renderMs": 46133.6,
+        "maxFrameGapMs": 38.799999999995634,
+        "frames": 2595,
+        "appPeakWorkingSetMiB": 470.5078125,
+        "treePeakWorkingSetMiB": 2568.16015625,
+        "appCpuPercent": 28.49312249105705,
+        "treeCpuPercent": 80.28845103053351,
+        "cpus": 6
+      }
+    ]
+  }
+}
