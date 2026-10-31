@@ -415,7 +415,7 @@ pub fn run_if_requested() -> Option<i32> {
             let session = tokio::task::spawn_blocking(move || owned_engine.spawn(shell, &directory, None, None, None)).await.map_err(|e| e.to_string())?;
             let session = match session {
                 Ok(session) => session,
-                Err(message) => { send(&mut pipe, &Response::Error { message: message.clone() }).await?; return Err(message); }
+                Err(error) => { let message = error.message; send(&mut pipe, &Response::Error { message: message.clone() }).await?; return Err(message); }
             };
             // Every exit path after spawn must clean up the elevated process tree.
             let result = async {

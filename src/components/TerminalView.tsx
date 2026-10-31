@@ -3,7 +3,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { Check, Copy, Eraser, FolderOpen, X } from 'lucide-react';
 import '@xterm/xterm/css/xterm.css';
-import { api, subscribeOutput } from '../api';
+import { api, errorMessage, subscribeOutput } from '../api';
 import { workspace } from '../workspace';
 import type { OutputChunk, Session } from '../types';
 import { IconButton, ShellIcon } from './ui';
@@ -146,7 +146,7 @@ export default function TerminalView({
         .catch((error) => {
           if (!disposed) {
             term.writeln(
-              `\x1b[31mCould not load output: ${String(error)}\x1b[0m`,
+              `\x1b[31mCould not load output: ${errorMessage(error)}\x1b[0m`,
             );
             pending.forEach(write);
             live = true;
@@ -158,7 +158,7 @@ export default function TerminalView({
         .then(() => api.write(id, data))
         .catch((error) => {
           if (!disposed && runningRef.current)
-            workspace.notify(String(error), true);
+            workspace.notify(errorMessage(error), true);
         });
     });
     let fitFrame = 0,
@@ -168,7 +168,7 @@ export default function TerminalView({
       resizeTimeout = setTimeout(() => {
         if (runningRef.current)
           api.resize(id, cols, rows).catch((error) => {
-            if (!disposed) workspace.notify(String(error), true);
+            if (!disposed) workspace.notify(errorMessage(error), true);
           });
       }, 60);
     });

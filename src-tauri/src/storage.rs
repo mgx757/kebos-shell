@@ -1,4 +1,7 @@
-use crate::models::Project;
+use crate::{
+    error::{AppError, AppResult},
+    models::Project,
+};
 use std::{
     fs,
     io::Write,
@@ -11,32 +14,39 @@ pub struct ProjectStore {
     pub load_error: Option<String>,
 }
 
-pub fn validate_project(project: &Project) -> Result<(), String> {
+pub fn validate_project(project: &Project) -> AppResult<()> {
     if uuid::Uuid::parse_str(&project.id).is_err() {
-        return Err("Invalid project ID.".into());
+        return Err(AppError::invalid("Invalid project ID."));
     }
     let name = project.name.trim();
     if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
-        return Err("Enter a project name between 1 and 100 characters.".into());
+        return Err(AppError::invalid(
+            "Enter a project name between 1 and 100 characters.",
+        ));
     }
     if project.command.trim().is_empty()
         || project.command.len() > 8192
         || project.command.contains('\0')
     {
-        return Err("Enter a launch command of up to 8,192 bytes.".into());
+        return Err(AppError::invalid(
+            "Enter a launch command of up to 8,192 bytes.",
+        ));
     }
     let path = Path::new(&project.directory);
     if !path.is_absolute() || !path.is_dir() {
-        return Err("Project directory must be an existing absolute folder path.".into());
+        return Err(AppError::invalid(
+            "Project directory must be an existing absolute folder path.",
+        ));
     }
     Ok(())
 }
 
 impl ProjectStore {
-    pub fn open(path: PathBuf) -> Result<Self, String> {
+    pub fn open(path: PathBuf) -> AppResult<Self> {
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| format!("Cannot create application data folder: {e}"))?;
+            fs::create_dir_all(parent).map_err(|e| {
+                AppError::storage(format!("Cannot create application data folder: {e}"))
+            })?;
         }
         let mut store = Self {
             path,
@@ -62,22 +72,25 @@ impl ProjectStore {
         Ok(store)
     }
 
-    fn persist(&self, projects: &[Project]) -> Result<(), String> {
+    fn persist(&self, projects: &[Project]) -> AppResult<()> {
         if let Some(error) = &self.load_error {
-            return Err(error.clone());
+            return Err(AppError::storage(error.clone()));
         }
-        let data = serde_json::to_vec_pretty(projects).map_err(|e| e.to_string())?;
+        let data =
+            serde_json::to_vec_pretty(projects).map_err(|e| AppError::storage(e.to_string()))?;
         let temp = self.path.with_extension("json.tmp");
-        let mut file = fs::File::create(&temp).map_err(|e| format!("Cannot save projects: {e}"))?;
+        let mut file = fs::File::create(&temp)
+            .map_err(|e| AppError::storage(format!("Cannot save projects: {e}")))?;
         file.write_all(&data)
             .and_then(|_| file.sync_all())
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| AppError::storage(e.to_string()))?;
         drop(file);
         // Rust's Windows rename uses MoveFileExW(REPLACE_EXISTING).
-        fs::rename(&temp, &self.path).map_err(|e| format!("Cannot replace projects.json: {e}"))
+        fs::rename(&temp, &self.path)
+            .map_err(|e| AppError::storage(format!("Cannot replace projects.json: {e}")))
     }
 
-    pub fn save(&mut self, mut project: Project) -> Result<Vec<Project>, String> {
+    pub fn save(&mut self, mut project: Project) -> AppResult<Vec<Project>> {
         project.name = project.name.trim().into();
         project.directory = project.directory.trim().into();
         project.command = project.command.trim().into();
@@ -93,9 +106,9 @@ impl ProjectStore {
         Ok(self.projects.clone())
     }
 
-    pub fn remove(&mut self, id: &str) -> Result<Vec<Project>, String> {
+    pub fn remove(&mut self, id: &str) -> AppResult<Vec<Project>> {
         if !self.projects.iter().any(|p| p.id == id) {
-            return Err("Project not found.".into());
+            return Err(AppError::not_found("Project not found."));
         }
         let updated: Vec<_> = self
             .projects

@@ -7,7 +7,11 @@
 //! flushes about every `flush_interval`, and finishes the run when the sender is
 //! closed. Bytes that do not fit in the queue are counted and reported in the log
 //! with a single marker once there is room again.
-use crate::{engine::now, models::Shell};
+use crate::{
+    engine::now,
+    error::{AppError, AppResult},
+    models::Shell,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -155,11 +159,11 @@ impl LogStore {
         Self { root, limits }
     }
 
-    fn project_dir(&self, project_id: &str) -> Result<PathBuf, String> {
+    fn project_dir(&self, project_id: &str) -> AppResult<PathBuf> {
         if valid_project_id(project_id) {
             Ok(self.root.join(project_id))
         } else {
-            Err("Invalid project ID.".into())
+            Err(AppError::invalid("Invalid project ID."))
         }
     }
 
@@ -172,15 +176,16 @@ impl LogStore {
         started_at: u64,
         command: &str,
         shell: Shell,
-    ) -> Result<RunLog, String> {
+    ) -> AppResult<RunLog> {
         let dir = self.project_dir(project_id)?;
         let log_id = format!("{}-{session_id}", utc_stamp(started_at));
         if !valid_log_id(&log_id) {
-            return Err("Invalid session ID.".into());
+            return Err(AppError::invalid("Invalid session ID."));
         }
-        fs::create_dir_all(&dir).map_err(|e| format!("Cannot create log folder: {e}"))?;
+        fs::create_dir_all(&dir)
+            .map_err(|e| AppError::storage(format!("Cannot create log folder: {e}")))?;
         let file = fs::File::create_new(dir.join(format!("{log_id}.log")))
-            .map_err(|e| format!("Cannot create run log: {e}"))?;
+            .map_err(|e| AppError::storage(format!("Cannot create run log: {e}")))?;
         let meta = RunMeta {
             started_at,
             ended_at: None,
@@ -192,7 +197,8 @@ impl LogStore {
             interrupted: false,
         };
         let meta_path = dir.join(format!("{log_id}.json"));
-        write_meta(&meta_path, &meta).map_err(|e| format!("Cannot write run metadata: {e}"))?;
+        write_meta(&meta_path, &meta)
+            .map_err(|e| AppError::storage(format!("Cannot write run metadata: {e}")))?;
         let (tx, rx) = mpsc::sync_channel(self.limits.queue_messages.max(1));
         let shared = Arc::new(Shared {
             producer: Mutex::new(Producer {
@@ -213,12 +219,12 @@ impl LogStore {
         thread::Builder::new()
             .name("oluza-run-log".into())
             .spawn(move || writer.run())
-            .map_err(|e| format!("Cannot start log writer: {e}"))?;
+            .map_err(|e| AppError::io(format!("Cannot start log writer: {e}")))?;
         Ok(RunLog { shared })
     }
 
     /// Saved runs of a project, newest first.
-    pub fn list(&self, project_id: &str) -> Result<Vec<RunLogInfo>, String> {
+    pub fn list(&self, project_id: &str) -> AppResult<Vec<RunLogInfo>> {
         let dir = self.project_dir(project_id)?;
         let Ok(entries) = fs::read_dir(&dir) else {
             return Ok(vec![]);
@@ -242,19 +248,20 @@ impl LogStore {
     }
 
     /// The last `read_tail_bytes` of a run's log, starting at a line boundary.
-    pub fn read(&self, project_id: &str, log_id: &str) -> Result<LogContents, String> {
+    pub fn read(&self, project_id: &str, log_id: &str) -> AppResult<LogContents> {
         let dir = self.project_dir(project_id)?;
         if !valid_log_id(log_id) {
-            return Err("Invalid log ID.".into());
+            return Err(AppError::invalid("Invalid log ID."));
         }
-        let mut file = fs::File::open(dir.join(format!("{log_id}.log")))
-            .map_err(|_| "This log was not found. It may have been removed.".to_string())?;
-        let length = file.metadata().map_err(|e| e.to_string())?.len();
+        let mut file = fs::File::open(dir.join(format!("{log_id}.log"))).map_err(|_| {
+            AppError::not_found("This log was not found. It may have been removed.")
+        })?;
+        let storage = |e: io::Error| AppError::storage(e.to_string());
+        let length = file.metadata().map_err(storage)?.len();
         let start = length.saturating_sub(self.limits.read_tail_bytes);
-        file.seek(SeekFrom::Start(start))
-            .map_err(|e| e.to_string())?;
+        file.seek(SeekFrom::Start(start)).map_err(storage)?;
         let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        file.read_to_end(&mut bytes).map_err(storage)?;
         if start > 0 {
             if let Some(newline) = bytes.iter().position(|&b| b == b'\n') {
                 bytes.drain(..=newline);
@@ -267,13 +274,14 @@ impl LogStore {
     }
 
     /// The project's log folder, created if needed, for Explorer to open.
-    pub fn folder(&self, project_id: &str) -> Result<PathBuf, String> {
+    pub fn folder(&self, project_id: &str) -> AppResult<PathBuf> {
         let dir = self.project_dir(project_id)?;
-        fs::create_dir_all(&dir).map_err(|e| format!("Cannot create log folder: {e}"))?;
+        fs::create_dir_all(&dir)
+            .map_err(|e| AppError::storage(format!("Cannot create log folder: {e}")))?;
         Ok(dir)
     }
 
-    pub fn remove_project(&self, project_id: &str) -> Result<(), String> {
+    pub fn remove_project(&self, project_id: &str) -> AppResult<()> {
         let dir = self.project_dir(project_id)?;
         // A writer that is still finishing its last run can briefly hold a file open.
         let mut last = None;
@@ -285,10 +293,10 @@ impl LogStore {
             }
             thread::sleep(Duration::from_millis(100));
         }
-        Err(format!(
+        Err(AppError::storage(format!(
             "Cannot delete the project's logs: {}",
             last.map(|e| e.to_string()).unwrap_or_default()
-        ))
+        )))
     }
 
     /// App start: a run with no `endedAt` cannot still be running, so mark it

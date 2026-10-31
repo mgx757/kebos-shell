@@ -1,4 +1,7 @@
-use crate::models::Permission;
+use crate::{
+    error::{AppError, AppResult, ErrorCode},
+    models::Permission,
+};
 
 #[cfg(windows)]
 pub fn is_elevated() -> bool {
@@ -33,11 +36,14 @@ pub fn is_elevated() -> bool {
 
 /// Parses the permission mode the frontend asks for. Only "user" and
 /// "administrator" can be requested; "inherited-administrator" is a status.
-pub fn check_permission(permission: &str) -> Result<Permission, String> {
+pub fn check_permission(permission: &str) -> AppResult<Permission> {
     match permission {
         "user" => Ok(Permission::User),
         "administrator" => Ok(Permission::Administrator),
-        _ => Err("Unknown permission mode. Restricted sessions are unavailable.".into()),
+        _ => Err(AppError::new(
+            ErrorCode::PermissionUnavailable,
+            "Unknown permission mode. Restricted sessions are unavailable.",
+        )),
     }
 }
 

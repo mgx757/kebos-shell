@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import type { FormEvent } from 'react';
-import { api, desktop } from '../api';
+import { api, desktop, errorMessage } from '../api';
 import { formatMemory, shellLabel } from '../types';
 import type { Project, ProjectLogRun, Restart, Session, Shell } from '../types';
 import { workspace, useWorkspace } from '../workspace';
@@ -53,7 +53,7 @@ function ProjectDialog({
           setName(selected.split(/[\\/]/).filter(Boolean).pop() ?? '');
       }
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }
   async function submit(event: FormEvent) {
@@ -71,7 +71,7 @@ function ProjectDialog({
       });
       onClose();
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     } finally {
       setSaving(false);
     }
@@ -351,7 +351,7 @@ function LogsDialog({
       })
       .catch((error) => {
         if (!cancelled)
-          setSaved({ logId: selectedLogId, text: '', error: String(error) });
+          setSaved({ logId: selectedLogId, text: '', error: errorMessage(error) });
       });
     return () => {
       cancelled = true;
@@ -379,7 +379,7 @@ function LogsDialog({
     try {
       await api.openProjectLogFolder(project.id);
     } catch (error) {
-      workspace.notify(String(error), true);
+      workspace.notify(errorMessage(error), true);
     }
   }
   return (
@@ -512,7 +512,7 @@ export default function ProjectsPage() {
       await workspace.removeProject(remove.id);
       setRemove(null);
     } catch (e) {
-      workspace.notify(String(e), true);
+      workspace.notify(errorMessage(e), true);
     } finally {
       setRemoving(false);
     }

@@ -12,6 +12,10 @@ import type {
   Shell,
   Permission,
 } from './types';
+import { toAppError } from './errors';
+
+export { AppError, errorMessage } from './errors';
+export type { ErrorCode } from './errors';
 
 export const desktop = isTauri();
 
@@ -22,7 +26,10 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
         'Open the Windows desktop app to use this feature. Run npm run desktop.',
       ),
     );
-  return invoke<T>(command, args);
+  // The back end rejects with { code, message }; callers get an AppError.
+  return invoke<T>(command, args).catch((error: unknown) => {
+    throw toAppError(error);
+  });
 }
 
 export const api = {

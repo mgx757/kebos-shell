@@ -7,6 +7,7 @@ mod shells;
 #[cfg(all(test, windows))]
 mod tests;
 
+use crate::error::{AppError, AppResult, ErrorCode};
 use crate::logs::LogStore;
 use crate::models::{
     Containment, OutputEvent, OutputSnapshot, Permission, RestartState, SessionInfo, SessionStatus,
@@ -135,6 +136,17 @@ impl Engine {
         })
     }
 
+    /// Counts `count` sessions as starting, so tests can reach the limit cheaply.
+    #[cfg(test)]
+    pub fn reserve_slots(&self, count: usize) {
+        self.pending.fetch_add(count, Ordering::SeqCst);
+    }
+
+    #[cfg(test)]
+    pub fn reserve_slots_release(&self, count: usize) {
+        self.pending.fetch_sub(count, Ordering::SeqCst);
+    }
+
     pub fn list(&self) -> Vec<SessionInfo> {
         let mut sessions: Vec<_> = self
             .processes
@@ -173,13 +185,18 @@ impl Engine {
         command: Option<&str>,
         project_id: Option<String>,
         name: Option<String>,
-    ) -> Result<SessionInfo, String> {
+    ) -> AppResult<SessionInfo> {
         if self.shutting_down.load(Ordering::Relaxed) {
-            return Err("Application is shutting down.".into());
+            return Err(AppError::new(
+                ErrorCode::ShuttingDown,
+                "Application is shutting down.",
+            ));
         }
         let path = Path::new(directory);
         if !path.is_absolute() || !path.is_dir() {
-            return Err("Working directory does not exist or is not an absolute path.".into());
+            return Err(AppError::invalid(
+                "Working directory does not exist or is not an absolute path.",
+            ));
         }
         let mut processes = self.processes.lock().unwrap();
         if processes
@@ -189,9 +206,10 @@ impl Engine {
             + self.pending.load(Ordering::SeqCst)
             >= SESSION_LIMIT
         {
-            return Err(
-                "The limit of 32 running processes has been reached. Close a session first.".into(),
-            );
+            return Err(AppError::new(
+                ErrorCode::LimitReached,
+                "The limit of 32 running processes has been reached. Close a session first.",
+            ));
         }
         let pty = process::open(shell, path, command)?;
         let sequence = self.counter.fetch_add(1, Ordering::Relaxed) + 1;
@@ -253,13 +271,18 @@ impl Engine {
         self: &Arc<Self>,
         shell: Shell,
         directory: &str,
-    ) -> Result<SessionInfo, String> {
+    ) -> AppResult<SessionInfo> {
         use crate::admin::RemoteEvent;
         if self.shutting_down.load(Ordering::SeqCst) {
-            return Err("Application is shutting down.".into());
+            return Err(AppError::new(
+                ErrorCode::ShuttingDown,
+                "Application is shutting down.",
+            ));
         }
         if !Path::new(directory).is_absolute() || !Path::new(directory).is_dir() {
-            return Err("Working directory must be an existing absolute path.".into());
+            return Err(AppError::invalid(
+                "Working directory must be an existing absolute path.",
+            ));
         }
         {
             let processes = self.processes.lock().unwrap();
@@ -268,7 +291,10 @@ impl Engine {
                 .filter(|p| p.info.lock().unwrap().status == SessionStatus::Running)
                 .count();
             if running + self.pending.load(Ordering::SeqCst) >= SESSION_LIMIT {
-                return Err("The limit of 32 running processes has been reached.".into());
+                return Err(AppError::new(
+                    ErrorCode::LimitReached,
+                    "The limit of 32 running processes has been reached.",
+                ));
             }
             self.pending.fetch_add(1, Ordering::SeqCst);
         }
@@ -311,7 +337,8 @@ impl Engine {
                         sink(EngineEvent::Changed(info.clone()));
                     }
                 }),
-            )?;
+            )
+            .map_err(|message| AppError::new(ErrorCode::UacDeclined, message))?;
             *process.remote.lock().unwrap() = Some(remote);
             let info = {
                 let mut info = process.info.lock().unwrap();
@@ -327,7 +354,10 @@ impl Engine {
                 if let Some(remote) = process.remote.lock().unwrap().as_ref() {
                     let _ = remote.stop();
                 }
-                return Err("Application was closed while awaiting Windows UAC.".into());
+                return Err(AppError::new(
+                    ErrorCode::ShuttingDown,
+                    "Application was closed while awaiting Windows UAC.",
+                ));
             }
             self.processes
                 .lock()
@@ -340,30 +370,32 @@ impl Engine {
         result
     }
 
-    fn process(&self, id: &str) -> Result<Arc<Process>, String> {
+    fn process(&self, id: &str) -> AppResult<Arc<Process>> {
         self.processes
             .lock()
             .unwrap()
             .get(id)
             .cloned()
-            .ok_or_else(|| "Session no longer exists.".into())
+            .ok_or_else(|| AppError::not_found("Session no longer exists."))
     }
 
-    pub fn write(&self, id: &str, data: &str) -> Result<(), String> {
+    pub fn write(&self, id: &str, data: &str) -> AppResult<()> {
         if data.len() > 1024 * 1024 {
-            return Err("Input exceeds 1 MiB. Paste a smaller selection.".into());
+            return Err(AppError::invalid(
+                "Input exceeds 1 MiB. Paste a smaller selection.",
+            ));
         }
         self.process(id)?.write(data)
     }
 
-    pub fn resize(&self, id: &str, cols: u16, rows: u16) -> Result<(), String> {
+    pub fn resize(&self, id: &str, cols: u16, rows: u16) -> AppResult<()> {
         if !(2..=1000).contains(&cols) || !(1..=500).contains(&rows) {
-            return Err("Invalid terminal dimensions.".into());
+            return Err(AppError::invalid("Invalid terminal dimensions."));
         }
         self.process(id)?.resize(cols, rows)
     }
 
-    pub fn output(&self, id: &str) -> Result<OutputSnapshot, String> {
+    pub fn output(&self, id: &str) -> AppResult<OutputSnapshot> {
         let process = self.process(id)?;
         let output = process.output.lock().unwrap();
         Ok(OutputSnapshot {
@@ -372,11 +404,11 @@ impl Engine {
         })
     }
 
-    pub fn stop(&self, id: &str) -> Result<(), String> {
+    pub fn stop(&self, id: &str) -> AppResult<()> {
         self.process(id)?.stop(&self.sink)
     }
 
-    pub fn close(&self, id: &str) -> Result<(), String> {
+    pub fn close(&self, id: &str) -> AppResult<()> {
         self.stop(id)?;
         let removed = self.processes.lock().unwrap().remove(id);
         // An exited shell can leave detached children in its job; closing ends them too.

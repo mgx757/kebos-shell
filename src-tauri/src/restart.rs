@@ -11,6 +11,7 @@
 //! slip through.
 use crate::{
     engine::{now, Engine, ExitEvent},
+    error::AppResult,
     models::{Restart, RestartState, SessionInfo},
 };
 use std::{
@@ -81,7 +82,7 @@ pub trait Host: Send + Sync {
         &self,
         project_id: &str,
         wanted: &dyn Fn() -> bool,
-    ) -> Result<Option<SessionInfo>, String>;
+    ) -> AppResult<Option<SessionInfo>>;
 }
 
 struct Pending {
@@ -326,12 +327,15 @@ mod tests {
             &self,
             project_id: &str,
             wanted: &dyn Fn() -> bool,
-        ) -> Result<Option<SessionInfo>, String> {
+        ) -> AppResult<Option<SessionInfo>> {
             if !wanted() {
                 return Ok(None);
             }
             self.starts.fetch_add(1, Ordering::SeqCst);
-            let engine = self.engine.upgrade().ok_or("engine is gone")?;
+            let engine = self
+                .engine
+                .upgrade()
+                .ok_or_else(|| crate::error::AppError::not_found("engine is gone"))?;
             engine
                 .spawn(
                     Shell::Powershell,

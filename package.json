@@ -11,10 +11,11 @@
     "release": "tauri build",
     "check": "tsc -b && cargo check --manifest-path src-tauri/Cargo.toml",
     "test:core": "cargo test --manifest-path src-tauri/Cargo.toml -- --test-threads=1",
+    "test:unit": "node --test \"tests/unit/**/*.test.mjs\"",
     "test:desktop": "node scripts/smoke-desktop.mjs",
     "test:release": "node scripts/smoke-release.mjs",
     "test:admin": "node scripts/smoke-admin.mjs",
-    "format": "prettier --write src scripts vite.config.ts package.json && cargo fmt --manifest-path src-tauri/Cargo.toml",
+    "format": "prettier --write src scripts tests vite.config.ts package.json && cargo fmt --manifest-path src-tauri/Cargo.toml",
     "tauri": "tauri"
   },
   "dependencies": {

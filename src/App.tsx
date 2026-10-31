@@ -19,7 +19,7 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-react';
-import { desktop } from './api';
+import { desktop, errorMessage } from './api';
 import type { Layout, Page } from './types';
 import { workspace, useWorkspace } from './workspace';
 import NewSessionMenu from './components/NewSessionMenu';
@@ -104,7 +104,7 @@ export default function App() {
       else if (running) setQuitOpen(true);
       else await window.close();
     } catch (error) {
-      workspace.notify(String(error), true);
+      workspace.notify(errorMessage(error), true);
     }
   }
   async function quit() {
@@ -113,7 +113,7 @@ export default function App() {
     try {
       await getCurrentWindow().destroy();
     } catch (error) {
-      workspace.notify(String(error), true);
+      workspace.notify(errorMessage(error), true);
     }
   }
 

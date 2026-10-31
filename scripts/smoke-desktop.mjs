@@ -438,7 +438,11 @@ try {
       });
       return false;
     } catch (e) {
-      return String(e).includes('unavailable');
+      // Since 0.2.1 commands reject with { code, message }.
+      return (
+        e.code === 'permission_unavailable' &&
+        String(e.message).includes('unavailable')
+      );
     }
   });
   assert(rejected);

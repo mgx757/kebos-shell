@@ -4,6 +4,7 @@ use super::{
     Engine, EngineEvent, EventSink, ExitEvent,
 };
 use crate::{
+    error::{AppError, AppResult, ErrorCode},
     logs::RunLog,
     models::{OutputEvent, SessionInfo, SessionStatus, Shell},
 };
@@ -73,7 +74,7 @@ impl Pty {
 }
 
 /// Opens a pseudo console and starts the shell in `directory`, contained in a job.
-pub(super) fn open(shell: Shell, directory: &Path, command: Option<&str>) -> Result<Pty, String> {
+pub(super) fn open(shell: Shell, directory: &Path, command: Option<&str>) -> AppResult<Pty> {
     let pair = native_pty_system()
         .openpty(PtySize {
             rows: 30,
@@ -81,18 +82,24 @@ pub(super) fn open(shell: Shell, directory: &Path, command: Option<&str>) -> Res
             pixel_width: 0,
             pixel_height: 0,
         })
-        .map_err(|e| format!("Cannot create Windows ConPTY: {e}"))?;
+        .map_err(|e| AppError::io(format!("Cannot create Windows ConPTY: {e}")))?;
     let mut cmd = shell_command(shell, command);
     cmd.cwd(directory);
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env("OLUZA_SHELL", "1");
-    let reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+    let reader = pair
+        .master
+        .try_clone_reader()
+        .map_err(|e| AppError::io(e.to_string()))?;
+    let writer = pair
+        .master
+        .take_writer()
+        .map_err(|e| AppError::io(e.to_string()))?;
     let child = pair
         .slave
         .spawn_command(cmd)
-        .map_err(|e| format!("Cannot start {}: {e}", shell.label()))?;
+        .map_err(|e| AppError::io(format!("Cannot start {}: {e}", shell.label())))?;
     drop(pair.slave);
     #[cfg(windows)]
     let job = contain(child.as_ref());
@@ -207,23 +214,25 @@ impl Process {
         );
     }
 
-    pub(super) fn write(&self, data: &str) -> Result<(), String> {
+    pub(super) fn write(&self, data: &str) -> AppResult<()> {
         #[cfg(windows)]
         if let Some(remote) = self.remote.lock().unwrap().as_ref() {
-            return remote.write(data);
+            return remote.write(data).map_err(AppError::io);
         }
         let mut writer = self.writer.lock().unwrap();
-        let writer = writer.as_mut().ok_or("This process has exited.")?;
+        let writer = writer
+            .as_mut()
+            .ok_or_else(|| AppError::not_found("This process has exited."))?;
         writer
             .write_all(data.as_bytes())
             .and_then(|_| writer.flush())
-            .map_err(|e| format!("Cannot write to terminal: {e}"))
+            .map_err(|e| AppError::io(format!("Cannot write to terminal: {e}")))
     }
 
-    pub(super) fn resize(&self, cols: u16, rows: u16) -> Result<(), String> {
+    pub(super) fn resize(&self, cols: u16, rows: u16) -> AppResult<()> {
         #[cfg(windows)]
         if let Some(remote) = self.remote.lock().unwrap().as_ref() {
-            return remote.resize(cols, rows);
+            return remote.resize(cols, rows).map_err(AppError::io);
         }
         let master = self.master.lock().unwrap();
         if let Some(master) = master.as_ref() {
@@ -234,28 +243,31 @@ impl Process {
                     pixel_width: 0,
                     pixel_height: 0,
                 })
-                .map_err(|e| format!("Cannot resize terminal: {e}"))?;
+                .map_err(|e| AppError::io(format!("Cannot resize terminal: {e}")))?;
         }
         Ok(())
     }
 
-    pub(super) fn stop(&self, sink: &EventSink) -> Result<(), String> {
+    pub(super) fn stop(&self, sink: &EventSink) -> AppResult<()> {
         if self.info.lock().unwrap().status != SessionStatus::Running {
             return Ok(());
         }
         self.stop_requested.store(true, Ordering::SeqCst);
         if self.stopping.swap(true, Ordering::SeqCst) {
-            return Err("This process is already stopping.".into());
+            return Err(AppError::new(
+                ErrorCode::Busy,
+                "This process is already stopping.",
+            ));
         }
         let result = self.stop_tree(sink);
         self.stopping.store(false, Ordering::SeqCst);
         result
     }
 
-    fn stop_tree(&self, sink: &EventSink) -> Result<(), String> {
+    fn stop_tree(&self, sink: &EventSink) -> AppResult<()> {
         #[cfg(windows)]
         if let Some(remote) = self.remote.lock().unwrap().as_ref() {
-            return remote.stop();
+            return remote.stop().map_err(AppError::io);
         }
         #[cfg(windows)]
         {
@@ -294,8 +306,12 @@ impl Process {
         let mut child = self.child.lock().unwrap();
         let child = child
             .as_mut()
-            .ok_or("Terminal process handle is unavailable.")?;
-        if child.try_wait().map_err(|e| e.to_string())?.is_some() {
+            .ok_or_else(|| AppError::io("Terminal process handle is unavailable."))?;
+        if child
+            .try_wait()
+            .map_err(|e| AppError::io(e.to_string()))?
+            .is_some()
+        {
             return Ok(());
         }
         // Fallback only: taskkill /T stops current descendants of the owned live child.
@@ -307,7 +323,7 @@ impl Process {
         }
         child
             .kill()
-            .map_err(|e| format!("Cannot stop process: {e}"))
+            .map_err(|e| AppError::io(format!("Cannot stop process: {e}")))
     }
 }
 

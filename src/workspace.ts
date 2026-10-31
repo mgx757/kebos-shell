@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { api, connectEvents, desktop } from './api';
+import { api, connectEvents, desktop, errorMessage } from './api';
 import type {
   AppInfo,
   Layout,
@@ -58,7 +58,7 @@ function update(patch: Partial<WorkspaceState>) {
   listeners.forEach((fn) => fn());
 }
 function message(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
+  return errorMessage(error);
 }
 function upsertSession(session: Session) {
   const latest = latestSessions.get(session.id) ?? session;
