@@ -151,6 +151,24 @@ impl Job {
         adopted
     }
 
+    /// The job handle, borrowed. It stays valid for as long as `self` lives.
+    pub fn raw_handle(&self) -> RawHandle {
+        self.0.as_raw_handle()
+    }
+
+    /// Whether the process is a member of this job.
+    #[cfg(test)]
+    pub fn contains(&self, process: RawHandle) -> io::Result<bool> {
+        use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+        let mut member = 0;
+        // SAFETY: both handles are plain values (invalid ones only fail the call)
+        // and `member` is writable.
+        if unsafe { IsProcessInJob(process as HANDLE, raw(&self.0), &mut member) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(member != 0)
+    }
+
     pub fn terminate(&self) -> io::Result<()> {
         // SAFETY: the handle is a live job handle owned by `self`.
         if unsafe { TerminateJobObject(raw(&self.0), 1) } == 0 {

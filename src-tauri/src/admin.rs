@@ -387,6 +387,11 @@ pub fn run_if_requested() -> Option<i32> {
         return None;
     }
     let run = || -> Result<(), String> {
+        // The broker's environment comes from the unelevated user, so it never
+        // lets OLUZA_SHELL_PTY pick the code that runs elevated.
+        if !crate::pty::require_winpty() {
+            return Err("The elevated host requires the built-in pseudo console.".into());
+        }
         if args.len() != 4 || uuid::Uuid::parse_str(&args[2]).is_err() {
             return Err("Invalid elevated host arguments.".into());
         }

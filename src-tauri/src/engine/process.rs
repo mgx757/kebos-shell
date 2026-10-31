@@ -7,10 +7,10 @@ use crate::{
     error::{AppError, AppResult, ErrorCode},
     logs::RunLog,
     models::{OutputEvent, SessionInfo, SessionStatus, Shell},
+    pty::{self, PtyChild, PtyConsole, Size, Spawned, StartPath},
     threads,
 };
 use parking_lot::{Condvar, Mutex};
-use portable_pty::{native_pty_system, Child, MasterPty, PtySize};
 use std::{
     io::{self, Read, Write},
     path::Path,
@@ -66,6 +66,8 @@ pub(super) struct Process {
     log: Option<RunLog>,
     /// How long the shell ran before it joined its job, for diagnostics and benches.
     pub(super) outside_job: Option<Duration>,
+    /// How the shell got into its job.
+    pub(super) start: StartPath,
     /// Declared last so it is dropped last: closing it kills whatever is left.
     #[cfg(windows)]
     pub(super) job: Option<crate::job::Job>,
@@ -83,80 +85,36 @@ enum Backend {
 
 struct Local {
     /// Both are taken when the shell exits, which closes the pseudo console.
-    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
+    console: Mutex<Option<Box<dyn PtyConsole>>>,
     writer: Mutex<Option<Box<dyn Write + Send>>>,
-    child: Mutex<Box<dyn Child + Send + Sync>>,
+    child: Mutex<Box<dyn PtyChild>>,
+    /// The console waits for an answer to its start-up cursor query (legacy only).
+    answers_cursor_query: bool,
 }
 
-/// A shell freshly started on a new pseudo console, before it becomes a `Process`.
-pub(super) struct Pty {
-    master: Box<dyn MasterPty + Send>,
-    reader: Box<dyn Read + Send>,
-    writer: Box<dyn Write + Send>,
-    pub(super) child: Box<dyn Child + Send + Sync>,
-    #[cfg(windows)]
-    pub(super) job: Option<crate::job::Job>,
-    /// How long the shell ran before it joined its job (`None` if unknown).
-    pub(super) outside_job: Option<Duration>,
-}
-
-impl Pty {
-    pub(super) fn contained(&self) -> bool {
-        #[cfg(windows)]
-        {
-            self.job.is_some()
-        }
-        #[cfg(not(windows))]
-        {
-            false
-        }
-    }
-}
-
-/// Opens a pseudo console and starts the shell in `directory`, contained in a job.
-pub(super) fn open(shell: Shell, directory: &Path, command: Option<&str>) -> AppResult<Pty> {
-    let pair = native_pty_system()
-        .openpty(PtySize {
-            rows: 30,
+/// Opens a pseudo console on the active backend and starts the shell in
+/// `directory`, contained in a job.
+pub(super) fn open(shell: Shell, directory: &Path, command: Option<&str>) -> AppResult<Spawned> {
+    pty::active().spawn(
+        &shell_command(shell, command),
+        directory,
+        Size {
             cols: 120,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .map_err(|e| AppError::io(format!("Cannot create Windows ConPTY: {e}")))?;
-    let mut cmd = shell_command(shell, command);
-    cmd.cwd(directory);
-    cmd.env("TERM", "xterm-256color");
-    cmd.env("COLORTERM", "truecolor");
-    cmd.env("OLUZA_SHELL", "1");
-    let reader = pair
-        .master
-        .try_clone_reader()
-        .map_err(|e| AppError::io(e.to_string()))?;
-    let writer = pair
-        .master
-        .take_writer()
-        .map_err(|e| AppError::io(e.to_string()))?;
-    let child = pair
-        .slave
-        .spawn_command(cmd)
-        .map_err(|e| AppError::io(format!("Cannot start {}: {e}", shell.label())))?;
-    drop(pair.slave);
+            rows: 30,
+        },
+    )
+}
+
+pub(super) fn contained(pty: &Spawned) -> bool {
     #[cfg(windows)]
-    let (job, outside_job) = match contain(child.as_ref()) {
-        Some((job, outside)) => (Some(job), outside),
-        None => (None, None),
-    };
+    {
+        pty.job.is_some()
+    }
     #[cfg(not(windows))]
-    let outside_job = None;
-    Ok(Pty {
-        master: pair.master,
-        reader,
-        writer,
-        child,
-        #[cfg(windows)]
-        job,
-        outside_job,
-    })
+    {
+        let _ = pty;
+        false
+    }
 }
 
 #[cfg(windows)]
@@ -176,23 +134,19 @@ impl Drop for Process {
         // The watcher thread polls, so a run closed right after Stop may be dropped
         // before it saw the exit; read the status here so the saved log has a code.
         if let Some(log) = &self.log {
-            let code = local
-                .child
-                .get_mut()
-                .try_wait()
-                .ok()
-                .flatten()
-                .map(|status| status.exit_code());
+            let code = local.child.get_mut().try_wait().ok().flatten();
             log.finish(code);
         }
-        let writer = local.writer.get_mut().take();
-        let master = local.master.get_mut().take();
-        if master.is_some() {
+        // Stop accepting input; the job above has already ended the processes.
+        drop(local.writer.get_mut().take());
+        let console = local.console.get_mut().take();
+        if console.is_some() {
             let pending = PendingClose::start();
-            // If no thread can be started, the closure (and the console) is dropped here.
+            // The reader keeps draining the output pipe while the console closes,
+            // and closes its end of the pipe at EOF. If no thread can be started,
+            // the closure (and the console) is dropped here.
             let _ = threads::spawn("oluza-pty-close", move || {
-                drop(writer);
-                drop(master);
+                drop(console);
                 drop(pending);
             });
         }
@@ -204,22 +158,24 @@ impl Process {
     /// caller hands to [`spawn_reader`].
     pub(super) fn local(
         info: SessionInfo,
-        pty: Pty,
+        pty: Spawned,
         log: Option<RunLog>,
     ) -> (Self, Box<dyn Read + Send>) {
         let process = Self {
             id: info.id.clone(),
             info: Mutex::new(info),
             backend: Backend::Local(Local {
-                master: Mutex::new(Some(pty.master)),
+                console: Mutex::new(Some(pty.console)),
                 writer: Mutex::new(Some(pty.writer)),
                 child: Mutex::new(pty.child),
+                answers_cursor_query: pty.answers_cursor_query,
             }),
             output: Mutex::new(OutputBuffer::default()),
             stopping: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
             log,
             outside_job: pty.outside_job,
+            start: pty.start,
             #[cfg(windows)]
             job: pty.job,
         };
@@ -238,6 +194,7 @@ impl Process {
             stop_requested: AtomicBool::new(false),
             log: None,
             outside_job: None,
+            start: StartPath::Uncontained,
             job: None,
         }
     }
@@ -330,14 +287,9 @@ impl Process {
                 None => Ok(()),
             },
             Backend::Local(local) => {
-                if let Some(master) = local.master.lock().as_ref() {
-                    master
-                        .resize(PtySize {
-                            rows,
-                            cols,
-                            pixel_width: 0,
-                            pixel_height: 0,
-                        })
+                if let Some(console) = local.console.lock().as_ref() {
+                    console
+                        .resize(Size { cols, rows })
                         .map_err(|e| AppError::io(format!("Cannot resize terminal: {e}")))?;
                 }
                 Ok(())
@@ -430,7 +382,7 @@ impl Process {
         }
         // Fallback only: taskkill /T stops current descendants of the owned live child.
         #[cfg(windows)]
-        if let Some(pid) = child.process_id() {
+        if let Some(pid) = child.pid() {
             if taskkill(pid) {
                 return Ok(());
             }
@@ -477,7 +429,13 @@ fn read_output(
     process: &Weak<Process>,
     sink: &EventSink,
 ) {
-    let mut cursor = StartupCursor::new();
+    // Only the legacy console asks where the cursor is (see `StartupCursor`).
+    let mut cursor = process
+        .upgrade()
+        .and_then(|process| match &process.backend {
+            Backend::Local(local) if local.answers_cursor_query => Some(StartupCursor::new()),
+            _ => None,
+        });
     loop {
         match reader.read(buffer) {
             Ok(0) | Err(_) => break,
@@ -490,7 +448,10 @@ fn read_output(
                 let Backend::Local(local) = &process.backend else {
                     continue;
                 };
-                let (bytes, reply) = cursor.filter(&buffer[..count]);
+                let (bytes, reply) = match cursor.as_mut() {
+                    Some(cursor) => cursor.filter(&buffer[..count]),
+                    None => (buffer[..count].to_vec(), false),
+                };
                 #[cfg(test)]
                 if bytes
                     .windows(TEST_READER_PANIC.len())
@@ -541,25 +502,25 @@ fn wait_for_child(waiting: &Weak<Process>, engine: &Weak<Engine>, sink: &EventSi
         };
         let result = local.child.lock().try_wait();
         match result {
-            Ok(Some(status)) => {
+            Ok(Some(code)) => {
                 if let Some(log) = &process.log {
-                    log.finish(Some(status.exit_code()));
+                    log.finish(Some(code));
                 }
                 let stop_requested = process.stop_requested.load(Ordering::SeqCst);
                 tracing::info!(
                     session = process.id,
-                    exit_code = status.exit_code(),
+                    exit_code = code,
                     stop_requested,
                     "session exited"
                 );
                 let mut info = process.info.lock();
                 info.status = SessionStatus::Exited;
-                info.exit_code = Some(status.exit_code());
+                info.exit_code = Some(code);
                 sink(EngineEvent::Changed(info.clone()));
                 let exited = info.clone();
                 drop(info);
                 local.writer.lock().take();
-                local.master.lock().take();
+                local.console.lock().take();
                 if let Some(engine) = engine.upgrade() {
                     engine.report_exit(ExitEvent {
                         session: exited,
@@ -579,27 +540,6 @@ fn wait_for_child(waiting: &Weak<Process>, engine: &Weak<Engine>, sink: &EventSi
 
 #[cfg(windows)]
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Creates the session's Job Object and puts the freshly spawned shell in it.
-/// A failure is not fatal: the session runs with best-effort cleanup instead.
-/// Also returns how long the shell had been running when it joined the job.
-#[cfg(windows)]
-fn contain(child: &(dyn Child + Send + Sync)) -> Option<(crate::job::Job, Option<Duration>)> {
-    let job = crate::job::Job::new().ok()?;
-    let pid = child.process_id()?;
-    // Prefer the handle portable-pty already owns for the child; otherwise open one
-    // by PID, which is safe because `child` keeps the process (and its PID) alive.
-    match child.as_raw_handle() {
-        Some(handle) => job.assign_handle(handle),
-        None => job.assign_pid(pid),
-    }
-    .ok()?;
-    let outside = child
-        .as_raw_handle()
-        .and_then(|handle| crate::job::process_age(handle).ok());
-    job.adopt_descendants(pid);
-    Some((job, outside))
-}
 
 #[cfg(windows)]
 fn wait_for_exit(local: &Local, timeout: Duration) -> bool {

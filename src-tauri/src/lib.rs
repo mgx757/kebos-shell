@@ -18,6 +18,7 @@ mod job;
 mod logs;
 mod models;
 mod monitor;
+mod pty;
 mod restart;
 mod security;
 mod storage;

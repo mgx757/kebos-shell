@@ -326,10 +326,18 @@ fn killing_the_app_process_ends_shell_and_grandchild() {
         .filter(|&&p| crate::job::process_alive(p))
         .collect();
     println!("console hosts that outlived the killed app: {left:?} of {hosts:?}");
-    for pid in left {
-        taskkill(*pid);
+    for pid in &left {
+        taskkill(**pid);
     }
     let _ = std::fs::remove_file(file);
+    // On the kernel32 pseudo console the host goes away with the app.
+    if crate::pty::active_kind() == crate::pty::Kind::WinPty {
+        assert!(!hosts.is_empty(), "the helper had no console host to check");
+        assert!(
+            left.is_empty(),
+            "console hosts outlived the killed app: {left:?}"
+        );
+    }
 }
 
 /// PIDs of conhost/OpenConsole processes started by `parent`.

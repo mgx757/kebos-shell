@@ -33,7 +33,7 @@ const SESSION_LIMIT: usize = 32;
 
 /// The pseudo-console layer sessions run on, as written to the diagnostics log.
 pub fn backend_name() -> &'static str {
-    "portable-pty"
+    crate::pty::active().name()
 }
 
 pub fn now() -> u64 {
@@ -233,11 +233,11 @@ impl Engine {
                 Permission::User
             },
             status: SessionStatus::Running,
-            pid: pty.child.process_id(),
+            pid: pty.child.pid(),
             project_id,
             started_at: now(),
             exit_code: None,
-            containment: if pty.contained() {
+            containment: if process::contained(&pty) {
                 Containment::Job
             } else {
                 Containment::BestEffort
@@ -283,6 +283,7 @@ impl Engine {
             permission = ?info.permission,
             containment = ?info.containment,
             outside_job_us = process.outside_job.map(|d| d.as_micros() as u64),
+            start = ?process.start,
             project = info.project_id.as_deref(),
             "session created"
         );
@@ -409,6 +410,12 @@ impl Engine {
     #[cfg(test)]
     pub fn outside_job(&self, id: &str) -> Option<Duration> {
         self.process(id).ok()?.outside_job
+    }
+
+    /// How a session's shell got into its job.
+    #[cfg(test)]
+    pub fn start_path(&self, id: &str) -> Option<crate::pty::StartPath> {
+        Some(self.process(id).ok()?.start)
     }
 
     fn process(&self, id: &str) -> AppResult<Arc<Process>> {

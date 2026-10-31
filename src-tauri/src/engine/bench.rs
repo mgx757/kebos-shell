@@ -214,6 +214,30 @@ fn orphan_helper_entry() {
 #[test]
 #[ignore]
 fn bench_orphans_50_sessions() {
+    let (left, elapsed) = open_and_close_50_in_a_helper();
+    report(
+        "orphans",
+        serde_json::json!({
+            "sessions": 50,
+            "elapsedMs": elapsed,
+            "orphanedHosts": left,
+        }),
+    );
+}
+
+/// Not a benchmark: WinPty must leave no console host behind at all.
+#[test]
+fn winpty_leaves_no_console_host_after_50_quick_sessions() {
+    if crate::pty::active_kind() != crate::pty::Kind::WinPty {
+        return;
+    }
+    let (left, _) = open_and_close_50_in_a_helper();
+    assert_eq!(left, 0, "console hosts were left behind");
+}
+
+/// Runs [`orphan_helper_entry`] and returns (console hosts left behind, the
+/// helper's time for its 50 sessions in ms).
+fn open_and_close_50_in_a_helper() -> (usize, f64) {
     let before: HashSet<u32> = process_table().iter().map(|e| e.pid).collect();
     let file = std::env::temp_dir().join(format!("oluza-orphans-{}.txt", uuid::Uuid::new_v4()));
     let mut helper = std::process::Command::new(std::env::current_exe().unwrap())
@@ -235,13 +259,5 @@ fn bench_orphans_50_sessions() {
         .parse()
         .unwrap();
     let _ = std::fs::remove_file(&file);
-    let left = settle_and_clean(&before, helper_pid);
-    report(
-        "orphans",
-        serde_json::json!({
-            "sessions": 50,
-            "elapsedMs": elapsed,
-            "orphanedHosts": left,
-        }),
-    );
+    (settle_and_clean(&before, helper_pid), elapsed)
 }
