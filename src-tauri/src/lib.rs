@@ -1,3 +1,10 @@
+//! Tauri commands and app start-up. The work behind each command is in `app.rs`.
+//!
+//! Lock order: a project's own lock (`AppState::project_lock`) first, then the
+//! project store, then engine internals (the process map, then a session's
+//! fields). Never take a project lock while holding a store or engine lock.
+//! No lock guard is ever held across an `.await`: every command that can block
+//! runs its whole body on the blocking thread pool through [`blocking`].
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
 #[cfg(windows)]
@@ -25,6 +32,18 @@ use tauri::{Emitter, Manager, State};
 
 type AppHandleState<'a> = State<'a, Arc<AppState>>;
 
+/// Runs a command body that can block (stopping or starting processes, UAC,
+/// disk access) on the blocking pool, so the async runtime is never held up.
+async fn blocking<T: Send + 'static>(
+    state: AppHandleState<'_>,
+    work: impl FnOnce(&AppState) -> AppResult<T> + Send + 'static,
+) -> AppResult<T> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || work(&state))
+        .await
+        .map_err(|e| AppError::io(e.to_string()))?
+}
+
 #[tauri::command]
 fn bootstrap(state: AppHandleState<'_>) -> Bootstrap {
     state.bootstrap()
@@ -37,20 +56,19 @@ async fn create_session(
     permission: String,
     directory: Option<String>,
 ) -> AppResult<SessionInfo> {
-    // The elevated path waits for Windows UAC.
-    let state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        state.create_session(shell, &permission, directory)
+    blocking(state, move |s| {
+        s.create_session(shell, &permission, directory)
     })
     .await
-    .map_err(|e| AppError::io(e.to_string()))?
 }
 
 #[tauri::command]
 async fn close_session(state: AppHandleState<'_>, id: String) -> AppResult<()> {
-    state.close_session(&id)
+    blocking(state, move |s| s.close_session(&id)).await
 }
 
+/// Runs inline: keystrokes must reach the shell in the order they were typed,
+/// which separate blocking tasks would not guarantee.
 #[tauri::command]
 async fn write_terminal(state: AppHandleState<'_>, id: String, data: String) -> AppResult<()> {
     state.write_terminal(&id, &data)
@@ -73,12 +91,12 @@ fn get_output(state: AppHandleState<'_>, id: String) -> AppResult<OutputSnapshot
 
 #[tauri::command]
 async fn save_project(state: AppHandleState<'_>, project: Project) -> AppResult<Vec<Project>> {
-    state.save_project(project)
+    blocking(state, move |s| s.save_project(project)).await
 }
 
 #[tauri::command]
 async fn remove_project(state: AppHandleState<'_>, id: String) -> AppResult<Vec<Project>> {
-    state.remove_project(&id)
+    blocking(state, move |s| s.remove_project(&id)).await
 }
 
 #[tauri::command]
@@ -86,7 +104,7 @@ async fn list_project_logs(
     state: AppHandleState<'_>,
     project_id: String,
 ) -> AppResult<Vec<RunLogInfo>> {
-    state.list_project_logs(&project_id)
+    blocking(state, move |s| s.list_project_logs(&project_id)).await
 }
 
 #[tauri::command]
@@ -95,15 +113,12 @@ async fn read_project_log(
     project_id: String,
     log_id: String,
 ) -> AppResult<LogContents> {
-    state.read_project_log(&project_id, &log_id)
+    blocking(state, move |s| s.read_project_log(&project_id, &log_id)).await
 }
 
-/// Opens only the project's own log folder in Explorer. The path is built by the
-/// backend from a validated project ID, so the window needs no shell or opener
-/// permission and cannot ask for any other location.
-#[tauri::command]
-async fn open_project_log_folder(state: AppHandleState<'_>, project_id: String) -> AppResult<()> {
-    let folder = state.project_log_folder(&project_id)?;
+/// Opens a folder the backend chose in Explorer. Callers build the path
+/// themselves, so the window needs no shell or opener permission.
+fn open_in_explorer(folder: PathBuf) -> AppResult<()> {
     let explorer = std::env::var_os("SystemRoot")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
@@ -115,19 +130,30 @@ async fn open_project_log_folder(state: AppHandleState<'_>, project_id: String) 
         .map_err(|e| AppError::io(format!("Cannot open Explorer: {e}")))
 }
 
+/// Opens only the project's own log folder in Explorer. The path is built by the
+/// backend from a validated project ID, so the window cannot ask for any other
+/// location.
+#[tauri::command]
+async fn open_project_log_folder(state: AppHandleState<'_>, project_id: String) -> AppResult<()> {
+    blocking(state, move |s| {
+        open_in_explorer(s.project_log_folder(&project_id)?)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn start_project(state: AppHandleState<'_>, id: String) -> AppResult<SessionInfo> {
-    state.start_project(&id)
+    blocking(state, move |s| s.start_project(&id)).await
 }
 
 #[tauri::command]
 async fn stop_project(state: AppHandleState<'_>, id: String) -> AppResult<()> {
-    state.stop_project(&id)
+    blocking(state, move |s| s.stop_project(&id)).await
 }
 
 #[tauri::command]
 async fn restart_project(state: AppHandleState<'_>, id: String) -> AppResult<SessionInfo> {
-    state.restart_project(&id)
+    blocking(state, move |s| s.restart_project(&id)).await
 }
 
 pub fn run() {

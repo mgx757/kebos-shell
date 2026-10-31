@@ -6,8 +6,8 @@
 //!
 //! Restarts wait 1 s, 2 s, then 4 s. After three failed restarts the supervisor
 //! gives up. A run that stayed up for 60 s starts the count again. The restart itself
-//! goes through [`Host::start_if`], which the app implements under its project
-//! operations lock; cancelling takes the same lock, so a cancelled restart can never
+//! goes through [`Host::start_if`], which the app implements under that project's
+//! own lock; cancelling takes the same lock, so a cancelled restart can never
 //! slip through.
 use crate::{
     engine::{now, Engine, ExitEvent},
@@ -79,7 +79,7 @@ pub trait Host: Send + Sync {
     /// The project's current restart setting, or `None` if the project is gone.
     fn restart_setting(&self, project_id: &str) -> Option<Restart>;
     /// Starts the project's next run unless `wanted()` is false. Implementations must
-    /// hold the project operations lock around both the check and the start.
+    /// hold the project's own operation lock around both the check and the start.
     fn start_if(
         &self,
         project_id: &str,

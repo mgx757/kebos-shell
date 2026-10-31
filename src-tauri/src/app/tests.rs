@@ -14,12 +14,17 @@ impl Drop for Fixture {
 }
 
 fn fixture() -> Fixture {
+    fixture_with(Policy::default())
+}
+
+fn fixture_with(policy: Policy) -> Fixture {
     let root = std::env::temp_dir().join(format!("oluza-app-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(root.join("project")).unwrap();
-    let state = AppState::open(
+    let state = AppState::open_with(
         &root.join("data"),
         root.to_string_lossy().into(),
         Arc::new(|_| {}),
+        policy,
     )
     .unwrap();
     Fixture { state, root }
@@ -193,4 +198,115 @@ fn a_blocked_projects_file_returns_storage() {
     let error = f.state.save_project(f.project("exit 0")).unwrap_err();
     assert_eq!(error.code, ErrorCode::Storage);
     assert!(error.message.contains("projects.json"), "{}", error.message);
+}
+
+impl Fixture {
+    fn running(&self, project_id: &str) -> Vec<SessionInfo> {
+        self.state
+            .sessions_of(project_id)
+            .into_iter()
+            .filter(|s| s.status == SessionStatus::Running)
+            .collect()
+    }
+
+    fn saved(&self, command: &str, shell: Shell, restart: Restart) -> Project {
+        let project = Project {
+            shell,
+            restart,
+            ..self.project(command)
+        };
+        self.state.save_project(project.clone()).unwrap();
+        project
+    }
+}
+
+#[test]
+fn a_slow_stop_of_one_project_does_not_delay_starting_another() {
+    let f = fixture();
+    let slow = f.saved("ping -n 60 127.0.0.1 >nul", Shell::Cmd, Restart::Never);
+    let other = f.saved("ping -n 60 127.0.0.1 >nul", Shell::Cmd, Restart::Never);
+    f.state.start_project(&slow.id).unwrap();
+    // Make the Stop of `slow` take 2 s: it has to wait for the project's lock,
+    // which a stand-in for a long operation holds. The old global lock made every
+    // other project wait for that too.
+    let lock = f.state.project_lock(&slow.id);
+    let held = lock.lock();
+    let state = f.state.clone();
+    let id = slow.id.clone();
+    let stopping = thread::spawn(move || {
+        let started = std::time::Instant::now();
+        state.stop_project(&id).unwrap();
+        started.elapsed()
+    });
+    thread::sleep(Duration::from_millis(200));
+    let started = std::time::Instant::now();
+    f.state.start_project(&other.id).unwrap();
+    let delay = started.elapsed();
+    thread::sleep(Duration::from_millis(1800));
+    drop(held);
+    let stop_took = stopping.join().unwrap();
+    assert!(
+        stop_took >= Duration::from_millis(1500),
+        "the stop was not slow: {stop_took:?}"
+    );
+    assert!(
+        delay < Duration::from_millis(500),
+        "starting another project waited {delay:?} for the slow stop"
+    );
+    assert_eq!(f.running(&other.id).len(), 1);
+}
+
+#[test]
+fn two_starts_of_the_same_project_at_once_start_it_exactly_once() {
+    let f = fixture();
+    let project = f.saved("ping -n 60 127.0.0.1 >nul", Shell::Cmd, Restart::Never);
+    let barrier = Arc::new(std::sync::Barrier::new(2));
+    let starts: Vec<_> = (0..2)
+        .map(|_| {
+            let (state, id, barrier) = (f.state.clone(), project.id.clone(), barrier.clone());
+            thread::spawn(move || {
+                barrier.wait();
+                state.start_project(&id)
+            })
+        })
+        .collect();
+    let results: Vec<_> = starts.into_iter().map(|t| t.join().unwrap()).collect();
+    let started = results.iter().filter(|r| r.is_ok()).count();
+    let refused: Vec<_> = results
+        .iter()
+        .filter_map(|r| r.as_ref().err())
+        .map(|e| e.code)
+        .collect();
+    assert_eq!(started, 1, "exactly one Start must win");
+    assert_eq!(refused, vec![ErrorCode::AlreadyRunning]);
+    assert_eq!(f.running(&project.id).len(), 1);
+}
+
+#[test]
+fn stop_during_a_restart_backoff_still_cancels_the_restart() {
+    let f = fixture_with(Policy {
+        backoff: vec![Duration::from_secs(3)],
+        stable_after: Duration::from_secs(60),
+    });
+    let project = f.saved("exit 1", Shell::Cmd, Restart::OnFailure);
+    let first = f.state.start_project(&project.id).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !f
+        .state
+        .sessions_of(&project.id)
+        .iter()
+        .any(|s| s.restart_state == crate::models::RestartState::Waiting)
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no restart was scheduled"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    f.state.stop_project(&project.id).unwrap();
+    thread::sleep(Duration::from_secs(4));
+    let sessions = f.state.sessions_of(&project.id);
+    assert_eq!(sessions.len(), 1, "the cancelled restart still ran");
+    assert_eq!(sessions[0].id, first.id);
+    assert_eq!(sessions[0].restart_state, crate::models::RestartState::Idle);
 }

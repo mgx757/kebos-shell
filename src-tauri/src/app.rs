@@ -14,6 +14,7 @@ use crate::{
 };
 use parking_lot::Mutex;
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{Arc, Weak},
 };
@@ -24,31 +25,53 @@ pub struct AppState {
     logs: Arc<LogStore>,
     supervisor: Arc<Supervisor>,
     pub resources: Arc<Mutex<ResourceSnapshot>>,
-    project_ops: Mutex<()>,
+    /// One lock per project, taken around every Start, Stop, Restart, edit and
+    /// removal of that project, and by the restart supervisor. Projects never
+    /// wait for each other. Created on demand, removed with the project.
+    project_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     home: String,
 }
 
 impl AppState {
     /// Opens the data folder and wires the engine, log store and restart supervisor.
     pub fn open(data: &Path, home: String, sink: EventSink) -> AppResult<Arc<Self>> {
+        Self::open_with(data, home, sink, Policy::default())
+    }
+
+    pub(crate) fn open_with(
+        data: &Path,
+        home: String,
+        sink: EventSink,
+        policy: Policy,
+    ) -> AppResult<Arc<Self>> {
         // Before any run can start: whatever is unfinished on disk is from a
         // previous app instance that died.
         let logs = Arc::new(LogStore::new(data.join("logs")));
         logs.recover_and_prune();
         let engine = Engine::with_logs(sink, logs.clone());
         let store = ProjectStore::open(data.join("projects.json"))?;
-        let supervisor = Supervisor::install(&engine, Policy::default());
+        let supervisor = Supervisor::install(&engine, policy);
         let state = Arc::new(Self {
             engine,
             store: Mutex::new(store),
             logs,
             supervisor: supervisor.clone(),
             resources: Arc::new(Mutex::new(ResourceSnapshot::default())),
-            project_ops: Mutex::new(()),
+            project_locks: Mutex::new(HashMap::new()),
             home,
         });
         supervisor.attach_host(Arc::new(AppHost(Arc::downgrade(&state))));
         Ok(state)
+    }
+
+    /// The lock that serializes operations on one project. Lock order: take it
+    /// before anything inside the engine, never while holding an engine lock.
+    pub(crate) fn project_lock(&self, project_id: &str) -> Arc<Mutex<()>> {
+        self.project_locks
+            .lock()
+            .entry(project_id.to_string())
+            .or_default()
+            .clone()
     }
 
     pub fn bootstrap(&self) -> Bootstrap {
@@ -120,7 +143,8 @@ impl AppState {
     }
 
     pub fn save_project(&self, project: Project) -> AppResult<Vec<Project>> {
-        let _operation = self.project_ops.lock();
+        let lock = self.project_lock(&project.id);
+        let _operation = lock.lock();
         if self
             .sessions_of(&project.id)
             .iter()
@@ -136,7 +160,8 @@ impl AppState {
     }
 
     pub fn remove_project(&self, id: &str) -> AppResult<Vec<Project>> {
-        let _operation = self.project_ops.lock();
+        let lock = self.project_lock(id);
+        let _operation = lock.lock();
         let sessions = self.sessions_of(id);
         if sessions.iter().any(|s| s.status == SessionStatus::Running) {
             return Err(AppError::new(
@@ -146,6 +171,7 @@ impl AppState {
         }
         self.supervisor.cancel(id);
         let projects = self.store.lock().remove(id)?;
+        self.project_locks.lock().remove(id);
         for session in sessions {
             let _ = self.engine.close(&session.id);
         }
@@ -202,13 +228,15 @@ impl AppState {
     }
 
     pub fn start_project(&self, id: &str) -> AppResult<SessionInfo> {
-        let _operation = self.project_ops.lock();
+        let lock = self.project_lock(id);
+        let _operation = lock.lock();
         self.supervisor.cancel(id);
         self.start_project_locked(id)
     }
 
     pub fn stop_project(&self, id: &str) -> AppResult<()> {
-        let _operation = self.project_ops.lock();
+        let lock = self.project_lock(id);
+        let _operation = lock.lock();
         // Stop also cancels a restart that is waiting for its backoff to pass.
         self.supervisor.cancel(id);
         let session = self
@@ -222,7 +250,8 @@ impl AppState {
     }
 
     pub fn restart_project(&self, id: &str) -> AppResult<SessionInfo> {
-        let _operation = self.project_ops.lock();
+        let lock = self.project_lock(id);
+        let _operation = lock.lock();
         self.supervisor.cancel(id);
         for previous in self.sessions_of(id) {
             self.engine.close(&previous.id)?;
@@ -253,7 +282,10 @@ impl Host for AppHost {
         let Some(state) = self.0.upgrade() else {
             return Ok(None);
         };
-        let _operation = state.project_ops.lock();
+        // The same per-project lock as the Start and Stop buttons, so a Stop that
+        // cancels this restart either runs first or sees the new run.
+        let lock = state.project_lock(project_id);
+        let _operation = lock.lock();
         if !wanted() {
             return Ok(None);
         }
