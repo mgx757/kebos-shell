@@ -15,12 +15,25 @@ jobs:
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: clippy, rustfmt
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
       - run: npm ci
+      - name: Format
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - name: Dependency audit (npm)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Dependency audit (Rust)
+        run: cargo audit --file src-tauri/Cargo.lock
       - run: npm run build
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
-      - run: npm run test:core
+      - name: Lint
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - name: Frontend unit tests
+        run: npm run test:unit
+      - name: Core tests
+        run: npm run test:core
