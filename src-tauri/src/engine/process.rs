@@ -7,14 +7,16 @@ use crate::{
     error::{AppError, AppResult, ErrorCode},
     logs::RunLog,
     models::{OutputEvent, SessionInfo, SessionStatus, Shell},
+    threads,
 };
+use parking_lot::{Condvar, Mutex};
 use portable_pty::{native_pty_system, Child, MasterPty, PtySize};
 use std::{
-    io::{Read, Write},
+    io::{self, Read, Write},
     path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex, Weak,
+        Arc, Weak,
     },
     thread,
     time::Duration,
@@ -22,22 +24,39 @@ use std::{
 
 /// Pseudo consoles being closed off-thread (see `Process::drop`), so `shutdown` can
 /// wait for them: a process that exits first would leave their console hosts behind.
-static PTY_CLOSES: (Mutex<usize>, std::sync::Condvar) = (Mutex::new(0), std::sync::Condvar::new());
+static PTY_CLOSES: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
 
 /// Waits up to `timeout` for pseudo consoles that are still being closed.
 pub(super) fn wait_for_pty_closes(timeout: Duration) {
     let (count, closed) = &PTY_CLOSES;
-    let _ = closed.wait_timeout_while(count.lock().unwrap(), timeout, |n| *n > 0);
+    let mut count = count.lock();
+    closed.wait_while_for(&mut count, |n| *n > 0, timeout);
+}
+
+/// One pseudo console close in progress. Dropping it, even during a panic, ends it.
+#[cfg(windows)]
+struct PendingClose;
+
+#[cfg(windows)]
+impl PendingClose {
+    fn start() -> Self {
+        *PTY_CLOSES.0.lock() += 1;
+        Self
+    }
+}
+
+#[cfg(windows)]
+impl Drop for PendingClose {
+    fn drop(&mut self) {
+        *PTY_CLOSES.0.lock() -= 1;
+        PTY_CLOSES.1.notify_all();
+    }
 }
 
 pub(super) struct Process {
     pub(super) id: String,
     pub(super) info: Mutex<SessionInfo>,
-    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
-    writer: Mutex<Option<Box<dyn Write + Send>>>,
-    child: Mutex<Option<Box<dyn Child + Send + Sync>>>,
-    #[cfg(windows)]
-    pub(super) remote: Mutex<Option<crate::admin::RemoteControl>>,
+    backend: Backend,
     pub(super) output: Mutex<OutputBuffer>,
     stopping: AtomicBool,
     /// Set by any explicit stop (Stop, Restart, removal, app shutdown) and never
@@ -48,6 +67,23 @@ pub(super) struct Process {
     /// Declared last so it is dropped last: closing it kills whatever is left.
     #[cfg(windows)]
     pub(super) job: Option<crate::job::Job>,
+}
+
+/// Where a session's shell runs.
+enum Backend {
+    /// On a pseudo console owned by this process.
+    Local(Local),
+    /// In the elevated host. The control is attached once UAC and the host's
+    /// handshake have succeeded.
+    #[cfg(windows)]
+    Remote(Mutex<Option<crate::admin::RemoteControl>>),
+}
+
+struct Local {
+    /// Both are taken when the shell exits, which closes the pseudo console.
+    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
+    writer: Mutex<Option<Box<dyn Write + Send>>>,
+    child: Mutex<Box<dyn Child + Send + Sync>>,
 }
 
 /// A shell freshly started on a new pseudo console, before it becomes a `Process`.
@@ -124,27 +160,30 @@ impl Drop for Process {
         if let Some(job) = &self.job {
             let _ = job.terminate();
         }
+        let Backend::Local(local) = &mut self.backend else {
+            return;
+        };
         // The watcher thread polls, so a run closed right after Stop may be dropped
         // before it saw the exit; read the status here so the saved log has a code.
         if let Some(log) = &self.log {
-            let code = self
+            let code = local
                 .child
                 .get_mut()
-                .unwrap()
-                .as_mut()
-                .and_then(|child| child.try_wait().ok().flatten())
+                .try_wait()
+                .ok()
+                .flatten()
                 .map(|status| status.exit_code());
             log.finish(code);
         }
-        let writer = self.writer.get_mut().unwrap().take();
-        let master = self.master.get_mut().unwrap().take();
+        let writer = local.writer.get_mut().take();
+        let master = local.master.get_mut().take();
         if master.is_some() {
-            *PTY_CLOSES.0.lock().unwrap() += 1;
-            thread::spawn(move || {
+            let pending = PendingClose::start();
+            // If no thread can be started, the closure (and the console) is dropped here.
+            let _ = threads::spawn("oluza-pty-close", move || {
                 drop(writer);
                 drop(master);
-                *PTY_CLOSES.0.lock().unwrap() -= 1;
-                PTY_CLOSES.1.notify_all();
+                drop(pending);
             });
         }
     }
@@ -161,11 +200,11 @@ impl Process {
         let process = Self {
             id: info.id.clone(),
             info: Mutex::new(info),
-            master: Mutex::new(Some(pty.master)),
-            writer: Mutex::new(Some(pty.writer)),
-            child: Mutex::new(Some(pty.child)),
-            #[cfg(windows)]
-            remote: Mutex::new(None),
+            backend: Backend::Local(Local {
+                master: Mutex::new(Some(pty.master)),
+                writer: Mutex::new(Some(pty.writer)),
+                child: Mutex::new(pty.child),
+            }),
             output: Mutex::new(OutputBuffer::default()),
             stopping: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
@@ -182,10 +221,7 @@ impl Process {
         Self {
             id: info.id.clone(),
             info: Mutex::new(info),
-            master: Mutex::new(None),
-            writer: Mutex::new(None),
-            child: Mutex::new(None),
-            remote: Mutex::new(None),
+            backend: Backend::Remote(Mutex::new(None)),
             output: Mutex::new(OutputBuffer::default()),
             stopping: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
@@ -194,12 +230,29 @@ impl Process {
         }
     }
 
+    #[cfg(windows)]
+    pub(super) fn attach_remote(&self, control: crate::admin::RemoteControl) {
+        if let Backend::Remote(remote) = &self.backend {
+            *remote.lock() = Some(control);
+        }
+    }
+
+    /// Asks the elevated host to end its shell, if this is an elevated session.
+    #[cfg(windows)]
+    pub(super) fn stop_remote(&self) {
+        if let Backend::Remote(remote) = &self.backend {
+            if let Some(control) = remote.lock().as_ref() {
+                let _ = control.stop();
+            }
+        }
+    }
+
     /// Stores output and forwards it to the UI.
     pub(super) fn publish(&self, sink: &EventSink, bytes: &[u8]) {
         if let Some(log) = &self.log {
             log.write(bytes);
         }
-        let chunk = self.output.lock().unwrap().push(bytes);
+        let chunk = self.output.lock().push(bytes);
         sink(EngineEvent::Output(OutputEvent {
             id: self.id.clone(),
             chunk,
@@ -214,42 +267,69 @@ impl Process {
         );
     }
 
-    pub(super) fn write(&self, data: &str) -> AppResult<()> {
+    /// One of the session's helper threads panicked. End the session's processes
+    /// and show it as exited; nothing restarts it, and other sessions are untouched.
+    pub(super) fn fail(&self, sink: &EventSink, what: &str) {
+        self.stop_requested.store(true, Ordering::SeqCst);
+        self.note(
+            sink,
+            &format!("internal error in the {what}; this session was ended"),
+        );
         #[cfg(windows)]
-        if let Some(remote) = self.remote.lock().unwrap().as_ref() {
-            return remote.write(data).map_err(AppError::io);
+        if let Some(job) = &self.job {
+            let _ = job.terminate();
         }
-        let mut writer = self.writer.lock().unwrap();
-        let writer = writer
-            .as_mut()
-            .ok_or_else(|| AppError::not_found("This process has exited."))?;
-        writer
-            .write_all(data.as_bytes())
-            .and_then(|_| writer.flush())
-            .map_err(|e| AppError::io(format!("Cannot write to terminal: {e}")))
+        let mut info = self.info.lock();
+        info.status = SessionStatus::Exited;
+        sink(EngineEvent::Changed(info.clone()));
+    }
+
+    pub(super) fn write(&self, data: &str) -> AppResult<()> {
+        let exited = || AppError::not_found("This process has exited.");
+        match &self.backend {
+            #[cfg(windows)]
+            Backend::Remote(remote) => remote
+                .lock()
+                .as_ref()
+                .ok_or_else(exited)?
+                .write(data)
+                .map_err(AppError::io),
+            Backend::Local(local) => {
+                let mut writer = local.writer.lock();
+                let writer = writer.as_mut().ok_or_else(exited)?;
+                writer
+                    .write_all(data.as_bytes())
+                    .and_then(|_| writer.flush())
+                    .map_err(|e| AppError::io(format!("Cannot write to terminal: {e}")))
+            }
+        }
     }
 
     pub(super) fn resize(&self, cols: u16, rows: u16) -> AppResult<()> {
-        #[cfg(windows)]
-        if let Some(remote) = self.remote.lock().unwrap().as_ref() {
-            return remote.resize(cols, rows).map_err(AppError::io);
+        match &self.backend {
+            #[cfg(windows)]
+            Backend::Remote(remote) => match remote.lock().as_ref() {
+                Some(control) => control.resize(cols, rows).map_err(AppError::io),
+                None => Ok(()),
+            },
+            Backend::Local(local) => {
+                if let Some(master) = local.master.lock().as_ref() {
+                    master
+                        .resize(PtySize {
+                            rows,
+                            cols,
+                            pixel_width: 0,
+                            pixel_height: 0,
+                        })
+                        .map_err(|e| AppError::io(format!("Cannot resize terminal: {e}")))?;
+                }
+                Ok(())
+            }
         }
-        let master = self.master.lock().unwrap();
-        if let Some(master) = master.as_ref() {
-            master
-                .resize(PtySize {
-                    rows,
-                    cols,
-                    pixel_width: 0,
-                    pixel_height: 0,
-                })
-                .map_err(|e| AppError::io(format!("Cannot resize terminal: {e}")))?;
-        }
-        Ok(())
     }
 
     pub(super) fn stop(&self, sink: &EventSink) -> AppResult<()> {
-        if self.info.lock().unwrap().status != SessionStatus::Running {
+        if self.info.lock().status != SessionStatus::Running {
             return Ok(());
         }
         self.stop_requested.store(true, Ordering::SeqCst);
@@ -259,20 +339,23 @@ impl Process {
                 "This process is already stopping.",
             ));
         }
-        let result = self.stop_tree(sink);
+        let result = match &self.backend {
+            #[cfg(windows)]
+            Backend::Remote(remote) => match remote.lock().as_ref() {
+                Some(control) => control.stop().map_err(AppError::io),
+                None => Err(AppError::io("Terminal process handle is unavailable.")),
+            },
+            Backend::Local(local) => self.stop_tree(local, sink),
+        };
         self.stopping.store(false, Ordering::SeqCst);
         result
     }
 
-    fn stop_tree(&self, sink: &EventSink) -> AppResult<()> {
-        #[cfg(windows)]
-        if let Some(remote) = self.remote.lock().unwrap().as_ref() {
-            return remote.stop().map_err(AppError::io);
-        }
+    fn stop_tree(&self, local: &Local, sink: &EventSink) -> AppResult<()> {
         #[cfg(windows)]
         {
             if let Some(job) = &self.job {
-                if job.terminate().is_ok() && wait_for_exit(self, STOP_TIMEOUT) {
+                if job.terminate().is_ok() && wait_for_exit(local, STOP_TIMEOUT) {
                     let remaining = leftover_pids(job);
                     if remaining.is_empty() {
                         self.note(sink, "stopped: job object ended the whole process tree");
@@ -303,10 +386,7 @@ impl Process {
         }
         #[cfg(not(windows))]
         let _ = sink;
-        let mut child = self.child.lock().unwrap();
-        let child = child
-            .as_mut()
-            .ok_or_else(|| AppError::io("Terminal process handle is unavailable."))?;
+        let mut child = local.child.lock();
         if child
             .try_wait()
             .map_err(|e| AppError::io(e.to_string()))?
@@ -327,6 +407,10 @@ impl Process {
     }
 }
 
+/// Lets a test force the reader thread to panic by printing this text.
+#[cfg(test)]
+pub(super) const TEST_READER_PANIC: &[u8] = b"OLUZA_TEST_READER_PANIC";
+
 /// Reads the pseudo console until EOF and publishes what it reads. Holds only a
 /// weak reference, so dropping the Engine (or closing a session) drops the Process
 /// and with it the Job handle.
@@ -334,55 +418,107 @@ pub(super) fn spawn_reader(
     mut reader: Box<dyn Read + Send>,
     process: Weak<Process>,
     sink: EventSink,
-) {
-    thread::spawn(move || {
-        let mut buffer = [0u8; 16 * 1024];
-        let mut cursor = StartupCursor::new();
-        loop {
-            match reader.read(&mut buffer) {
-                Ok(0) | Err(_) => break,
-                Ok(count) => {
-                    let Some(process) = process.upgrade() else {
-                        // The session is gone. Keep draining until EOF: closing the
-                        // pseudo console blocks until its output has been read.
-                        continue;
-                    };
-                    let (bytes, reply) = cursor.filter(&buffer[..count]);
-                    if reply {
-                        if let Some(writer) = process.writer.lock().unwrap().as_mut() {
-                            let _ = writer.write_all(b"\x1b[1;1R").and_then(|_| writer.flush());
-                        }
-                    }
-                    if bytes.is_empty() {
-                        continue;
-                    }
-                    process.publish(&sink, &bytes);
+) -> io::Result<()> {
+    thread::Builder::new()
+        .name("oluza-session-output".into())
+        .spawn(move || {
+            let mut buffer = [0u8; 16 * 1024];
+            let read = threads::catch("the session output reader", || {
+                read_output(&mut *reader, &mut buffer, &process, &sink)
+            });
+            if read.is_err() {
+                if let Some(process) = process.upgrade() {
+                    process.fail(&sink, "output reader");
                 }
+                // Closing the pseudo console blocks until its output has been read.
+                while matches!(reader.read(&mut buffer), Ok(count) if count > 0) {}
+            }
+        })
+        .map(|_| ())
+}
+
+fn read_output(
+    reader: &mut dyn Read,
+    buffer: &mut [u8],
+    process: &Weak<Process>,
+    sink: &EventSink,
+) {
+    let mut cursor = StartupCursor::new();
+    loop {
+        match reader.read(buffer) {
+            Ok(0) | Err(_) => break,
+            Ok(count) => {
+                let Some(process) = process.upgrade() else {
+                    // The session is gone. Keep draining until EOF: closing the
+                    // pseudo console blocks until its output has been read.
+                    continue;
+                };
+                let Backend::Local(local) = &process.backend else {
+                    continue;
+                };
+                let (bytes, reply) = cursor.filter(&buffer[..count]);
+                #[cfg(test)]
+                if bytes
+                    .windows(TEST_READER_PANIC.len())
+                    .any(|part| part == TEST_READER_PANIC)
+                {
+                    panic!("reader panic forced by a test");
+                }
+                if reply {
+                    if let Some(writer) = local.writer.lock().as_mut() {
+                        let _ = writer.write_all(b"\x1b[1;1R").and_then(|_| writer.flush());
+                    }
+                }
+                if bytes.is_empty() {
+                    continue;
+                }
+                process.publish(sink, &bytes);
             }
         }
-    });
+    }
 }
 
 /// Polls the child until it exits, then marks the session exited and reports it.
-pub(super) fn spawn_waiter(waiting: Weak<Process>, engine: Weak<Engine>, sink: EventSink) {
-    thread::spawn(move || loop {
+pub(super) fn spawn_waiter(
+    process: &Arc<Process>,
+    engine: Weak<Engine>,
+    sink: EventSink,
+) -> io::Result<()> {
+    let waiting = Arc::downgrade(process);
+    let (failed, failed_sink) = (waiting.clone(), sink.clone());
+    threads::spawn_with(
+        "oluza-session-wait",
+        move || wait_for_child(&waiting, &engine, &sink),
+        move |_| {
+            if let Some(process) = failed.upgrade() {
+                process.fail(&failed_sink, "process watcher");
+            }
+        },
+    )
+}
+
+fn wait_for_child(waiting: &Weak<Process>, engine: &Weak<Engine>, sink: &EventSink) {
+    loop {
         let Some(process) = waiting.upgrade() else {
             break;
         };
-        let result = process.child.lock().unwrap().as_mut().unwrap().try_wait();
+        let Backend::Local(local) = &process.backend else {
+            break;
+        };
+        let result = local.child.lock().try_wait();
         match result {
             Ok(Some(status)) => {
                 if let Some(log) = &process.log {
                     log.finish(Some(status.exit_code()));
                 }
-                let mut info = process.info.lock().unwrap();
+                let mut info = process.info.lock();
                 info.status = SessionStatus::Exited;
                 info.exit_code = Some(status.exit_code());
                 sink(EngineEvent::Changed(info.clone()));
                 let exited = info.clone();
                 drop(info);
-                process.writer.lock().unwrap().take();
-                process.master.lock().unwrap().take();
+                local.writer.lock().take();
+                local.master.lock().take();
                 let stop_requested = process.stop_requested.load(Ordering::SeqCst);
                 if let Some(engine) = engine.upgrade() {
                     engine.report_exit(ExitEvent {
@@ -398,7 +534,7 @@ pub(super) fn spawn_waiter(waiting: Weak<Process>, engine: Weak<Engine>, sink: E
                 thread::sleep(Duration::from_millis(150));
             }
         }
-    });
+    }
 }
 
 #[cfg(windows)]
@@ -422,16 +558,10 @@ fn contain(child: &(dyn Child + Send + Sync)) -> Option<crate::job::Job> {
 }
 
 #[cfg(windows)]
-fn wait_for_exit(process: &Process, timeout: Duration) -> bool {
+fn wait_for_exit(local: &Local, timeout: Duration) -> bool {
     let deadline = std::time::Instant::now() + timeout;
     loop {
-        let exited = process
-            .child
-            .lock()
-            .unwrap()
-            .as_mut()
-            .is_none_or(|child| matches!(child.try_wait(), Ok(Some(_))));
-        if exited {
+        if matches!(local.child.lock().try_wait(), Ok(Some(_))) {
             return true;
         }
         if std::time::Instant::now() >= deadline {

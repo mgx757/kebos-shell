@@ -11,7 +11,9 @@ use crate::{
     engine::now,
     error::{AppError, AppResult},
     models::Shell,
+    threads,
 };
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -19,7 +21,7 @@ use std::{
     path::PathBuf,
     sync::{
         mpsc::{self, RecvTimeoutError, SyncSender},
-        Arc, Mutex,
+        Arc,
     },
     thread,
     time::{Duration, Instant},
@@ -216,9 +218,9 @@ impl LogStore {
             store: self.clone(),
             dir,
         };
-        thread::Builder::new()
-            .name("oluza-run-log".into())
-            .spawn(move || writer.run())
+        // A writer that panics loses the rest of this run's log; the run itself
+        // goes on, and the next start shows it as interrupted.
+        threads::spawn("oluza-run-log", move || writer.run())
             .map_err(|e| AppError::io(format!("Cannot start log writer: {e}")))?;
         Ok(RunLog { shared })
     }
@@ -402,7 +404,7 @@ pub struct RunLog {
 impl RunLog {
     /// Never blocks: when the queue is full the bytes are counted, not stored.
     pub fn write(&self, bytes: &[u8]) {
-        let mut producer = self.shared.producer.lock().unwrap();
+        let mut producer = self.shared.producer.lock();
         let Producer { tx, dropped } = &mut *producer;
         let Some(tx) = tx.as_ref() else {
             return;
@@ -422,9 +424,9 @@ impl RunLog {
     /// Ends the run. Closing the sender is the signal; the writer writes the
     /// final metadata and applies retention on its own thread.
     pub fn finish(&self, exit_code: Option<u32>) {
-        let mut producer = self.shared.producer.lock().unwrap();
+        let mut producer = self.shared.producer.lock();
         if let Some(tx) = producer.tx.take() {
-            *self.shared.ending.lock().unwrap() = (exit_code, producer.dropped);
+            *self.shared.ending.lock() = (exit_code, producer.dropped);
             producer.dropped = 0;
             drop(tx);
         }
@@ -474,7 +476,7 @@ impl Writer {
                 last_flush = Instant::now();
             }
         }
-        let (exit_code, dropped) = *self.shared.ending.lock().unwrap();
+        let (exit_code, dropped) = *self.shared.ending.lock();
         if dropped > 0 {
             let note = dim_note(&format!("{dropped} bytes not saved — disk too slow"));
             self.append(note.as_bytes(), limit, &mut written, &mut failed);

@@ -12,9 +12,10 @@ use crate::{
     security,
     storage::{self, ProjectStore},
 };
+use parking_lot::Mutex;
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Weak},
 };
 
 pub struct AppState {
@@ -51,7 +52,7 @@ impl AppState {
     }
 
     pub fn bootstrap(&self) -> Bootstrap {
-        let store = self.store.lock().unwrap();
+        let store = self.store.lock();
         Bootstrap {
             info: AppInfo {
                 version: env!("CARGO_PKG_VERSION").into(),
@@ -63,7 +64,7 @@ impl AppState {
             },
             projects: store.projects.clone(),
             sessions: self.engine.list(),
-            resources: self.resources.lock().unwrap().clone(),
+            resources: self.resources.lock().clone(),
         }
     }
 
@@ -119,7 +120,7 @@ impl AppState {
     }
 
     pub fn save_project(&self, project: Project) -> AppResult<Vec<Project>> {
-        let _operation = self.project_ops.lock().unwrap();
+        let _operation = self.project_ops.lock();
         if self
             .sessions_of(&project.id)
             .iter()
@@ -131,11 +132,11 @@ impl AppState {
             ));
         }
         self.supervisor.cancel(&project.id);
-        self.store.lock().unwrap().save(project)
+        self.store.lock().save(project)
     }
 
     pub fn remove_project(&self, id: &str) -> AppResult<Vec<Project>> {
-        let _operation = self.project_ops.lock().unwrap();
+        let _operation = self.project_ops.lock();
         let sessions = self.sessions_of(id);
         if sessions.iter().any(|s| s.status == SessionStatus::Running) {
             return Err(AppError::new(
@@ -144,7 +145,7 @@ impl AppState {
             ));
         }
         self.supervisor.cancel(id);
-        let projects = self.store.lock().unwrap().remove(id)?;
+        let projects = self.store.lock().remove(id)?;
         for session in sessions {
             let _ = self.engine.close(&session.id);
         }
@@ -173,7 +174,6 @@ impl AppState {
         let project = self
             .store
             .lock()
-            .unwrap()
             .projects
             .iter()
             .find(|p| p.id == id)
@@ -202,13 +202,13 @@ impl AppState {
     }
 
     pub fn start_project(&self, id: &str) -> AppResult<SessionInfo> {
-        let _operation = self.project_ops.lock().unwrap();
+        let _operation = self.project_ops.lock();
         self.supervisor.cancel(id);
         self.start_project_locked(id)
     }
 
     pub fn stop_project(&self, id: &str) -> AppResult<()> {
-        let _operation = self.project_ops.lock().unwrap();
+        let _operation = self.project_ops.lock();
         // Stop also cancels a restart that is waiting for its backoff to pass.
         self.supervisor.cancel(id);
         let session = self
@@ -222,7 +222,7 @@ impl AppState {
     }
 
     pub fn restart_project(&self, id: &str) -> AppResult<SessionInfo> {
-        let _operation = self.project_ops.lock().unwrap();
+        let _operation = self.project_ops.lock();
         self.supervisor.cancel(id);
         for previous in self.sessions_of(id) {
             self.engine.close(&previous.id)?;
@@ -237,7 +237,7 @@ struct AppHost(Weak<AppState>);
 impl Host for AppHost {
     fn restart_setting(&self, project_id: &str) -> Option<Restart> {
         let state = self.0.upgrade()?;
-        let store = state.store.lock().unwrap();
+        let store = state.store.lock();
         store
             .projects
             .iter()
@@ -253,7 +253,7 @@ impl Host for AppHost {
         let Some(state) = self.0.upgrade() else {
             return Ok(None);
         };
-        let _operation = state.project_ops.lock().unwrap();
+        let _operation = state.project_ops.lock();
         if !wanted() {
             return Ok(None);
         }
@@ -261,5 +261,6 @@ impl Host for AppHost {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
+#[cfg(windows)]
 mod tests;

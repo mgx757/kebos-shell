@@ -4,7 +4,8 @@
 mod output;
 mod process;
 mod shells;
-#[cfg(all(test, windows))]
+#[cfg(test)]
+#[cfg(windows)]
 mod tests;
 
 use crate::error::{AppError, AppResult, ErrorCode};
@@ -13,13 +14,14 @@ use crate::models::{
     Containment, OutputEvent, OutputSnapshot, Permission, RestartState, SessionInfo, SessionStatus,
     Shell,
 };
+use parking_lot::Mutex;
 use process::Process;
 use std::{
     collections::HashMap,
     path::Path,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        Arc, Mutex,
+        Arc,
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -67,11 +69,11 @@ pub type ExitHook = Arc<dyn Fn(ExitEvent) + Send + Sync>;
 impl Engine {
     /// Called from the process-watching thread, so the hook must not block.
     pub fn set_exit_hook(&self, hook: ExitHook) {
-        *self.exit_hook.lock().unwrap() = Some(hook);
+        *self.exit_hook.lock() = Some(hook);
     }
 
     fn report_exit(&self, event: ExitEvent) {
-        let hook = self.exit_hook.lock().unwrap().clone();
+        let hook = self.exit_hook.lock().clone();
         if let Some(hook) = hook {
             hook(event);
         }
@@ -82,7 +84,7 @@ impl Engine {
         let Ok(process) = self.process(id) else {
             return;
         };
-        let mut info = process.info.lock().unwrap();
+        let mut info = process.info.lock();
         if let Some(count) = count {
             info.restart_count = count;
         }
@@ -151,9 +153,8 @@ impl Engine {
         let mut sessions: Vec<_> = self
             .processes
             .lock()
-            .unwrap()
             .values()
-            .map(|p| p.info.lock().unwrap().clone())
+            .map(|p| p.info.lock().clone())
             .collect();
         sessions.sort_by(|a, b| a.started_at.cmp(&b.started_at).then(a.name.cmp(&b.name)));
         sessions
@@ -164,7 +165,7 @@ impl Engine {
     pub fn tree_usage(&self, id: &str) -> Option<TreeUsage> {
         #[cfg(windows)]
         {
-            let process = self.processes.lock().unwrap().get(id).cloned()?;
+            let process = self.processes.lock().get(id).cloned()?;
             let job = process.job.as_ref()?;
             Some(TreeUsage {
                 pids: job.process_ids().ok()?,
@@ -198,10 +199,10 @@ impl Engine {
                 "Working directory does not exist or is not an absolute path.",
             ));
         }
-        let mut processes = self.processes.lock().unwrap();
+        let mut processes = self.processes.lock();
         if processes
             .values()
-            .filter(|p| p.info.lock().unwrap().status == SessionStatus::Running)
+            .filter(|p| p.info.lock().status == SessionStatus::Running)
             .count()
             + self.pending.load(Ordering::SeqCst)
             >= SESSION_LIMIT
@@ -257,12 +258,17 @@ impl Engine {
         (self.sink)(EngineEvent::Changed(info.clone()));
         // The helper threads hold only weak references, so dropping the Engine (or
         // closing a session) drops the Process and with it the Job handle.
-        let output_process = Arc::downgrade(&process);
-        let waiting = Arc::downgrade(&process);
-        let engine = Arc::downgrade(self);
-        drop(process);
-        process::spawn_reader(reader, output_process, self.sink.clone());
-        process::spawn_waiter(waiting, engine, self.sink.clone());
+        let started = process::spawn_reader(reader, Arc::downgrade(&process), self.sink.clone())
+            .and_then(|()| {
+                process::spawn_waiter(&process, Arc::downgrade(self), self.sink.clone())
+            });
+        if let Err(error) = started {
+            process.fail(&self.sink, "session start-up");
+            self.processes.lock().remove(&info.id);
+            return Err(AppError::io(format!(
+                "Cannot start the session's helper threads: {error}"
+            )));
+        }
         Ok(info)
     }
 
@@ -285,10 +291,10 @@ impl Engine {
             ));
         }
         {
-            let processes = self.processes.lock().unwrap();
+            let processes = self.processes.lock();
             let running = processes
                 .values()
-                .filter(|p| p.info.lock().unwrap().status == SessionStatus::Running)
+                .filter(|p| p.info.lock().status == SessionStatus::Running)
                 .count();
             if running + self.pending.load(Ordering::SeqCst) >= SESSION_LIMIT {
                 return Err(AppError::new(
@@ -329,7 +335,7 @@ impl Engine {
                         target.publish(&sink, bytes.as_bytes());
                     }
                     RemoteEvent::Exited(code) => {
-                        let mut info = target.info.lock().unwrap();
+                        let mut info = target.info.lock();
                         info.status = SessionStatus::Exited;
                         if code.is_some() {
                             info.exit_code = code;
@@ -339,9 +345,9 @@ impl Engine {
                 }),
             )
             .map_err(|message| AppError::new(ErrorCode::UacDeclined, message))?;
-            *process.remote.lock().unwrap() = Some(remote);
+            process.attach_remote(remote);
             let info = {
-                let mut info = process.info.lock().unwrap();
+                let mut info = process.info.lock();
                 info.pid = verified.pid;
                 // The elevated broker's own Engine owns the job for this session.
                 info.containment = verified.containment;
@@ -351,18 +357,13 @@ impl Engine {
                 info.clone()
             };
             if self.shutting_down.load(Ordering::SeqCst) {
-                if let Some(remote) = process.remote.lock().unwrap().as_ref() {
-                    let _ = remote.stop();
-                }
+                process.stop_remote();
                 return Err(AppError::new(
                     ErrorCode::ShuttingDown,
                     "Application was closed while awaiting Windows UAC.",
                 ));
             }
-            self.processes
-                .lock()
-                .unwrap()
-                .insert(info.id.clone(), process);
+            self.processes.lock().insert(info.id.clone(), process);
             (self.sink)(EngineEvent::Changed(info.clone()));
             Ok(info)
         })();
@@ -373,7 +374,6 @@ impl Engine {
     fn process(&self, id: &str) -> AppResult<Arc<Process>> {
         self.processes
             .lock()
-            .unwrap()
             .get(id)
             .cloned()
             .ok_or_else(|| AppError::not_found("Session no longer exists."))
@@ -397,7 +397,7 @@ impl Engine {
 
     pub fn output(&self, id: &str) -> AppResult<OutputSnapshot> {
         let process = self.process(id)?;
-        let output = process.output.lock().unwrap();
+        let output = process.output.lock();
         Ok(OutputSnapshot {
             chunks: output.chunks.iter().cloned().collect(),
             truncated: output.truncated,
@@ -410,7 +410,7 @@ impl Engine {
 
     pub fn close(&self, id: &str) -> AppResult<()> {
         self.stop(id)?;
-        let removed = self.processes.lock().unwrap().remove(id);
+        let removed = self.processes.lock().remove(id);
         // An exited shell can leave detached children in its job; closing ends them too.
         #[cfg(windows)]
         if let Some(job) = removed.as_ref().and_then(|p| p.job.as_ref()) {
@@ -423,7 +423,7 @@ impl Engine {
 
     pub fn shutdown(&self) {
         self.shutting_down.store(true, Ordering::SeqCst);
-        let ids: Vec<_> = self.processes.lock().unwrap().keys().cloned().collect();
+        let ids: Vec<_> = self.processes.lock().keys().cloned().collect();
         for id in ids {
             let _ = self.close(&id);
         }

@@ -2137,6 +2137,7 @@ dependencies = [
 name = "oluza-shell"
 version = "0.2.0"
 dependencies = [
+ "parking_lot",
  "portable-pty",
  "serde",
  "serde_json",

@@ -1,3 +1,5 @@
+#![deny(clippy::unwrap_used, clippy::expect_used)]
+
 #[cfg(windows)]
 mod admin;
 mod app;
@@ -11,6 +13,7 @@ mod monitor;
 mod restart;
 mod security;
 mod storage;
+mod threads;
 
 use app::AppState;
 use engine::EngineEvent;
@@ -161,7 +164,7 @@ pub fn run() {
             let handle = app.handle().clone();
             monitor::start(&state.engine, state.resources.clone(), move |snapshot| {
                 let _ = handle.emit_to("main", "resources", snapshot);
-            });
+            })?;
             app.manage(state);
             Ok(())
         })
@@ -181,11 +184,39 @@ pub fn run() {
             read_project_log,
             open_project_log_folder
         ])
-        .build(tauri::generate_context!())
-        .expect("Unable to launch OLUZA Shell");
+        .build(tauri::generate_context!());
+    let app = match app {
+        Ok(app) => app,
+        Err(error) => fail_to_start(&error),
+    };
     app.run(|app, event| {
         if matches!(event, tauri::RunEvent::Exit) {
-            app.state::<Arc<AppState>>().engine.shutdown();
+            if let Some(state) = app.try_state::<Arc<AppState>>() {
+                state.engine.shutdown();
+            }
         }
     });
+}
+
+/// Start-up failed before a window could show anything: tell the user in a
+/// native message box and exit with code 1.
+fn fail_to_start(error: &dyn std::fmt::Display) -> ! {
+    let text = format!("Unable to launch OLUZA Shell.\n\n{error}");
+    eprintln!("{text}");
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+        let wide = |value: &str| value.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let (text, caption) = (wide(&text), wide("OLUZA Shell"));
+        // SAFETY: both buffers are NUL-terminated UTF-16 and outlive the call.
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                caption.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            )
+        };
+    }
+    std::process::exit(1)
 }

@@ -5,6 +5,7 @@ use crate::{
     engine::{Engine, EngineEvent},
     models::{SessionInfo, SessionStatus, Shell},
 };
+use parking_lot::{Condvar, Mutex};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
     ffi::OsStr,
@@ -14,7 +15,7 @@ use std::{
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
     path::PathBuf,
-    sync::{Arc, Condvar, Mutex},
+    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
@@ -103,15 +104,12 @@ impl RemoteControl {
     }
     pub fn stop(&self) -> Result<(), String> {
         let (mutex, changed) = &*self.finished;
-        if *mutex.lock().unwrap() {
+        if *mutex.lock() {
             return Ok(());
         }
         self.send(Request::Stop)?;
-        let (done, _) = changed
-            .wait_timeout_while(mutex.lock().unwrap(), Duration::from_secs(12), |done| {
-                !*done
-            })
-            .unwrap();
+        let mut done = mutex.lock();
+        changed.wait_while_for(&mut done, |done| !*done, Duration::from_secs(12));
         if !*done {
             return Err(
                 "The elevated host has not confirmed shutdown. Try closing the session again."
@@ -293,7 +291,8 @@ pub fn start(
     let (requests_tx, mut requests_rx) = mpsc::channel(32);
     let finished = Arc::new((Mutex::new(false), Condvar::new()));
     let completion = finished.clone();
-    thread::spawn(move || {
+    let connection = thread::Builder::new().name("oluza-elevated-connection".into());
+    let started = connection.spawn(move || {
         let run = || -> Result<(), String> {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -353,15 +352,23 @@ pub fn start(
                 tokio::select! { result = read_output => result, result = write_input => result }
             })
         };
-        if let Err(error) = run() {
-            let _ = ready_tx.send(Err(error.clone()));
-            on_event(RemoteEvent::Error(error));
+        let outcome = crate::threads::catch("the elevated session connection", || {
+            if let Err(error) = run() {
+                let _ = ready_tx.send(Err(error.clone()));
+                on_event(RemoteEvent::Error(error));
+            }
+        });
+        if outcome.is_err() {
+            on_event(RemoteEvent::Error(
+                "internal error in the elevated session connection".into(),
+            ));
         }
         on_event(RemoteEvent::Exited(None));
         let (mutex, changed) = &*completion;
-        *mutex.lock().unwrap() = true;
+        *mutex.lock() = true;
         changed.notify_all();
     });
+    started.map_err(|e| format!("Cannot start the elevated session connection: {e}"))?;
     let info = ready_rx
         .recv()
         .map_err(|_| "Elevated host disconnected during startup.")??;
@@ -432,7 +439,7 @@ pub fn run_if_requested() -> Option<i32> {
                                 tokio::task::spawn_blocking(move || owned.resize(&id, cols, rows)).await.map_err(|e| e.to_string())??;
                             }
                             Request::Stop => {
-                                *stopping_at.lock().unwrap() = Some(Instant::now());
+                                *stopping_at.lock() = Some(Instant::now());
                                 let owned = engine.clone(); let id = session.id.clone();
                                 tokio::task::spawn_blocking(move || owned.stop(&id)).await.map_err(|e| e.to_string())??;
                             }
@@ -465,7 +472,7 @@ pub fn run_if_requested() -> Option<i32> {
                     loop {
                         interval.tick().await;
                         if unsafe { WaitForSingleObject(raw(&parent), 0) } != 258 { return Err::<(), String>("Parent process exited.".into()); }
-                        if stopping_at.lock().unwrap().is_some_and(|at| at.elapsed() > Duration::from_secs(8)) { return Err("Terminal shutdown timed out.".into()); }
+                        if stopping_at.lock().is_some_and(|at| at.elapsed() > Duration::from_secs(8)) { return Err("Terminal shutdown timed out.".into()); }
                     }
                 };
                 tokio::select! { result = read_commands => result, result = write_terminal => result, result = write_output => result, result = watch_parent => result }

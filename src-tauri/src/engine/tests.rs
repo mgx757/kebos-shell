@@ -386,3 +386,62 @@ fn startup_race_adoption_is_fast() {
     }
     println!("spawn + containment worst case over 5 runs: {worst:?}");
 }
+
+fn status_of(engine: &Engine, id: &str) -> Option<SessionStatus> {
+    engine
+        .list()
+        .into_iter()
+        .find(|s| s.id == id)
+        .map(|s| s.status)
+}
+
+#[test]
+fn a_panic_in_one_reader_thread_ends_only_that_session() {
+    let engine = Engine::new(Arc::new(|_| {}));
+    let root = std::env::temp_dir().to_string_lossy().into_owned();
+    let healthy = engine.spawn(Shell::Cmd, &root, None, None, None).unwrap();
+    let broken = engine.spawn(Shell::Cmd, &root, None, None, None).unwrap();
+    // The reader of `broken` panics as soon as this text shows up in its output.
+    let marker = String::from_utf8_lossy(super::process::TEST_READER_PANIC).into_owned();
+    engine
+        .write(&broken.id, &format!("echo {marker}\r"))
+        .unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while status_of(&engine, &broken.id) != Some(SessionStatus::Exited) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the session with the panicked reader was never marked exited"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        output_text(&engine, &broken.id).contains("internal error in the output reader"),
+        "{}",
+        output_text(&engine, &broken.id)
+    );
+    // The engine and the other session keep working.
+    engine.write(&healthy.id, "echo OLUZA_STILL_OK\r").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while output_text(&engine, &healthy.id)
+        .matches("OLUZA_STILL_OK")
+        .count()
+        < 2
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the healthy session stopped answering: {}",
+            output_text(&engine, &healthy.id)
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(
+        status_of(&engine, &healthy.id),
+        Some(SessionStatus::Running)
+    );
+    let fresh = engine
+        .spawn(Shell::Cmd, &root, Some("exit 0"), None, None)
+        .unwrap();
+    assert_eq!(fresh.status, SessionStatus::Running);
+    engine.close(&broken.id).unwrap();
+    engine.shutdown();
+}

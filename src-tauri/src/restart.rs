@@ -13,12 +13,14 @@ use crate::{
     engine::{now, Engine, ExitEvent},
     error::AppResult,
     models::{Restart, RestartState, SessionInfo},
+    threads,
 };
+use parking_lot::Mutex;
 use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc, Mutex, OnceLock, Weak,
+        Arc, OnceLock, Weak,
     },
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -122,7 +124,7 @@ impl Supervisor {
     /// Cancels a scheduled restart and forgets the failure streak. Called when the
     /// user stops, starts, restarts, edits or removes the project.
     pub fn cancel(&self, project_id: &str) {
-        self.entries.lock().unwrap().remove(project_id);
+        self.entries.lock().remove(project_id);
         if let Some(engine) = self.engine.upgrade() {
             engine.clear_waiting_restart(project_id);
         }
@@ -131,7 +133,6 @@ impl Supervisor {
     fn is_current(&self, project_id: &str, token: u64) -> bool {
         self.entries
             .lock()
-            .unwrap()
             .get(project_id)
             .is_some_and(|entry| entry.token == token)
     }
@@ -149,7 +150,7 @@ impl Supervisor {
         };
         if code == 0 {
             // A clean exit ends the failure streak.
-            self.entries.lock().unwrap().remove(&project_id);
+            self.entries.lock().remove(&project_id);
             return;
         }
         if event.stop_requested || engine.shutting_down.load(Ordering::SeqCst) {
@@ -164,7 +165,7 @@ impl Supervisor {
         let uptime = Duration::from_secs(now().saturating_sub(session.started_at));
         let token = self.tokens.fetch_add(1, Ordering::SeqCst) + 1;
         let step = {
-            let mut entries = self.entries.lock().unwrap();
+            let mut entries = self.entries.lock();
             let used = entries.get(&project_id).map_or(0, |entry| entry.used);
             let step = next_step(&self.policy, used, uptime);
             match &step {
@@ -197,9 +198,25 @@ impl Supervisor {
                     Some(due.as_millis() as u64),
                 );
                 let this = self.clone();
-                thread::spawn(move || {
-                    this.restart_later(&project_id, &session, token, attempt, delay, &*host)
-                });
+                let failed = session.id.clone();
+                let give_up = move |engine: &Weak<Engine>| {
+                    if let Some(engine) = engine.upgrade() {
+                        engine.set_restart(&failed, None, RestartState::GaveUp, None);
+                    }
+                };
+                let (recover, unstarted) = (give_up.clone(), give_up);
+                let weak = self.engine.clone();
+                if threads::spawn_with(
+                    "oluza-restart",
+                    move || {
+                        this.restart_later(&project_id, &session, token, attempt, delay, &*host)
+                    },
+                    move |_| recover(&weak),
+                )
+                .is_err()
+                {
+                    unstarted(&self.engine);
+                }
             }
         }
     }
@@ -247,7 +264,7 @@ impl Supervisor {
             }
             Ok(None) => {}
             Err(error) => {
-                self.entries.lock().unwrap().remove(project_id);
+                self.entries.lock().remove(project_id);
                 engine.note_session(&failed.id, &format!("could not restart: {error}"));
                 engine.set_restart(&failed.id, None, RestartState::GaveUp, None);
             }
@@ -255,7 +272,8 @@ impl Supervisor {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
+#[cfg(windows)]
 mod tests {
     use super::*;
     use crate::models::{SessionStatus, Shell};
