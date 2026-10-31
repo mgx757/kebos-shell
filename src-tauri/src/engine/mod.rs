@@ -269,6 +269,14 @@ impl Engine {
                 "Cannot start the session's helper threads: {error}"
             )));
         }
+        tracing::info!(
+            session = info.id,
+            shell = ?info.shell,
+            permission = ?info.permission,
+            containment = ?info.containment,
+            project = info.project_id.as_deref(),
+            "session created"
+        );
         Ok(info)
     }
 
@@ -340,6 +348,11 @@ impl Engine {
                         if code.is_some() {
                             info.exit_code = code;
                         }
+                        tracing::info!(
+                            session = info.id,
+                            exit_code = code,
+                            "elevated session exited"
+                        );
                         sink(EngineEvent::Changed(info.clone()));
                     }
                 }),
@@ -368,6 +381,18 @@ impl Engine {
             Ok(info)
         })();
         self.pending.fetch_sub(1, Ordering::SeqCst);
+        match &result {
+            Ok(info) => tracing::info!(
+                session = info.id,
+                shell = ?info.shell,
+                permission = ?info.permission,
+                containment = ?info.containment,
+                "UAC approved; elevated session created"
+            ),
+            Err(error) => {
+                tracing::warn!(code = error.code.as_str(), "elevated session not created")
+            }
+        }
         result
     }
 
@@ -411,6 +436,9 @@ impl Engine {
     pub fn close(&self, id: &str) -> AppResult<()> {
         self.stop(id)?;
         let removed = self.processes.lock().remove(id);
+        if removed.is_some() {
+            tracing::info!(session = id, "session closed");
+        }
         // An exited shell can leave detached children in its job; closing ends them too.
         #[cfg(windows)]
         if let Some(job) = removed.as_ref().and_then(|p| p.job.as_ref()) {

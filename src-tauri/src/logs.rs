@@ -125,7 +125,7 @@ fn valid_log_id(id: &str) -> bool {
 }
 
 /// UTC `YYYYMMDDTHHMMSSZ` for Unix seconds (civil-from-days, no date crate needed).
-fn utc_stamp(seconds: u64) -> String {
+pub(crate) fn utc_stamp(seconds: u64) -> String {
     let days = (seconds / 86_400) as i64;
     let rest = seconds % 86_400;
     let z = days + 719_468;
@@ -327,23 +327,33 @@ impl LogStore {
             let Ok(files) = fs::read_dir(&dir) else {
                 continue;
             };
+            let (mut interrupted, mut removed) = (0usize, 0usize);
             for file in files.flatten() {
                 let file_name = file.file_name().to_string_lossy().into_owned();
                 let path = file.path();
                 if file_name.ends_with(".tmp") {
-                    let _ = fs::remove_file(path);
+                    removed += usize::from(fs::remove_file(path).is_ok());
                 } else if let Some(log_id) = file_name.strip_suffix(".json") {
                     if let Some(mut meta) = read_meta(&path) {
                         if valid_log_id(log_id) && meta.ended_at.is_none() && !meta.interrupted {
                             meta.interrupted = true;
                             let _ = write_meta(&path, &meta);
+                            interrupted += 1;
                         }
                     }
                 } else if let Some(log_id) = file_name.strip_suffix(".log") {
                     if !dir.join(format!("{log_id}.json")).is_file() {
-                        let _ = fs::remove_file(path);
+                        removed += usize::from(fs::remove_file(path).is_ok());
                     }
                 }
+            }
+            if interrupted + removed > 0 {
+                tracing::info!(
+                    project = name,
+                    interrupted,
+                    removed,
+                    "recovered run logs left by an earlier app instance"
+                );
             }
             self.prune(&dir);
         }
@@ -375,6 +385,7 @@ impl LogStore {
         runs.sort_by(|a, b| b.0.cmp(&a.0));
         let mut kept = 0usize;
         let mut total = 0u64;
+        let mut removed = 0usize;
         for (log_id, size) in runs {
             let keep = kept == 0
                 || (kept < self.limits.keep_runs && total + size <= self.limits.project_bytes);
@@ -384,7 +395,15 @@ impl LogStore {
             } else {
                 let _ = fs::remove_file(dir.join(format!("{log_id}.log")));
                 let _ = fs::remove_file(dir.join(format!("{log_id}.json")));
+                removed += 1;
             }
+        }
+        if removed > 0 {
+            // The folder name is the project ID.
+            let project = dir
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned());
+            tracing::info!(project, removed, kept, "deleted old run logs");
         }
     }
 }

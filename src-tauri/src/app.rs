@@ -25,6 +25,7 @@ pub struct AppState {
     logs: Arc<LogStore>,
     supervisor: Arc<Supervisor>,
     pub resources: Arc<Mutex<ResourceSnapshot>>,
+    diagnostics: PathBuf,
     /// One lock per project, taken around every Start, Stop, Restart, edit and
     /// removal of that project, and by the restart supervisor. Projects never
     /// wait for each other. Created on demand, removed with the project.
@@ -57,6 +58,7 @@ impl AppState {
             logs,
             supervisor: supervisor.clone(),
             resources: Arc::new(Mutex::new(ResourceSnapshot::default())),
+            diagnostics: data.join("diagnostics"),
             project_locks: Mutex::new(HashMap::new()),
             home,
         });
@@ -178,8 +180,13 @@ impl AppState {
         // The project is already gone from projects.json, so a log folder that cannot
         // be deleted is reported rather than failing the removal.
         if let Err(error) = self.logs.remove_project(id) {
-            eprintln!("{error}");
+            tracing::warn!(
+                project = id,
+                code = error.code.as_str(),
+                "project logs not deleted"
+            );
         }
+        tracing::info!(project = id, "project removed");
         Ok(projects)
     }
 
@@ -194,6 +201,13 @@ impl AppState {
     /// The project's own log folder, for Explorer to open.
     pub fn project_log_folder(&self, project_id: &str) -> AppResult<PathBuf> {
         self.logs.folder(project_id)
+    }
+
+    /// The diagnostics folder, created if needed, for Explorer to open.
+    pub fn diagnostics_folder(&self) -> AppResult<PathBuf> {
+        std::fs::create_dir_all(&self.diagnostics)
+            .map_err(|e| AppError::storage(format!("Cannot create the diagnostics folder: {e}")))?;
+        Ok(self.diagnostics.clone())
     }
 
     fn start_project_locked(&self, id: &str) -> AppResult<SessionInfo> {
@@ -224,6 +238,7 @@ impl AppState {
         for previous in old {
             let _ = self.engine.close(&previous.id);
         }
+        tracing::info!(project = id, session = session.id, "project started");
         Ok(session)
     }
 
@@ -245,6 +260,7 @@ impl AppState {
             .find(|s| s.status == SessionStatus::Running);
         if let Some(session) = session {
             self.engine.stop(&session.id)?;
+            tracing::info!(project = id, session = session.id, "project stopped");
         }
         Ok(())
     }
@@ -256,6 +272,7 @@ impl AppState {
         for previous in self.sessions_of(id) {
             self.engine.close(&previous.id)?;
         }
+        tracing::info!(project = id, "project restart requested");
         self.start_project_locked(id)
     }
 }

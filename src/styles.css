@@ -1290,6 +1290,9 @@ kbd {
   font-size: 13px;
   color: var(--paper-3);
 }
+.storage-card .button {
+  margin-top: 10px;
+}
 .storage-card code {
   display: inline-block;
   margin-top: 10px;

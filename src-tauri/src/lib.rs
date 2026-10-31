@@ -10,6 +10,7 @@
 #[cfg(windows)]
 mod admin;
 mod app;
+mod diagnostics;
 mod engine;
 mod error;
 #[cfg(windows)]
@@ -34,14 +35,18 @@ type AppHandleState<'a> = State<'a, Arc<AppState>>;
 
 /// Runs a command body that can block (stopping or starting processes, UAC,
 /// disk access) on the blocking pool, so the async runtime is never held up.
+/// Errors are logged with the command name before they reach the frontend.
 async fn blocking<T: Send + 'static>(
+    command: &'static str,
     state: AppHandleState<'_>,
     work: impl FnOnce(&AppState) -> AppResult<T> + Send + 'static,
 ) -> AppResult<T> {
     let state = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || work(&state))
+    let result = tauri::async_runtime::spawn_blocking(move || work(&state))
         .await
-        .map_err(|e| AppError::io(e.to_string()))?
+        .map_err(|e| AppError::io(e.to_string()))
+        .and_then(|result| result);
+    error::reported(command, result)
 }
 
 #[tauri::command]
@@ -56,7 +61,7 @@ async fn create_session(
     permission: String,
     directory: Option<String>,
 ) -> AppResult<SessionInfo> {
-    blocking(state, move |s| {
+    blocking("create_session", state, move |s| {
         s.create_session(shell, &permission, directory)
     })
     .await
@@ -64,14 +69,14 @@ async fn create_session(
 
 #[tauri::command]
 async fn close_session(state: AppHandleState<'_>, id: String) -> AppResult<()> {
-    blocking(state, move |s| s.close_session(&id)).await
+    blocking("close_session", state, move |s| s.close_session(&id)).await
 }
 
 /// Runs inline: keystrokes must reach the shell in the order they were typed,
 /// which separate blocking tasks would not guarantee.
 #[tauri::command]
 async fn write_terminal(state: AppHandleState<'_>, id: String, data: String) -> AppResult<()> {
-    state.write_terminal(&id, &data)
+    error::reported("write_terminal", state.write_terminal(&id, &data))
 }
 
 #[tauri::command]
@@ -81,22 +86,22 @@ async fn resize_terminal(
     cols: u16,
     rows: u16,
 ) -> AppResult<()> {
-    state.resize_terminal(&id, cols, rows)
+    error::reported("resize_terminal", state.resize_terminal(&id, cols, rows))
 }
 
 #[tauri::command]
 fn get_output(state: AppHandleState<'_>, id: String) -> AppResult<OutputSnapshot> {
-    state.get_output(&id)
+    error::reported("get_output", state.get_output(&id))
 }
 
 #[tauri::command]
 async fn save_project(state: AppHandleState<'_>, project: Project) -> AppResult<Vec<Project>> {
-    blocking(state, move |s| s.save_project(project)).await
+    blocking("save_project", state, move |s| s.save_project(project)).await
 }
 
 #[tauri::command]
 async fn remove_project(state: AppHandleState<'_>, id: String) -> AppResult<Vec<Project>> {
-    blocking(state, move |s| s.remove_project(&id)).await
+    blocking("remove_project", state, move |s| s.remove_project(&id)).await
 }
 
 #[tauri::command]
@@ -104,7 +109,10 @@ async fn list_project_logs(
     state: AppHandleState<'_>,
     project_id: String,
 ) -> AppResult<Vec<RunLogInfo>> {
-    blocking(state, move |s| s.list_project_logs(&project_id)).await
+    blocking("list_project_logs", state, move |s| {
+        s.list_project_logs(&project_id)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -113,7 +121,10 @@ async fn read_project_log(
     project_id: String,
     log_id: String,
 ) -> AppResult<LogContents> {
-    blocking(state, move |s| s.read_project_log(&project_id, &log_id)).await
+    blocking("read_project_log", state, move |s| {
+        s.read_project_log(&project_id, &log_id)
+    })
+    .await
 }
 
 /// Opens a folder the backend chose in Explorer. Callers build the path
@@ -135,25 +146,34 @@ fn open_in_explorer(folder: PathBuf) -> AppResult<()> {
 /// location.
 #[tauri::command]
 async fn open_project_log_folder(state: AppHandleState<'_>, project_id: String) -> AppResult<()> {
-    blocking(state, move |s| {
+    blocking("open_project_log_folder", state, move |s| {
         open_in_explorer(s.project_log_folder(&project_id)?)
+    })
+    .await
+}
+
+/// Opens only the diagnostics folder in Explorer, the same way as the log folder.
+#[tauri::command]
+async fn open_diagnostics_folder(state: AppHandleState<'_>) -> AppResult<()> {
+    blocking("open_diagnostics_folder", state, |s| {
+        open_in_explorer(s.diagnostics_folder()?)
     })
     .await
 }
 
 #[tauri::command]
 async fn start_project(state: AppHandleState<'_>, id: String) -> AppResult<SessionInfo> {
-    blocking(state, move |s| s.start_project(&id)).await
+    blocking("start_project", state, move |s| s.start_project(&id)).await
 }
 
 #[tauri::command]
 async fn stop_project(state: AppHandleState<'_>, id: String) -> AppResult<()> {
-    blocking(state, move |s| s.stop_project(&id)).await
+    blocking("stop_project", state, move |s| s.stop_project(&id)).await
 }
 
 #[tauri::command]
 async fn restart_project(state: AppHandleState<'_>, id: String) -> AppResult<SessionInfo> {
-    blocking(state, move |s| s.restart_project(&id)).await
+    blocking("restart_project", state, move |s| s.restart_project(&id)).await
 }
 
 pub fn run() {
@@ -181,6 +201,8 @@ pub fn run() {
                 Some(data) => data,
                 None => app.path().app_data_dir()?,
             };
+            diagnostics::init(&data);
+            diagnostics::log_start();
             let home = std::env::var_os("USERPROFILE")
                 .map(PathBuf::from)
                 .filter(|p| p.is_dir())
@@ -220,7 +242,8 @@ pub fn run() {
             restart_project,
             list_project_logs,
             read_project_log,
-            open_project_log_folder
+            open_project_log_folder,
+            open_diagnostics_folder
         ])
         .build(tauri::generate_context!());
     let app = match app {

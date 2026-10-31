@@ -36,6 +36,33 @@ pub struct AppError {
     pub message: String,
 }
 
+impl ErrorCode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NotFound => "not_found",
+            Self::AlreadyRunning => "already_running",
+            Self::MustStopFirst => "must_stop_first",
+            Self::LimitReached => "limit_reached",
+            Self::InvalidInput => "invalid_input",
+            Self::PermissionUnavailable => "permission_unavailable",
+            Self::UacDeclined => "uac_declined",
+            Self::Storage => "storage",
+            Self::ShuttingDown => "shutting_down",
+            Self::Busy => "busy",
+            Self::Io => "io",
+        }
+    }
+}
+
+/// Logs a command's error before it goes to the frontend: the command name and
+/// the code only, since a message can quote what the user typed.
+pub fn reported<T>(command: &str, result: AppResult<T>) -> AppResult<T> {
+    if let Err(error) = &result {
+        tracing::warn!(command, code = error.code.as_str(), "command failed");
+    }
+    result
+}
+
 impl AppError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
@@ -103,6 +130,7 @@ mod tests {
             (ErrorCode::Io, "io"),
         ] {
             assert_eq!(serde_json::to_value(code).unwrap(), text);
+            assert_eq!(code.as_str(), text);
         }
     }
 }

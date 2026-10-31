@@ -50,7 +50,7 @@ pub fn spawn_with(
 }
 
 fn report(what: &str, text: &str) {
-    eprintln!("OLUZA Shell: caught a panic in {what}: {text}");
+    tracing::error!(thread = what, "caught a panic: {text}");
 }
 
 #[cfg(test)]

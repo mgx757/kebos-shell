@@ -185,12 +185,26 @@ impl Supervisor {
             step
         };
         match step {
-            Step::GiveUp => engine.set_restart(&session.id, None, RestartState::GaveUp, None),
+            Step::GiveUp => {
+                tracing::info!(
+                    project = project_id,
+                    exit_code = code,
+                    "automatic restart gave up"
+                );
+                engine.set_restart(&session.id, None, RestartState::GaveUp, None)
+            }
             Step::Retry { attempt, delay } => {
                 let due = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .unwrap_or_default()
                     + delay;
+                tracing::info!(
+                    project = project_id,
+                    exit_code = code,
+                    attempt,
+                    delay_ms = delay.as_millis() as u64,
+                    "automatic restart scheduled"
+                );
                 engine.set_restart(
                     &session.id,
                     None,
@@ -253,6 +267,12 @@ impl Supervisor {
             !engine.shutting_down.load(Ordering::SeqCst) && self.is_current(project_id, token)
         }) {
             Ok(Some(next)) => {
+                tracing::info!(
+                    project = project_id,
+                    session = next.id,
+                    attempt,
+                    "project restarted automatically"
+                );
                 engine.set_restart(&next.id, Some(attempt), RestartState::Idle, None);
                 engine.note_session(
                     &next.id,
@@ -264,6 +284,11 @@ impl Supervisor {
             }
             Ok(None) => {}
             Err(error) => {
+                tracing::warn!(
+                    project = project_id,
+                    code = error.code.as_str(),
+                    "automatic restart failed; gave up"
+                );
                 self.entries.lock().remove(project_id);
                 engine.note_session(&failed.id, &format!("could not restart: {error}"));
                 engine.set_restart(&failed.id, None, RestartState::GaveUp, None);

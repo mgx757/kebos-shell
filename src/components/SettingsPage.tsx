@@ -1,16 +1,26 @@
 import {
   CheckCircle2,
+  FileText,
+  FolderOpen,
   HardDrive,
   Info,
   LockKeyhole,
   ShieldOff,
 } from 'lucide-react';
-import { useWorkspace } from '../workspace';
+import { api, desktop, errorMessage } from '../api';
+import { useWorkspace, workspace } from '../workspace';
 import { Badge, BrandMark } from './ui';
 
 export default function SettingsPage() {
   const { info } = useWorkspace();
   const version = info?.version ?? '0.1.0';
+  async function openDiagnostics() {
+    try {
+      await api.openDiagnosticsFolder();
+    } catch (error) {
+      workspace.notify(errorMessage(error), true);
+    }
+  }
   return (
     <div className="page-scroll">
       <div className="page-container settings-container">
@@ -112,6 +122,25 @@ export default function SettingsPage() {
                 200 MiB per project. Removing a project deletes its logs.
                 Interactive terminal sessions are never written to disk.
               </p>
+            </div>
+          </div>
+          <div className="storage-card">
+            <FileText size={20} />
+            <div>
+              <strong>Diagnostics log</strong>
+              <p>
+                App events and errors, one file per day for the last 7 days, to
+                help find what went wrong. It never contains terminal input or
+                output, project commands or environment variables.
+              </p>
+              <button
+                className="button button-secondary"
+                disabled={!desktop}
+                onClick={() => void openDiagnostics()}
+              >
+                <FolderOpen size={14} />
+                Open diagnostics folder
+              </button>
             </div>
           </div>
           <p className="page-note">

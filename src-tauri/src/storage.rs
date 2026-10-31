@@ -149,7 +149,11 @@ impl ProjectStore {
                     store.upgrade(version, &data);
                 }
             }
-            Err(error) => store.load_error = Some(error),
+            Err(error) => {
+                // The text can quote the file; only that it was refused is logged.
+                tracing::warn!("projects.json was preserved and writes are blocked");
+                store.load_error = Some(error);
+            }
         }
         Ok(store)
     }
@@ -171,6 +175,7 @@ impl ProjectStore {
             Err(e) => Err(e),
         };
         if let Err(error) = kept {
+            tracing::warn!(from = version, "projects.json not upgraded: no backup");
             let _ = fs::remove_file(&backup);
             self.load_error = Some(preserved(&format!(
                 "Could not back up projects.json before upgrading it: {error}."
@@ -179,7 +184,19 @@ impl ProjectStore {
         }
         // If this write fails the file stays in the old version and the next save
         // writes the new one.
-        let _ = self.persist(&self.projects);
+        match self.persist(&self.projects) {
+            Ok(()) => tracing::info!(
+                from = version,
+                to = SCHEMA_VERSION,
+                backup = format!("projects.v{version}.bak.json"),
+                "projects.json upgraded"
+            ),
+            Err(error) => tracing::warn!(
+                from = version,
+                code = error.code.as_str(),
+                "projects.json upgrade not written; kept in the old version"
+            ),
+        }
     }
 
     fn persist(&self, projects: &[Project]) -> AppResult<()> {

@@ -58,6 +58,7 @@ export const api = {
     call<ProjectLogContents>('read_project_log', { projectId, logId }),
   openProjectLogFolder: (projectId: string) =>
     call<void>('open_project_log_folder', { projectId }),
+  openDiagnosticsFolder: () => call<void>('open_diagnostics_folder'),
 };
 
 type OutputListener = (chunk: OutputEvent['chunk']) => void;

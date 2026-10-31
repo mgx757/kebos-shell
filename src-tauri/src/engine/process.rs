@@ -270,6 +270,11 @@ impl Process {
     /// One of the session's helper threads panicked. End the session's processes
     /// and show it as exited; nothing restarts it, and other sessions are untouched.
     pub(super) fn fail(&self, sink: &EventSink, what: &str) {
+        tracing::error!(
+            session = self.id,
+            what,
+            "session ended after an internal error"
+        );
         self.stop_requested.store(true, Ordering::SeqCst);
         self.note(
             sink,
@@ -358,12 +363,19 @@ impl Process {
                 if job.terminate().is_ok() && wait_for_exit(local, STOP_TIMEOUT) {
                     let remaining = leftover_pids(job);
                     if remaining.is_empty() {
+                        tracing::info!(session = self.id, path = "job", "session stopped");
                         self.note(sink, "stopped: job object ended the whole process tree");
                         return Ok(());
                     }
                     for pid in &remaining {
                         taskkill(*pid);
                     }
+                    tracing::info!(
+                        session = self.id,
+                        path = "job, then taskkill",
+                        outlived = remaining.len(),
+                        "session stopped"
+                    );
                     self.note(
                         sink,
                         &format!(
@@ -373,11 +385,21 @@ impl Process {
                     );
                     return Ok(());
                 }
+                tracing::warn!(
+                    session = self.id,
+                    path = "taskkill after job timeout",
+                    "stopping session"
+                );
                 self.note(
                     sink,
                     "job did not end the shell in time; using taskkill fallback",
                 );
             } else {
+                tracing::info!(
+                    session = self.id,
+                    path = "taskkill, no job",
+                    "stopping session"
+                );
                 self.note(
                     sink,
                     "stopped without a job object; using taskkill fallback",
@@ -511,6 +533,13 @@ fn wait_for_child(waiting: &Weak<Process>, engine: &Weak<Engine>, sink: &EventSi
                 if let Some(log) = &process.log {
                     log.finish(Some(status.exit_code()));
                 }
+                let stop_requested = process.stop_requested.load(Ordering::SeqCst);
+                tracing::info!(
+                    session = process.id,
+                    exit_code = status.exit_code(),
+                    stop_requested,
+                    "session exited"
+                );
                 let mut info = process.info.lock();
                 info.status = SessionStatus::Exited;
                 info.exit_code = Some(status.exit_code());
@@ -519,7 +548,6 @@ fn wait_for_child(waiting: &Weak<Process>, engine: &Weak<Engine>, sink: &EventSi
                 drop(info);
                 local.writer.lock().take();
                 local.master.lock().take();
-                let stop_requested = process.stop_requested.load(Ordering::SeqCst);
                 if let Some(engine) = engine.upgrade() {
                     engine.report_exit(ExitEvent {
                         session: exited,
