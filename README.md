@@ -77,6 +77,10 @@ Terminal output history is limited to 512 KiB per process in Rust and 5,000 scro
 
 **Restart policy.** Each project has a "Restart" setting: "Never" (default) or "If it fails". A run has failed when it exits with a non-zero code and nobody stopped it: Stop, Restart, removing the project and closing the app are recorded explicitly as stop requests, so they never trigger a restart whatever exit code the terminated process reports, and an exit code of 0 never restarts. A failed run is started again after 1 s, then 2 s, then 4 s; after three failed restarts the project stays stopped and the card says "Stopped after 3 failed restarts" with the last exit code. A run that stayed up for 60 s starts the count again. Each restart writes a dim `[OLUZA: restarted after exit code N — attempt K of 3]` line into the new run's output (and its saved log). Restarts take the same operation lock as the Start/Stop buttons, and Stop, editing, removing the project or closing the app cancels a pending one; the card shows "Restarting in Ns" while waiting. Projects saved by 0.1.x have no restart setting and load as "Never".
 
+**Diagnostics log.** The app writes its own events to `<app data>\diagnostics\oluza-shell-YYYY-MM-DD.log` (one file per UTC day; the newest 7 are kept). **Settings & Security → Open diagnostics folder** opens that folder, and only that folder. Release builds log at `info`, debug builds at `debug`; set `OLUZA_SHELL_LOG=debug` (or `trace`, `warn`, `error`) to change it. Logged: app start (version, Windows build, whether elevated); session create, exit and close with ID, shell, permission, containment, exit code and which stop path ran; project start, stop, restart, removal and automatic restarts by project ID; the UAC result; the `projects.json` upgrade; deleted old run logs; the command name and error code of every error a command returns; and every panic with its location. **The log never contains terminal input or output, project commands, environment variables, error message text or paths of your projects** (a folder name can hold your user name); sessions and projects appear only by ID. A panic in a background thread is written to the log, ends only the session it belongs to (with a dim note in its output), and leaves the rest of the app running.
+
+**Errors.** Every command that fails returns `{ "code", "message" }`. The message is the English text shown in the toast; the code lets the interface tell errors apart: `not_found`, `already_running`, `must_stop_first`, `limit_reached`, `invalid_input`, `permission_unavailable`, `uac_declined`, `storage`, `shutting_down`, `busy` (a second Stop of a session that is already stopping) and `io` (any other operating-system failure).
+
 PowerShell sessions use `-NoProfile` for predictable startup. Set up any preferred environment in the shell or project command. Project commands run as a single noninteractive shell invocation and exit with the command's exit code.
 
 ## Development checks
@@ -84,10 +88,14 @@ PowerShell sessions use `-NoProfile` for predictable startup. Set up any preferr
 ```powershell
 npm run build
 npm run check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 npm run test:core
+npm run test:unit
 ```
 
-Core tests use actual PowerShell/CMD ConPTY processes on Windows. They cover interactive input, output, resize, exit, Unicode output, process stop, project storage persistence (including loading a 0.1.2-shaped `projects.json`), preservation of project files, corrupt storage, and rejected permission modes; Job Object containment (Stop and Engine drop end a hidden grandchild, and a hard-killed app process takes its shell and grandchild with it); whole-tree metrics; saved logs (caps, retention, a full queue, path-traversal rejection, project removal, interrupted runs); and the restart policy (1+3 runs then gave-up, Stop cancels, "Never" and exit 0 never restart).
+`npm run test:unit` runs the frontend unit tests (error handling) with Node's built-in test runner; no extra packages are needed. The back end denies `unwrap()` and `expect()` outside tests through clippy (`clippy::unwrap_used`, `clippy::expect_used`; tests are exempted in `src-tauri/clippy.toml`).
+
+Core tests use actual PowerShell/CMD ConPTY processes on Windows. Since 0.2.1 they also cover every command's error code, the per-project locks (a slow Stop of one project does not delay another, two simultaneous Starts start once), a forced panic in one session's reader thread, the `projects.json` upgrade (a real 0.2.0 file, a current file left untouched, a file from a newer version refused), and the diagnostics log (a panic reaches the day's file; typed input, project commands and project paths never do). They cover interactive input, output, resize, exit, Unicode output, process stop, project storage persistence (including loading a 0.1.2-shaped `projects.json`), preservation of project files, corrupt storage, and rejected permission modes; Job Object containment (Stop and Engine drop end a hidden grandchild, and a hard-killed app process takes its shell and grandchild with it); whole-tree metrics; saved logs (caps, retention, a full queue, path-traversal rejection, project removal, interrupted runs); and the restart policy (1+3 runs then gave-up, Stop cancels, "Never" and exit 0 never restart).
 
 `npm run test:admin` is an opt-in integration test against the debug app. It opens real Windows UAC requests for PowerShell and CMD; a human must respond to Windows. It verifies elevated tokens through the pipe and shell output, keyboard input, resize and shutdown, and confirms the parent app's token is unchanged. This test is deliberately separate from the unattended smoke test. Protocol frame limits and token identity checks are also covered by the eight core tests.
 
@@ -120,8 +128,9 @@ Older records: [the v0.1.2 verification record](docs/verification-v0.1.2.md), [t
 src/
   App.tsx                  Window chrome, sidebar and terminal workspace
   api.ts                   Typed IPC and shared output event subscriptions
+  errors.ts                AppError (code + message) and errorMessage()
   workspace.ts             Session/project state and pane assignments
-  types.ts                 Frontend data contracts
+  types.ts                 Frontend data contracts (unions mirror the Rust enums)
   components/
     TerminalView.tsx        Persistent xterm, replay, input and resize
     NewSessionMenu.tsx      Shell, permission status, and layout choices
@@ -129,16 +138,25 @@ src/
     ProjectsPage.tsx        Projects, resource cards, forms and logs
     SettingsPage.tsx        Permission boundaries and app information
 src-tauri/src/
-  lib.rs                   Tauri commands, app setup and exit cleanup
-  engine.rs                Native PTY lifecycle, bounded history, process stop
+  lib.rs                   Tauri commands (thin), app setup, single instance, lock order
+  app.rs                   AppState and the work behind each command; per-project locks
+  engine/mod.rs            Engine: the process map and the public session API
+  engine/process.rs        A session's pseudo console, child, stop paths and helper threads
+  engine/output.rs         Bounded output history and the start-up cursor reply
+  engine/shells.rs         PowerShell and CMD command lines
+  error.rs                 AppError and its closed list of codes
+  diagnostics.rs           Daily diagnostics log, retention and panic hook
+  threads.rs               Background threads whose panics are caught and reported
   job.rs                   Windows Job Object wrapper (all containment unsafe code)
   logs.rs                  Saved project run logs: writer thread, rotation, reads
   restart.rs               Restart-on-failure supervisor and backoff policy
-  storage.rs               Project validation and local JSON persistence
+  storage.rs               Project validation, versioned projects.json and migration
   monitor.rs               System and whole-project-tree resource samples
   security.rs              Windows elevation detection and permission checks
   admin.rs                 UAC host, authenticated named pipe, remote terminal transport
-  models.rs                Serialized IPC data contracts
+  models.rs                Serialized IPC data contracts (typed status, permission, ...)
 ```
+
+Commands that can block (start, stop, restart, close, the elevated spawn, disk access) run on Tauri's blocking pool, never on the async runtime. Each project has its own operation lock, shared with the restart supervisor, so work on one project never waits for another. Lock order: a project's lock, then the project store, then engine internals. Shared state uses `parking_lot` locks, which do not poison.
 
 Deferred: sandbox isolation, session restoration, GPU, WSL, SSH, AI, and cloud sync.
