@@ -122,6 +122,12 @@ async fn ack_output(state: AppHandleState<'_>, id: String, seq: u64) -> AppResul
     error::reported("ack_output", state.ack_output(&id, seq))
 }
 
+/// The window became visible (sample every 2 s) or hidden (every 10 s).
+#[tauri::command]
+fn set_monitor_active(control: State<'_, Arc<monitor::MonitorControl>>, active: bool) {
+    control.set_active(active);
+}
+
 #[tauri::command]
 async fn save_project(state: AppHandleState<'_>, project: Project) -> AppResult<Vec<Project>> {
     blocking("save_project", state, move |s| s.save_project(project)).await
@@ -249,10 +255,12 @@ pub fn run() {
             )
             .map_err(std::io::Error::other)?;
             let handle = app.handle().clone();
-            monitor::start(&state.engine, state.resources.clone(), move |snapshot| {
-                let _ = handle.emit_to("main", "resources", snapshot);
-            })?;
+            let monitor =
+                monitor::start(&state.engine, state.resources.clone(), move |snapshot| {
+                    let _ = handle.emit_to("main", "resources", snapshot);
+                })?;
             app.manage(state);
+            app.manage(monitor);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -265,6 +273,7 @@ pub fn run() {
             attach_output,
             detach_output,
             ack_output,
+            set_monitor_active,
             save_project,
             remove_project,
             start_project,

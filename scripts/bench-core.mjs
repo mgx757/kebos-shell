@@ -15,7 +15,7 @@ const option = (name, fallback) => {
 };
 const runs = Number(option('runs', '3'));
 const out = option('out', null);
-const filter = option('filter', 'engine::bench::');
+const filter = option('filter', 'bench_');
 
 const results = {};
 for (let run = 1; run <= runs; run++) {

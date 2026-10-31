@@ -110,14 +110,27 @@ export async function connectEvents(
     listen<Session>('session-changed', ({ payload }) => onSession(payload)),
     listen<Resources>('resources', ({ payload }) => onResources(payload)),
   ]);
+  // The back end samples resources every 2 s while the window is visible and
+  // every 10 s while it is hidden or minimized.
+  const reportVisibility = () =>
+    void call<void>('set_monitor_active', {
+      active: document.visibilityState === 'visible',
+    }).catch(() => {});
+  document.addEventListener('visibilitychange', reportVisibility);
+  reportVisibility();
+  const stopVisibility = () =>
+    document.removeEventListener('visibilitychange', reportVisibility);
   if (subscriptions.some((s) => s.status === 'rejected')) {
+    stopVisibility();
     subscriptions.forEach((s) => {
       if (s.status === 'fulfilled') s.value();
     });
     throw new Error('Could not connect to desktop events. Restart the app.');
   }
-  return () =>
+  return () => {
+    stopVisibility();
     subscriptions.forEach((s) => {
       if (s.status === 'fulfilled') s.value();
     });
+  };
 }

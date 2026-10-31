@@ -242,6 +242,53 @@ impl Job {
     }
 }
 
+/// How many processes the system has right now, from `K32EnumProcesses`: a
+/// list of PIDs, far cheaper than reading every process's details.
+pub fn system_process_count() -> io::Result<usize> {
+    use windows_sys::Win32::System::ProcessStatus::K32EnumProcesses;
+    let mut capacity = 1024usize;
+    loop {
+        let mut pids = vec![0u32; capacity];
+        let mut needed = 0u32;
+        let bytes = (pids.len() * size_of::<u32>()) as u32;
+        // SAFETY: `pids` is writable for `bytes` bytes and `needed` is writable.
+        if unsafe { K32EnumProcesses(pids.as_mut_ptr(), bytes, &mut needed) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // A full buffer may mean it was too small; try again with more room.
+        if needed < bytes {
+            return Ok(needed as usize / size_of::<u32>());
+        }
+        capacity *= 2;
+    }
+}
+
+/// CPU time (user + kernel) the calling thread has used so far.
+#[cfg(test)]
+pub fn current_thread_cpu() -> Duration {
+    use windows_sys::Win32::{
+        Foundation::FILETIME,
+        System::Threading::{GetCurrentThread, GetThreadTimes},
+    };
+    let zero = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+    // SAFETY: the pseudo handle of the current thread is always valid; four
+    // distinct writable FILETIMEs.
+    unsafe {
+        GetThreadTimes(
+            GetCurrentThread(),
+            &mut created,
+            &mut exited,
+            &mut kernel,
+            &mut user,
+        )
+    };
+    Duration::from_nanos((filetime_ticks(&kernel) + filetime_ticks(&user)) * 100)
+}
+
 /// One row of a process table snapshot.
 pub struct ProcessEntry {
     pub pid: u32,
