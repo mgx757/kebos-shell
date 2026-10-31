@@ -1,9 +1,8 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
+  AttachedOutput,
   Bootstrap,
-  OutputEvent,
-  OutputSnapshot,
   Project,
   ProjectLogContents,
   ProjectLogRun,
@@ -45,7 +44,6 @@ export const api = {
     call<void>('write_terminal', { id, data }),
   resize: (id: string, cols: number, rows: number) =>
     call<void>('resize_terminal', { id, cols, rows }),
-  output: (id: string) => call<OutputSnapshot>('get_output', { id }),
   saveProject: (project: Project) =>
     call<Project[]>('save_project', { project }),
   removeProject: (id: string) => call<Project[]>('remove_project', { id }),
@@ -61,16 +59,46 @@ export const api = {
   openDiagnosticsFolder: () => call<void>('open_diagnostics_folder'),
 };
 
-type OutputListener = (chunk: OutputEvent['chunk']) => void;
-const outputListeners = new Map<string, Set<OutputListener>>();
+/** One output frame: the sequence number of its newest chunk and raw bytes. */
+export type OutputFrame = (seq: number, data: Uint8Array) => void;
 
-export function subscribeOutput(id: string, listener: OutputListener) {
-  const listeners = outputListeners.get(id) ?? new Set<OutputListener>();
-  listeners.add(listener);
-  outputListeners.set(id, listeners);
-  return () => {
-    listeners.delete(listener);
-    if (!listeners.size) outputListeners.delete(id);
+export interface OutputAttachment {
+  /** Earlier output was trimmed from the session's in-memory history. */
+  truncated: boolean;
+  /** Tells the back end every frame up to `seq` has been written into xterm. */
+  ack: (seq: number) => void;
+  detach: () => void;
+}
+
+/**
+ * Streams a session's output: its history arrives as the first frame, then new
+ * output in batches. Each message is an ArrayBuffer that starts with an 8-byte
+ * little-endian sequence number. Frames can arrive before this resolves.
+ */
+export async function attachOutput(
+  id: string,
+  onFrame: OutputFrame,
+): Promise<OutputAttachment> {
+  let attached = true;
+  const channel = new Channel<ArrayBuffer>((buffer) => {
+    if (!attached || buffer.byteLength < 8) return;
+    const seq = Number(new DataView(buffer).getBigUint64(0, true));
+    onFrame(seq, new Uint8Array(buffer, 8));
+  });
+  const { subscription, truncated } = await call<AttachedOutput>(
+    'attach_output',
+    { id, channel },
+  );
+  return {
+    truncated,
+    ack: (seq) => {
+      if (attached) void call<void>('ack_output', { id, seq }).catch(() => {});
+    },
+    detach: () => {
+      if (!attached) return;
+      attached = false;
+      void call<void>('detach_output', { id, subscription }).catch(() => {});
+    },
   };
 }
 
@@ -79,9 +107,6 @@ export async function connectEvents(
   onResources: (resources: Resources) => void,
 ) {
   const subscriptions = await Promise.allSettled([
-    listen<OutputEvent>('terminal-output', ({ payload }) =>
-      outputListeners.get(payload.id)?.forEach((fn) => fn(payload.chunk)),
-    ),
     listen<Session>('session-changed', ({ payload }) => onSession(payload)),
     listen<Resources>('resources', ({ payload }) => onResources(payload)),
   ]);

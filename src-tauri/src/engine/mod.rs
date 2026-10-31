@@ -13,8 +13,12 @@ mod tests;
 
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::logs::LogStore;
+#[cfg(test)]
+use crate::models::OutputSnapshot;
+pub use output::FrameSink;
+
 use crate::models::{
-    Containment, OutputEvent, OutputSnapshot, Permission, RestartState, SessionInfo, SessionStatus,
+    AttachedOutput, Containment, OutputEvent, Permission, RestartState, SessionInfo, SessionStatus,
     Shell,
 };
 use parking_lot::Mutex;
@@ -266,10 +270,13 @@ impl Engine {
         (self.sink)(EngineEvent::Changed(info.clone()));
         // The helper threads hold only weak references, so dropping the Engine (or
         // closing a session) drops the Process and with it the Job handle.
-        let started = process::spawn_reader(reader, Arc::downgrade(&process), self.sink.clone())
-            .and_then(|()| {
-                process::spawn_waiter(&process, Arc::downgrade(self), self.sink.clone())
-            });
+        let started = process::spawn_reader(
+            reader,
+            Arc::downgrade(&process),
+            process.stream.clone(),
+            self.sink.clone(),
+        )
+        .and_then(|()| process::spawn_waiter(&process, Arc::downgrade(self), self.sink.clone()));
         if let Err(error) = started {
             process.fail(&self.sink, "session start-up");
             self.processes.lock().remove(&info.id);
@@ -442,13 +449,73 @@ impl Engine {
         self.process(id)?.resize(cols, rows)
     }
 
+    #[cfg(test)]
     pub fn output(&self, id: &str) -> AppResult<OutputSnapshot> {
         let process = self.process(id)?;
         let output = process.output.lock();
         Ok(OutputSnapshot {
             chunks: output.chunks.iter().cloned().collect(),
-            truncated: output.truncated,
         })
+    }
+
+    /// Sends the session's history as one frame to `sink`, then streams new
+    /// output to it in coalesced frames until it is detached or replaced.
+    pub fn attach_output(&self, id: &str, sink: FrameSink) -> AppResult<AttachedOutput> {
+        let process = self.process(id)?;
+        let output = process.output.lock();
+        let history: Vec<u8> = output
+            .chunks
+            .iter()
+            .flat_map(|c| c.data.iter().copied())
+            .collect();
+        let seq = output.last_seq();
+        let truncated = output.truncated;
+        let snapshot = (!history.is_empty()).then_some((seq, history.len()));
+        let subscription = process.stream.attach(sink.clone(), snapshot);
+        drop(output);
+        if snapshot.is_some() && !sink(output::frame(seq, &history)) {
+            process.stream.detach(Some(subscription));
+            return Err(AppError::io("The terminal view is no longer listening."));
+        }
+        let stream = process.stream.clone();
+        drop(process);
+        crate::threads::spawn("oluza-output-flush", move || {
+            stream.run_flusher(subscription)
+        })
+        .map_err(|e| AppError::io(format!("Cannot start the output stream: {e}")))?;
+        Ok(AttachedOutput {
+            subscription,
+            truncated,
+        })
+    }
+
+    /// Ends one attachment; a newer one for the same session is left alone.
+    pub fn detach_output(&self, id: &str, subscription: u64) -> AppResult<()> {
+        self.process(id)?.stream.detach(Some(subscription));
+        Ok(())
+    }
+
+    /// The frontend has processed every frame up to `seq`.
+    pub fn ack_output(&self, id: &str, seq: u64) -> AppResult<()> {
+        self.process(id)?.stream.ack(seq);
+        Ok(())
+    }
+
+    /// The session's history as one raw frame (see `output::frame`).
+    pub fn output_frame(&self, id: &str) -> AppResult<Vec<u8>> {
+        let process = self.process(id)?;
+        let output = process.output.lock();
+        let history: Vec<u8> = output
+            .chunks
+            .iter()
+            .flat_map(|c| c.data.iter().copied())
+            .collect();
+        Ok(output::frame(output.last_seq(), &history))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn output_paused(&self, id: &str) -> bool {
+        self.process(id).is_ok_and(|p| p.stream.paused())
     }
 
     pub fn stop(&self, id: &str) -> AppResult<()> {

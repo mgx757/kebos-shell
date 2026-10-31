@@ -3,9 +3,13 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { Check, Copy, Eraser, FolderOpen, X } from 'lucide-react';
 import '@xterm/xterm/css/xterm.css';
-import { api, errorMessage, subscribeOutput } from '../api';
+import { api, attachOutput, errorMessage } from '../api';
+import type { OutputAttachment } from '../api';
 import { workspace } from '../workspace';
-import type { OutputChunk, Session } from '../types';
+import type { Session } from '../types';
+
+/** Acknowledge written output about this often (flow control, see api.ts). */
+const ACK_EVERY_BYTES = 256 * 1024;
 import { IconButton, ShellIcon } from './ui';
 
 interface Props {
@@ -111,35 +115,43 @@ export default function TerminalView({
     terminalRef.current = term;
     let disposed = false,
       live = false,
-      lastSeq = 0;
-    let pending: OutputChunk[] = [];
+      lastSeq = 0,
+      unacked = 0;
+    let attachment: OutputAttachment | null = null;
+    let pending: [number, Uint8Array][] = [];
     let inputChain = Promise.resolve();
-    const write = (chunk: OutputChunk) => {
-      if (disposed || chunk.seq <= lastSeq) return;
-      lastSeq = chunk.seq;
-      term.write(new Uint8Array(chunk.data));
+    // Frames are dropped unless newer than the last one written, so the history
+    // frame and live frames never overlap.
+    const write = (seq: number, data: Uint8Array) => {
+      if (disposed || seq <= lastSeq) return;
+      lastSeq = seq;
+      term.write(data, () => {
+        unacked += data.length;
+        if (unacked >= ACK_EVERY_BYTES) {
+          unacked = 0;
+          attachment?.ack(seq);
+        }
+      });
     };
     // A replay shows saved text and has no live process behind it.
-    const unsubscribe =
-      replay !== undefined
-        ? () => {}
-        : subscribeOutput(id, (chunk) => {
-            if (live) write(chunk);
-            else pending.push(chunk);
-          });
     if (replay !== undefined) term.write(replay);
     else
-      api
-        .output(id)
-        .then((snapshot) => {
-          if (disposed) return;
-          if (snapshot.truncated)
+      attachOutput(id, (seq, data) => {
+        if (live) write(seq, data);
+        else pending.push([seq, data]);
+      })
+        .then((attached) => {
+          if (disposed) {
+            attached.detach();
+            return;
+          }
+          attachment = attached;
+          if (attached.truncated)
             term.writeln(
               '\x1b[90m[Earlier output was trimmed from the 512 KiB history.]\x1b[0m',
             );
-          [...snapshot.chunks, ...pending]
-            .sort((a, b) => a.seq - b.seq)
-            .forEach(write);
+          // The history frame comes first; frames are in order on the channel.
+          pending.forEach(([seq, data]) => write(seq, data));
           pending = [];
           live = true;
         })
@@ -148,8 +160,7 @@ export default function TerminalView({
             term.writeln(
               `\x1b[31mCould not load output: ${errorMessage(error)}\x1b[0m`,
             );
-            pending.forEach(write);
-            live = true;
+            pending = [];
           }
         });
     const input = term.onData((data) => {
@@ -217,7 +228,7 @@ export default function TerminalView({
     fitTerminal();
     return () => {
       disposed = true;
-      unsubscribe();
+      attachment?.detach();
       input.dispose();
       resize.dispose();
       observer.disconnect();

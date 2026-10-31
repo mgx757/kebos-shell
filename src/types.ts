@@ -87,16 +87,9 @@ export interface Bootstrap {
   sessions: Session[];
   resources: Resources;
 }
-export interface OutputChunk {
-  seq: number;
-  data: number[];
-}
-export interface OutputEvent {
-  id: string;
-  chunk: OutputChunk;
-}
-export interface OutputSnapshot {
-  chunks: OutputChunk[];
+/** The result of `attach_output`; the output itself arrives as raw frames. */
+export interface AttachedOutput {
+  subscription: number;
   truncated: boolean;
 }
 

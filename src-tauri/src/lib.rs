@@ -28,9 +28,12 @@ use app::AppState;
 use engine::EngineEvent;
 use error::{AppError, AppResult};
 use logs::{LogContents, RunLogInfo};
-use models::{Bootstrap, OutputSnapshot, Project, SessionInfo, Shell};
+use models::{AttachedOutput, Bootstrap, Project, SessionInfo, Shell};
 use std::{path::PathBuf, sync::Arc};
-use tauri::{Emitter, Manager, State};
+use tauri::{
+    ipc::{Channel, InvokeResponseBody, Response},
+    Emitter, Manager, State,
+};
 
 type AppHandleState<'a> = State<'a, Arc<AppState>>;
 
@@ -90,9 +93,33 @@ async fn resize_terminal(
     error::reported("resize_terminal", state.resize_terminal(&id, cols, rows))
 }
 
+/// The session's history as raw bytes (an ArrayBuffer in the frontend).
 #[tauri::command]
-fn get_output(state: AppHandleState<'_>, id: String) -> AppResult<OutputSnapshot> {
-    error::reported("get_output", state.get_output(&id))
+async fn get_output(state: AppHandleState<'_>, id: String) -> AppResult<Response> {
+    error::reported("get_output", state.get_output(&id).map(Response::new))
+}
+
+/// Streams a session's output to a TerminalView: its history first, then new
+/// output, each as a raw frame (8-byte little-endian sequence number + bytes).
+#[tauri::command]
+async fn attach_output(
+    state: AppHandleState<'_>,
+    id: String,
+    channel: Channel<InvokeResponseBody>,
+) -> AppResult<AttachedOutput> {
+    let sink = Arc::new(move |frame: Vec<u8>| channel.send(InvokeResponseBody::Raw(frame)).is_ok());
+    error::reported("attach_output", state.attach_output(&id, sink))
+}
+
+#[tauri::command]
+async fn detach_output(state: AppHandleState<'_>, id: String, subscription: u64) -> AppResult<()> {
+    error::reported("detach_output", state.detach_output(&id, subscription))
+}
+
+/// The TerminalView has written every frame up to `seq` into xterm.
+#[tauri::command]
+async fn ack_output(state: AppHandleState<'_>, id: String, seq: u64) -> AppResult<()> {
+    error::reported("ack_output", state.ack_output(&id, seq))
 }
 
 #[tauri::command]
@@ -213,11 +240,9 @@ pub fn run() {
             let state = AppState::open(
                 &data,
                 home.to_string_lossy().into(),
-                Arc::new(move |event| match event {
-                    EngineEvent::Output(output) => {
-                        let _ = handle.emit_to("main", "terminal-output", output);
-                    }
-                    EngineEvent::Changed(session) => {
+                // Output reaches the window through attach_output channels only.
+                Arc::new(move |event| {
+                    if let EngineEvent::Changed(session) = event {
                         let _ = handle.emit_to("main", "session-changed", session);
                     }
                 }),
@@ -237,6 +262,9 @@ pub fn run() {
             write_terminal,
             resize_terminal,
             get_output,
+            attach_output,
+            detach_output,
+            ack_output,
             save_project,
             remove_project,
             start_project,

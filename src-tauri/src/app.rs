@@ -1,11 +1,11 @@
 //! Application state and the work behind each Tauri command. Nothing here uses
 //! Tauri types, so every command's error paths can be tested directly.
 use crate::{
-    engine::{Engine, EventSink},
+    engine::{Engine, EventSink, FrameSink},
     error::{AppError, AppResult, ErrorCode},
     logs::{LogContents, LogStore, RunLogInfo},
     models::{
-        AppInfo, Bootstrap, OutputSnapshot, Permission, Project, ResourceSnapshot, Restart,
+        AppInfo, AttachedOutput, Bootstrap, Permission, Project, ResourceSnapshot, Restart,
         SessionInfo, SessionStatus, Shell,
     },
     restart::{Host, Policy, Supervisor},
@@ -132,8 +132,22 @@ impl AppState {
         self.engine.resize(id, cols, rows)
     }
 
-    pub fn get_output(&self, id: &str) -> AppResult<OutputSnapshot> {
-        self.engine.output(id)
+    /// The session's history as one raw frame: an 8-byte little-endian sequence
+    /// number, then the bytes.
+    pub fn get_output(&self, id: &str) -> AppResult<Vec<u8>> {
+        self.engine.output_frame(id)
+    }
+
+    pub fn attach_output(&self, id: &str, sink: FrameSink) -> AppResult<AttachedOutput> {
+        self.engine.attach_output(id, sink)
+    }
+
+    pub fn detach_output(&self, id: &str, subscription: u64) -> AppResult<()> {
+        self.engine.detach_output(id, subscription)
+    }
+
+    pub fn ack_output(&self, id: &str, seq: u64) -> AppResult<()> {
+        self.engine.ack_output(id, seq)
     }
 
     fn sessions_of(&self, project_id: &str) -> Vec<SessionInfo> {

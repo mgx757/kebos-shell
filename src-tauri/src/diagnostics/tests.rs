@@ -93,9 +93,9 @@ fn the_log_never_contains_typed_input_project_commands_or_project_paths() {
         }
     };
     let text_of = |id: &str| {
-        let output = state.get_output(id).unwrap();
-        let bytes: Vec<u8> = output.chunks.iter().flat_map(|c| c.data.clone()).collect();
-        String::from_utf8_lossy(&bytes).into_owned()
+        // A raw frame: 8-byte sequence number, then the bytes.
+        let frame = state.get_output(id).unwrap();
+        String::from_utf8_lossy(&frame[8..]).into_owned()
     };
 
     let terminal = state.create_session(Shell::Cmd, "user", None).unwrap();

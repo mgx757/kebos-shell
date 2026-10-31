@@ -96,11 +96,14 @@ async function ipc(page, command, args = {}) {
     { command, args },
   );
 }
+// get_output returns a raw frame (8-byte sequence number, then the bytes),
+// which is decoded in the page because an ArrayBuffer cannot leave it.
 async function getText(page, id) {
-  const snapshot = await ipc(page, 'get_output', { id });
-  return Buffer.concat(
-    snapshot.chunks.map((c) => Buffer.from(c.data)),
-  ).toString('utf8');
+  return page.evaluate(async (id) => {
+    const { invoke } = await import('/node_modules/@tauri-apps/api/core.js');
+    const frame = await invoke('get_output', { id });
+    return new TextDecoder().decode(new Uint8Array(frame, 8));
+  }, id);
 }
 async function closeGracefully(page) {
   await page.getByRole('button', { name: 'Close window', exact: true }).click();
@@ -140,6 +143,23 @@ try {
   checks.push(
     'Native PowerShell input/output through Tauri IPC and xterm keyboard',
   );
+  // A 5 MiB burst streams through the output channel and its last line shows
+  // in the visible terminal.
+  await ipc(page, 'write_terminal', {
+    id: first.id,
+    data: "$line = 'y' * 1022; $block = ($line + \"`r`n\") * 64; $out = [Console]::Out; for ($i = 0; $i -lt 80; $i++) { $out.Write($block) }; $out.WriteLine('OLUZA_BURST_' + 'END')\r",
+  });
+  await waitFor(
+    () =>
+      page.evaluate(() =>
+        document
+          .querySelector('.terminal-slot:not(.slot-hidden) .xterm-rows')
+          ?.textContent?.includes('OLUZA_BURST_END'),
+      ),
+    '5 MiB burst rendered to its last line',
+    60000,
+  );
+  checks.push('5 MiB burst shows its last line in the visible terminal');
   await page
     .getByRole('button', { name: 'New session menu', exact: true })
     .click();
@@ -384,7 +404,9 @@ try {
   );
   // Restart on failure, through the real dialog: exit 3 is restarted three times, then given up.
   await page.getByRole('button', { name: 'Add project', exact: true }).click();
-  await page.getByLabel('Project name', { exact: true }).fill('Failing project');
+  await page
+    .getByLabel('Project name', { exact: true })
+    .fill('Failing project');
   await page.getByLabel('Project directory', { exact: true }).fill(fixture);
   await page.getByLabel('Launch command', { exact: true }).fill('exit 3');
   await page.getByRole('button', { name: 'If it fails', exact: true }).click();

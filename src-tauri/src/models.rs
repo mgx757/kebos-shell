@@ -117,10 +117,18 @@ pub struct OutputEvent {
     pub chunk: OutputChunk,
 }
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+/// A session's in-memory history, for tests (the app sends raw frames).
+#[cfg(test)]
 pub struct OutputSnapshot {
     pub chunks: Vec<OutputChunk>,
+}
+
+/// The result of `attach_output`. Output itself arrives as raw frames.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachedOutput {
+    pub subscription: u64,
+    /// Earlier output was trimmed from the in-memory history.
     pub truncated: bool,
 }
 

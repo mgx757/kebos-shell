@@ -49,11 +49,14 @@ async function ipc(command, args = {}) {
     { command, args },
   );
 }
+// get_output returns a raw frame (8-byte sequence number, then the bytes),
+// which is decoded in the page because an ArrayBuffer cannot leave it.
 async function outputText(id) {
-  const history = await ipc('get_output', { id });
-  return Buffer.concat(history.chunks.map((c) => Buffer.from(c.data))).toString(
-    'utf8',
-  );
+  return page.evaluate(async (id) => {
+    const { invoke } = await import('/node_modules/@tauri-apps/api/core.js');
+    const frame = await invoke('get_output', { id });
+    return new TextDecoder().decode(new Uint8Array(frame, 8));
+  }, id);
 }
 try {
   await waitFor(async () => {

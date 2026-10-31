@@ -1,5 +1,5 @@
 use super::{
-    output::{OutputBuffer, StartupCursor},
+    output::{OutputBuffer, OutputStream, StartupCursor},
     shells::shell_command,
     Engine, EngineEvent, EventSink, ExitEvent,
 };
@@ -58,6 +58,8 @@ pub(super) struct Process {
     pub(super) info: Mutex<SessionInfo>,
     backend: Backend,
     pub(super) output: Mutex<OutputBuffer>,
+    /// Live output to an attached frontend, with its flow control.
+    pub(super) stream: Arc<OutputStream>,
     stopping: AtomicBool,
     /// Set by any explicit stop (Stop, Restart, removal, app shutdown) and never
     /// cleared, so an exit can be told apart from a failure without looking at the
@@ -128,6 +130,7 @@ impl Drop for Process {
     /// it (the output reader). Closing here would then wait on itself until a
     /// system timeout, so the close is moved off whichever thread dropped us.
     fn drop(&mut self) {
+        self.stream.close();
         if let Some(wake) = &self.wake {
             wake.set();
         }
@@ -177,6 +180,7 @@ impl Process {
                 answers_cursor_query: pty.answers_cursor_query,
             }),
             output: Mutex::new(OutputBuffer::default()),
+            stream: Arc::default(),
             stopping: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
             log,
@@ -198,6 +202,7 @@ impl Process {
             info: Mutex::new(info),
             backend: Backend::Remote(Mutex::new(None)),
             output: Mutex::new(OutputBuffer::default()),
+            stream: Arc::default(),
             stopping: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
             log: None,
@@ -230,7 +235,10 @@ impl Process {
         if let Some(log) = &self.log {
             log.write(bytes);
         }
-        let chunk = self.output.lock().push(bytes);
+        let mut output = self.output.lock();
+        let chunk = output.push(bytes);
+        self.stream.push(chunk.seq, bytes);
+        drop(output);
         sink(EngineEvent::Output(OutputEvent {
             id: self.id.clone(),
             chunk,
@@ -412,6 +420,7 @@ pub(super) const TEST_READER_PANIC: &[u8] = b"OLUZA_TEST_READER_PANIC";
 pub(super) fn spawn_reader(
     mut reader: Box<dyn Read + Send>,
     process: Weak<Process>,
+    stream: Arc<OutputStream>,
     sink: EventSink,
 ) -> io::Result<()> {
     thread::Builder::new()
@@ -419,7 +428,7 @@ pub(super) fn spawn_reader(
         .spawn(move || {
             let mut buffer = [0u8; 16 * 1024];
             let read = threads::catch("the session output reader", || {
-                read_output(&mut *reader, &mut buffer, &process, &sink)
+                read_output(&mut *reader, &mut buffer, &process, &stream, &sink)
             });
             if read.is_err() {
                 if let Some(process) = process.upgrade() {
@@ -436,6 +445,7 @@ fn read_output(
     reader: &mut dyn Read,
     buffer: &mut [u8],
     process: &Weak<Process>,
+    stream: &OutputStream,
     sink: &EventSink,
 ) {
     // Only the legacy console asks where the cursor is (see `StartupCursor`).
@@ -477,6 +487,10 @@ fn read_output(
                     continue;
                 }
                 process.publish(sink, &bytes);
+                drop(process);
+                // Pauses only while a frontend is attached and behind; the program
+                // in the session then waits, as it would in any terminal.
+                stream.wait_for_room();
             }
         }
     }

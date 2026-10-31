@@ -63,10 +63,9 @@ try {
         const data = await invoke('bootstrap');
         const first = data.sessions.find((s) => !s.projectId);
         if (!first) return false;
+        // A raw frame: 8-byte sequence number, then the bytes.
         const out = await invoke('get_output', { id: first.id });
-        const text = new TextDecoder().decode(
-          new Uint8Array(out.chunks.flatMap((c) => c.data)),
-        );
+        const text = new TextDecoder().decode(new Uint8Array(out, 8));
         return /PS [A-Z]:\\.*>/.test(text);
       })
       .catch(() => false);

@@ -81,13 +81,13 @@ try {
   await page.keyboard.press('Enter');
   let found = false;
   for (let attempt = 0; attempt < 60; attempt++) {
-    const snapshot = await page.evaluate(
-      (id) => window.__TAURI_INTERNALS__.invoke('get_output', { id }),
-      id,
-    );
-    const text = Buffer.concat(
-      snapshot.chunks.map((c) => Buffer.from(c.data)),
-    ).toString('utf8');
+    // A raw frame: 8-byte sequence number, then the bytes.
+    const text = await page.evaluate(async (id) => {
+      const frame = await window.__TAURI_INTERNALS__.invoke('get_output', {
+        id,
+      });
+      return new TextDecoder().decode(new Uint8Array(frame, 8));
+    }, id);
     if (text.includes('OLUZA_RELEASE_OK\r\n')) {
       found = true;
       break;

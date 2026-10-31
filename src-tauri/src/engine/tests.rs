@@ -484,3 +484,210 @@ fn the_waiter_blocks_and_ends_when_the_session_closes_or_exits() {
     wait_until("waiter outlived the exited shell", &|| live() == before);
     engine.shutdown();
 }
+
+type Frames = Arc<parking_lot::Mutex<Vec<(u64, Vec<u8>)>>>;
+
+/// A frame sink that records (sequence number, bytes) of every frame.
+fn recording_sink() -> (FrameSink, Frames) {
+    let frames: Frames = Arc::default();
+    let seen = frames.clone();
+    let sink: FrameSink = Arc::new(move |frame: Vec<u8>| {
+        let seq = u64::from_le_bytes(frame[..8].try_into().unwrap());
+        seen.lock().push((seq, frame[8..].to_vec()));
+        true
+    });
+    (sink, frames)
+}
+
+/// What a TerminalView shows: frames in arrival order, dropping any whose
+/// sequence number is not newer than the last one written.
+fn as_shown(frames: &[(u64, Vec<u8>)]) -> (Vec<u8>, u64) {
+    let (mut shown, mut last) = (Vec::new(), 0);
+    for (seq, data) in frames {
+        if *seq > last {
+            shown.extend_from_slice(data);
+            last = *seq;
+        }
+    }
+    (shown, last)
+}
+
+fn history_up_to(engine: &Engine, id: &str, seq: u64) -> Vec<u8> {
+    engine
+        .output(id)
+        .unwrap()
+        .chunks
+        .iter()
+        .filter(|c| c.seq <= seq)
+        .flat_map(|c| c.data.clone())
+        .collect()
+}
+
+fn wait_frames_contain(frames: &Frames, text: &str) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while !String::from_utf8_lossy(&as_shown(&frames.lock()).0).contains(text) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "never streamed {text}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn output_frames_have_no_gap_or_duplicate_across_attach_detach_and_reattach() {
+    let engine = Engine::new(Arc::new(|_| {}));
+    let root = std::env::temp_dir().to_string_lossy().into_owned();
+    let session = engine.spawn(Shell::Cmd, &root, None, None, None).unwrap();
+    let (sink, first) = recording_sink();
+    let attached = engine.attach_output(&session.id, sink).unwrap();
+    assert!(!attached.truncated);
+    engine
+        .write(&session.id, "for /l %i in (1,1,300) do @echo LINE_A_%i\r")
+        .unwrap();
+    wait_frames_contain(&first, "LINE_A_300");
+    engine
+        .detach_output(&session.id, attached.subscription)
+        .unwrap();
+    // Output while detached is only in the history.
+    engine.write(&session.id, "echo WHILE_DETACHED\r").unwrap();
+    thread::sleep(Duration::from_millis(800));
+    let (second_sink, second) = recording_sink();
+    let again = engine.attach_output(&session.id, second_sink).unwrap();
+    assert!(again.subscription > attached.subscription);
+    // A late detach of the old subscription must not end the new one.
+    engine
+        .detach_output(&session.id, attached.subscription)
+        .unwrap();
+    engine
+        .write(&session.id, "for /l %i in (1,1,300) do @echo LINE_B_%i\r")
+        .unwrap();
+    wait_frames_contain(&second, "LINE_B_300");
+    thread::sleep(Duration::from_millis(200));
+    for frames in [&first, &second] {
+        let frames = frames.lock();
+        // Each attachment's frames arrive in order with rising sequence numbers.
+        assert!(frames.windows(2).all(|w| w[0].0 < w[1].0), "out of order");
+        let (shown, last) = as_shown(&frames);
+        assert_eq!(shown, history_up_to(&engine, &session.id, last));
+    }
+    let shown = String::from_utf8_lossy(&as_shown(&second.lock()).0).into_owned();
+    assert!(
+        shown.contains("WHILE_DETACHED"),
+        "re-attach lost output: {shown}"
+    );
+    assert!(!String::from_utf8_lossy(&as_shown(&first.lock()).0).contains("LINE_B_1\r"));
+    engine.shutdown();
+}
+
+const FLOOD_5_MIB: &str = "$line = 'x' * 1022; $block = ($line + \"`r`n\") * 64; $out = [Console]::Out; for ($i = 0; $i -lt 80; $i++) { $out.Write($block) }; $out.WriteLine('FLOOD_' + 'DONE')";
+
+#[test]
+fn the_reader_pauses_at_the_high_watermark_and_resumes_on_ack() {
+    let published = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = published.clone();
+    let engine = Engine::new(Arc::new(move |event| {
+        if let EngineEvent::Output(event) = event {
+            count.fetch_add(event.chunk.data.len(), std::sync::atomic::Ordering::SeqCst);
+        }
+    }));
+    let root = std::env::temp_dir().to_string_lossy().into_owned();
+    let session = engine
+        .spawn(Shell::Powershell, &root, Some(FLOOD_5_MIB), None, None)
+        .unwrap();
+    // A frontend that never acknowledges anything.
+    let (sink, frames) = recording_sink();
+    engine.attach_output(&session.id, sink).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while !engine.output_paused(&session.id) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the reader never paused"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    thread::sleep(Duration::from_millis(500));
+    let received: usize = frames.lock().iter().map(|(_, d)| d.len()).sum();
+    // Paused just past 1 MiB (one more read may land after the check).
+    assert!(received as u64 >= super::output::HIGH_WATER, "{received}");
+    assert!(
+        (received as u64) < super::output::HIGH_WATER + 512 * 1024,
+        "{received}"
+    );
+    assert_eq!(
+        status_of(&engine, &session.id),
+        Some(SessionStatus::Running)
+    );
+    // Acknowledge as frames arrive, the way xterm's write callback does.
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    loop {
+        let (shown, last) = as_shown(&frames.lock());
+        if String::from_utf8_lossy(&shown[shown.len().saturating_sub(64)..]).contains("FLOOD_DONE")
+        {
+            break;
+        }
+        engine.ack_output(&session.id, last).unwrap();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the flood never finished"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+    // Nothing was lost: every published byte was streamed, and the history
+    // (trimmed to 512 KiB) is exactly the end of it.
+    // The shell may still print a byte or two after the marker; let it settle.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let (shown, last) = as_shown(&frames.lock());
+        engine.ack_output(&session.id, last).unwrap();
+        let total = published.load(std::sync::atomic::Ordering::SeqCst);
+        if shown.len() == total || std::time::Instant::now() > deadline {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    let (shown, last) = as_shown(&frames.lock());
+    assert_eq!(
+        shown.len(),
+        published.load(std::sync::atomic::Ordering::SeqCst)
+    );
+    assert!(shown.ends_with(&history_up_to(&engine, &session.id, last)));
+    engine.shutdown();
+}
+
+#[test]
+fn a_detached_session_is_never_throttled() {
+    let flood = Arc::new(parking_lot::Mutex::new(Vec::<u8>::new()));
+    let seen = flood.clone();
+    let engine = Engine::new(Arc::new(move |event| {
+        if let EngineEvent::Output(event) = event {
+            let mut tail = seen.lock();
+            tail.extend_from_slice(&event.chunk.data);
+            let keep = tail.len().saturating_sub(64);
+            tail.drain(..keep);
+        }
+    }));
+    let root = std::env::temp_dir().to_string_lossy().into_owned();
+    let session = engine
+        .spawn(
+            Shell::Powershell,
+            &root,
+            Some(FLOOD_5_MIB),
+            Some("bench".into()),
+            None,
+        )
+        .unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while !String::from_utf8_lossy(&flood.lock()).contains("FLOOD_DONE") {
+        assert!(
+            !engine.output_paused(&session.id),
+            "a detached session paused"
+        );
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the flood never finished"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    engine.shutdown();
+}
