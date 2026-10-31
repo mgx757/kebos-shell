@@ -350,6 +350,10 @@ impl PtyChild for WinChild {
         Some(self.pid)
     }
 
+    fn wait_handle(&self) -> io::Result<OwnedHandle> {
+        self.process.try_clone()
+    }
+
     fn try_wait(&mut self) -> io::Result<Option<u32>> {
         // SAFETY: `self.process` is a live process handle owned by `self`.
         match unsafe { WaitForSingleObject(raw(&self.process), 0) } {
@@ -481,4 +485,56 @@ pub fn module_loaded(name: &str) -> bool {
     // SAFETY: `name` is NUL-terminated UTF-16; the returned handle is not owned
     // (no reference is added) and is only compared with null.
     !unsafe { GetModuleHandleW(name.as_ptr()) }.is_null()
+}
+
+/// A manual-reset event that wakes a thread blocked in [`wait_exit_or_wake`].
+pub struct WakeEvent(OwnedHandle);
+
+impl WakeEvent {
+    pub fn new() -> io::Result<Self> {
+        use windows_sys::Win32::System::Threading::CreateEventW;
+        // SAFETY: null attributes and name are valid; manual reset, not signaled.
+        let handle = unsafe { CreateEventW(null(), 1, 0, null()) };
+        if handle.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: a new event handle owned only by us.
+        Ok(Self(unsafe {
+            OwnedHandle::from_raw_handle(handle as RawHandle)
+        }))
+    }
+
+    pub fn set(&self) {
+        use windows_sys::Win32::System::Threading::SetEvent;
+        // SAFETY: a live event handle owned by `self`.
+        unsafe { SetEvent(raw(&self.0)) };
+    }
+}
+
+/// Why [`wait_exit_or_wake`] returned.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Woke {
+    Exited,
+    Woken,
+}
+
+/// Blocks, without a timeout, until `process` exits or `wake` is set.
+pub fn wait_exit_or_wake(process: &OwnedHandle, wake: &WakeEvent) -> io::Result<Woke> {
+    use windows_sys::Win32::System::Threading::{WaitForMultipleObjects, INFINITE};
+    let handles = [raw(process), raw(&wake.0)];
+    // SAFETY: both handles are live and owned by the callers for the whole call;
+    // the array pointer and count describe `handles`.
+    match unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, INFINITE) } {
+        WAIT_OBJECT_0 => Ok(Woke::Exited),
+        result if result == WAIT_OBJECT_0 + 1 => Ok(Woke::Woken),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// A new handle to the same process, for a thread that waits on it while the
+/// session (and the original handle) may be dropped at any time.
+pub fn duplicate_process_handle(process: RawHandle) -> io::Result<OwnedHandle> {
+    // SAFETY: callers pass a handle they own and keep open for this call; the
+    // borrow ends before it returns, and try_clone duplicates it into a new one.
+    unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(process) }.try_clone_to_owned()
 }

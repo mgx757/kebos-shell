@@ -33,6 +33,16 @@ impl PtyChild for Process {
         self.0.process_id()
     }
 
+    #[cfg(windows)]
+    fn wait_handle(&self) -> io::Result<std::os::windows::io::OwnedHandle> {
+        let handle = self
+            .0
+            .as_raw_handle()
+            .ok_or_else(|| io::Error::other("no process handle"))?;
+        // `self.0` owns the handle and keeps it open during the call.
+        super::win::duplicate_process_handle(handle)
+    }
+
     fn try_wait(&mut self) -> io::Result<Option<u32>> {
         Ok(self.0.try_wait()?.map(|status| status.exit_code()))
     }

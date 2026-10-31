@@ -453,3 +453,34 @@ fn a_panic_in_one_reader_thread_ends_only_that_session() {
     engine.close(&broken.id).unwrap();
     engine.shutdown();
 }
+
+#[test]
+fn the_waiter_blocks_and_ends_when_the_session_closes_or_exits() {
+    use std::sync::atomic::Ordering;
+    let live = || super::process::LIVE_WAITERS.load(Ordering::SeqCst);
+    let wait_until = |what: &str, done: &dyn Fn() -> bool| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(std::time::Instant::now() < deadline, "{what}");
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let engine = Engine::new(Arc::new(|_| {}));
+    let root = std::env::temp_dir().to_string_lossy().into_owned();
+    let before = live();
+    // Closing a running session wakes its waiter, which then ends.
+    let session = engine.spawn(Shell::Cmd, &root, None, None, None).unwrap();
+    wait_until("waiter never started", &|| live() == before + 1);
+    engine.close(&session.id).unwrap();
+    wait_until("waiter outlived its closed session", &|| live() == before);
+    // An exit is seen as soon as it happens, with its exit code.
+    let session = engine
+        .spawn(Shell::Cmd, &root, Some("exit 4"), None, None)
+        .unwrap();
+    wait_until("exit never seen", &|| {
+        status_of(&engine, &session.id) == Some(SessionStatus::Exited)
+    });
+    assert_eq!(engine.list()[0].exit_code, Some(4));
+    wait_until("waiter outlived the exited shell", &|| live() == before);
+    engine.shutdown();
+}

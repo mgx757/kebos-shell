@@ -68,6 +68,9 @@ pub(super) struct Process {
     pub(super) outside_job: Option<Duration>,
     /// How the shell got into its job.
     pub(super) start: StartPath,
+    /// Set when the session is dropped, so its waiter thread stops waiting.
+    #[cfg(windows)]
+    wake: Option<Arc<pty::WakeEvent>>,
     /// Declared last so it is dropped last: closing it kills whatever is left.
     #[cfg(windows)]
     pub(super) job: Option<crate::job::Job>,
@@ -125,6 +128,9 @@ impl Drop for Process {
     /// it (the output reader). Closing here would then wait on itself until a
     /// system timeout, so the close is moved off whichever thread dropped us.
     fn drop(&mut self) {
+        if let Some(wake) = &self.wake {
+            wake.set();
+        }
         if let Some(job) = &self.job {
             let _ = job.terminate();
         }
@@ -177,6 +183,8 @@ impl Process {
             outside_job: pty.outside_job,
             start: pty.start,
             #[cfg(windows)]
+            wake: pty::WakeEvent::new().ok().map(Arc::new),
+            #[cfg(windows)]
             job: pty.job,
         };
         (process, pty.reader)
@@ -195,6 +203,7 @@ impl Process {
             log: None,
             outside_job: None,
             start: StartPath::Uncontained,
+            wake: None,
             job: None,
         }
     }
@@ -473,7 +482,7 @@ fn read_output(
     }
 }
 
-/// Polls the child until it exits, then marks the session exited and reports it.
+/// Waits for the child to exit, then marks the session exited and reports it.
 pub(super) fn spawn_waiter(
     process: &Arc<Process>,
     engine: Weak<Engine>,
@@ -492,7 +501,47 @@ pub(super) fn spawn_waiter(
     )
 }
 
+/// Blocks on the process handle until the shell exits or the session is dropped.
+/// Returns false when there is nothing left to report. On an error the caller
+/// falls back to polling.
+#[cfg(windows)]
+fn block_until_exit(waiting: &Weak<Process>) -> bool {
+    let prepared = waiting.upgrade().and_then(|process| {
+        let Backend::Local(local) = &process.backend else {
+            return None;
+        };
+        let handle = local.child.lock().wait_handle().ok()?;
+        Some((handle, process.wake.clone()?))
+        // The strong reference ends here, so the wait never keeps a session alive.
+    });
+    let Some((handle, wake)) = prepared else {
+        return true;
+    };
+    !matches!(pty::wait_exit_or_wake(&handle, &wake), Ok(pty::Woke::Woken))
+}
+
+/// Waiter threads currently running, so tests can see that closing ends them.
+#[cfg(test)]
+pub(super) static LIVE_WAITERS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
 fn wait_for_child(waiting: &Weak<Process>, engine: &Weak<Engine>, sink: &EventSink) {
+    #[cfg(test)]
+    LIVE_WAITERS.fetch_add(1, Ordering::SeqCst);
+    #[cfg(test)]
+    struct Live;
+    #[cfg(test)]
+    impl Drop for Live {
+        fn drop(&mut self) {
+            LIVE_WAITERS.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    #[cfg(test)]
+    let _live = Live;
+    #[cfg(windows)]
+    if !block_until_exit(waiting) {
+        return;
+    }
     loop {
         let Some(process) = waiting.upgrade() else {
             break;
@@ -531,6 +580,7 @@ fn wait_for_child(waiting: &Weak<Process>, engine: &Weak<Engine>, sink: &EventSi
             }
             Err(_) => break,
             Ok(None) => {
+                // Only reached when blocking on the handle was not possible.
                 drop(process);
                 thread::sleep(Duration::from_millis(150));
             }

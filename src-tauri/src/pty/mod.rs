@@ -13,6 +13,8 @@ mod legacy;
 mod tests;
 #[cfg(windows)]
 mod win;
+#[cfg(windows)]
+pub use win::{wait_exit_or_wake, WakeEvent, Woke};
 
 use crate::error::AppResult;
 use std::{
@@ -69,6 +71,10 @@ pub trait PtyConsole: Send {
 /// The process started on a pseudo console.
 pub trait PtyChild: Send + Sync {
     fn pid(&self) -> Option<u32>;
+    /// A handle of its own to the process, which a thread can wait on even after
+    /// the child (and its handle) is dropped.
+    #[cfg(windows)]
+    fn wait_handle(&self) -> io::Result<std::os::windows::io::OwnedHandle>;
     /// The exit code once the process has ended.
     fn try_wait(&mut self) -> io::Result<Option<u32>>;
     fn kill(&mut self) -> io::Result<()>;
