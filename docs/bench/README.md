@@ -33,3 +33,28 @@ Notes on the baseline:
 - **Orphans need a quick close.** Sessions closed after their first prompt leave nothing behind. Sessions closed within a few hundred milliseconds of starting sometimes leave a WezTerm `OpenConsole.exe` (portable-pty loads `C:\Program Files\WezTerm\conpty.dll` from PATH). Each one keeps using a full core after its parent exits. Three `test:core` tests do exactly this (`normal_sessions_are_contained_in_a_job`, `closing_a_running_project_still_records_an_exit_code_in_its_log`, `two_starts_of_the_same_project_at_once_start_it_exactly_once`), which is why every test run left orphans behind.
 - **Leftovers distort every other number.** The first attempts ran with 5–8 orphans on the machine, and the engine throughput then took 38–45 s instead of 23 s. The UI flood of 5 MiB took 157 s instead of 6 s. The benches now end their own leftovers, and the runs above were taken with none on the machine.
 - One of the three UI runs had a 225 ms frame gap; the median is 54 ms.
+
+## v0.2.2 against the baseline
+
+Same machine, same commands. v0.2.2 runs sessions on the kernel32 pseudo console, starts shells inside their job, and streams output as raw bytes through per-session channels with batching and flow control. The baseline has no monitor figure, because the bench was added in 0.2.2.
+
+| Median of 3 runs | baseline-v0.2.1 | v0.2.2 | Change |
+| --- | --- | --- | --- |
+| Engine: 100 MiB printed, until the last byte | 23.2 s | 19.4 s | -16% |
+| Engine: throughput | 4.73 MiB/s | 5.65 MiB/s | +20% |
+| 20 sessions started in a row | 512 ms | 191 ms | -63% |
+| Mean time a shell ran outside its job | 2.45 ms | 0 ms | -100% |
+| Worst time a shell ran outside its job | 9.42 ms | 0 ms | -100% |
+| Console hosts left by the 20-session start | 3 | 0 | -100% |
+| Console hosts left after 50 quick sessions | 1 | 0 | -100% |
+| UI: 100 MiB printed, until the last byte is rendered | 48.9 s | 23 s | -53% |
+| UI: longest gap between animation frames | 53.9 ms | 18.8 ms | -65% |
+| UI: app process peak working set | 502 MiB | 39.6 MiB | -92% |
+| UI: whole tree peak working set | 2,639 MiB | 845 MiB | -68% |
+| UI: app process CPU (share of the machine) | 28.3 % | 10.3 % | -63% |
+| UI: whole tree CPU (share of the machine) | 80.3 % | 42.5 % | -47% |
+| Monitor CPU with 10 projects (share of the machine) | — | 0.13 % | — |
+
+- **Release targets.** Zero console hosts left after 50 sessions (0 in each of the 3 runs). Zero time outside the job at start-up: shells are members from creation (`PROC_THREAD_ATTRIBUTE_JOB_LIST`). The 100 MiB print is faster: 16% in the engine, and 53% to the last rendered byte in the UI. The longest frame gap during the flood is 18.8 ms, against a limit of 200 ms.
+- **Monitor.** With 10 projects running (each a PowerShell plus a `ping` child), sampling every 2 s takes 0.13% of the machine's CPU. Refreshing every process in the system at the same rate, as 0.2.1 did, takes 0.17%. The 0.4 target is under 2%. These are debug builds.
+- In the UI flood the frontend now keeps up with the shell, and the engine pauses the shell when xterm falls more than 1 MiB behind. So the app process stays at about 40 MiB instead of queuing the whole flood in memory (502 MiB) and in WebView2 (2.6 GiB tree).

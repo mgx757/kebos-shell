@@ -51,6 +51,12 @@ const rows = [
   ['UI: whole tree peak working set', 'ui.treePeakWorkingSetMiB', 'MiB', 1],
   ['UI: app process CPU (share of the machine)', 'ui.appCpuPercent', '%', 1],
   ['UI: whole tree CPU (share of the machine)', 'ui.treeCpuPercent', '%', 1],
+  [
+    'Monitor CPU with 10 projects (share of the machine)',
+    'core.monitor.cpuPercentOfMachine',
+    '%',
+    1,
+  ],
 ];
 const get = (object, key) =>
   key.split('.').reduce((value, part) => value?.[part], object);

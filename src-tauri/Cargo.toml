@@ -1,6 +1,6 @@
 [package]
 name = "oluza-shell"
-version = "0.2.1"
+version = "0.2.2"
 description = "OLUZA Shell — local terminal and development project manager"
 authors = ["OLUZA Digital"]
 edition = "2021"

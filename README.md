@@ -28,15 +28,16 @@ The Windows executable is written to `src-tauri/target/release/oluza-shell.exe`.
 
 ## Features
 
-- Independent Windows PowerShell 5.1 and CMD sessions on native Windows ConPTY, through `portable-pty`.
+- Independent Windows PowerShell 5.1 and CMD sessions on the Windows pseudo console, driven directly from kernel32 (since 0.2.2; see [Pseudo console](#pseudo-console)).
 - Session tabs, individual close, and single/two/four-pane layouts. Use the **+ menu** for all layout choices. Panel selectors can assign existing sessions; selecting a session already in another panel swaps assignments.
 - Interactive input, ANSI color, scrolling, copy/paste, and resize. xterm instances remain mounted across navigation and tab changes; background processes keep running.
 - A Sessions directory with process IDs, shell, actual permission status, and open/close controls.
 - Add, edit, start, stop, restart, inspect logs (current and saved runs), and remove local projects. Definitions are saved in `%APPDATA%\com.oluza.shell\projects.json`. The exact location appears in Settings & Security.
 - Native directory picker and validation of project paths, names, and commands.
-- System CPU, RAM, total RAM and process count, sampled approximately every two seconds on Projects. Project metrics cover the **whole process tree** in the project's Job Object: CPU is the change in the job's CPU time divided by wall time and logical CPUs, memory is the sum over every process in the job, and the card shows the process count. Sessions without a job (including elevated ones, whose job lives in the elevated host) fall back to measuring the main shell process only.
+- System CPU, RAM, total RAM and process count, sampled every two seconds while the window is visible and every ten seconds while it is hidden or minimized. Each sample refreshes only the processes in running project trees. Project metrics cover the **whole process tree** in the project's Job Object: CPU is the change in the job's CPU time divided by wall time and logical CPUs, memory is the sum over every process in the job, and the card shows the process count. Sessions without a job (including elevated ones, whose job lives in the elevated host) fall back to measuring the main shell process only.
 - Live project logs, including stdout and stderr, displayed through the same ANSI terminal renderer, plus saved runs: every project run is written to disk with rotation and can be replayed from the Logs dialog (see below).
-- Every session runs in a Windows Job Object, so Stop, closing a session, closing the app and even a crash end the whole process tree.
+- Every session runs in a Windows Job Object **from its shell's first instruction**, so Stop, closing a session, closing the app and even a crash end the whole process tree.
+- Heavy output stays responsive: output reaches the terminal as raw bytes in batches, and a program that prints faster than the terminal can draw is slowed down instead of filling memory.
 - Optional "restart if it fails" for each project, with 1 s / 2 s / 4 s backoff and a limit of three restarts.
 - Explicit app-close confirmation while processes are running, followed by process cleanup.
 - Per-session Administrator mode for PowerShell and CMD through actual Windows UAC.
@@ -65,7 +66,18 @@ A working directory does not restrict filesystem access. Shell commands are inte
 
 The frontend has a restrictive Content Security Policy. Its local Tauri capability grants event subscriptions, the directory picker, and the specific window controls used by this application. It has no general filesystem, HTTP, or shell plugin permission.
 
-On Windows every session (terminal or project) is placed in its own Job Object with `KILL_ON_JOB_CLOSE`. **Closing or stopping a session ends everything that was started from it**, including detached or hidden grandchildren, and so does closing the app, crashing it, or ending `oluza-shell.exe` in Task Manager. Stop terminates the job and waits up to 5 seconds; `taskkill /T /F` is only a fallback, and the session output gets a dim line saying which path was taken. If a process cannot be placed in a job, the panel footer and Sessions table show "Best-effort cleanup" next to the PID. portable-pty cannot create a shell suspended, so a shell could start a child in the instant between spawn and joining the job; right after the shell is assigned, a process-table snapshot adopts any descendant that slipped through (the whole spawn including containment took 34-83 ms in the runs recorded in the verification record; the real unprotected gap is a part of that). A Job Object is process cleanup, not a sandbox or security boundary. Known limit: the pseudo-console host that portable-pty starts (`conhost.exe`, or an `OpenConsole.exe` when a third-party `conpty.dll` such as WezTerm's is on `PATH`) is not a member of the shell's job; closing a session within about a second of starting it was seen to leave such an `OpenConsole.exe` running on a machine with WezTerm on `PATH`, using about one CPU core each until ended. The shell and everything it started are gone; only that console host remains, and it can be ended in Task Manager (its parent process no longer exists). Elevated sessions are contained by the elevated host with the same mechanism (confirm with `npm run test:admin`).
+On Windows every session (terminal or project) is placed in its own Job Object with `KILL_ON_JOB_CLOSE`. **Closing or stopping a session ends everything that was started from it**, including detached or hidden grandchildren, and so does closing the app, crashing it, or ending `oluza-shell.exe` in Task Manager. Stop terminates the job and waits up to 5 seconds; `taskkill /T /F` is only a fallback, and the session output gets a dim line saying which path was taken. If a process cannot be placed in a job, the panel footer and Sessions table show "Best-effort cleanup" next to the PID.
+
+**Containment from the first instruction (0.2.2).** The shell is created by `CreateProcessW` with an attribute list that holds both its pseudo console and its Job Object (`PROC_THREAD_ATTRIBUTE_JOB_LIST`), so it is a member of the job before any of its code runs, and so is every process it starts. If a Windows version refuses that attribute, the shell is created suspended, assigned to the job, then resumed; either way nothing runs outside the job. The diagnostics log records which path ran (`start=JobList` or `start=Suspended`). Until 0.2.1 the shell ran for 2–10 ms before it joined its job, and a process-table snapshot adopted any child that slipped through. A Job Object is process cleanup, not a sandbox or security boundary. The pseudo-console host (`conhost.exe`) is not in the job; it exits when its session closes or the app dies, which the tests check after 50 quick open-and-close cycles and after a hard kill of the app. Elevated sessions are contained by the elevated host with the same mechanism (confirm with `npm run test:admin`).
+
+### Pseudo console
+
+OLUZA Shell has its own thin layer over the Windows pseudo console (`src-tauri/src/pty/`). It uses `CreatePseudoConsole`, `ResizePseudoConsole` and `ClosePseudoConsole` from kernel32 only, so the console host is always the system's `conhost.exe`.
+
+**The WezTerm finding.** Until 0.2.1 sessions ran on `portable-pty`, which prefers any `conpty.dll` it finds on the DLL search path. WezTerm puts `C:\Program Files\WezTerm` (with its own `conpty.dll` and `OpenConsole.exe`) on `PATH`, so on such a machine every session ran on WezTerm's console host. A session closed within a few hundred milliseconds of starting sometimes left that `OpenConsole.exe` running after its parent was gone, using a full CPU core until it was ended in Task Manager. The benchmark in `docs/bench/` counted 1 such orphan per 50 quick sessions; every `test:core` run left 4–7. The kernel32 layer never loads a `conpty.dll`. A test puts one on `PATH` and checks that the session still works, that the module is not loaded and that no `OpenConsole.exe` starts. The benchmark now counts zero orphans.
+
+**Escape hatch.** Set `OLUZA_SHELL_PTY=legacy` before starting the app to run sessions on the 0.2.1 `portable-pty` code instead. It is read once at start-up, and the diagnostics log says which backend is active (`pseudo console backend`). The elevated host always uses the built-in layer and ignores this variable, because its environment comes from the unelevated user. The legacy backend will be removed in 0.3 unless a problem needs it.
+
 
 Terminal output history is limited to 512 KiB per process in Rust and 5,000 scrollback lines in xterm. History is held in memory, trimmed when full, and replayed using sequence numbers to avoid duplicate or missed startup output. Restarting a project starts a new in-memory history. Terminal sessions are not restored after application exit. Project definitions persist. Writes use a temporary file and rename; malformed saved JSON is preserved and further writes are blocked until it is repaired.
 
@@ -91,7 +103,12 @@ npm run check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 npm run test:core
 npm run test:unit
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
 ```
+
+Run `test:core` a second time with `OLUZA_SHELL_PTY=legacy` set to cover the old backend (CI runs both).
+
+**Benchmarks.** `npm run bench:core` (engine, no UI) and `npm run bench:ui` (the debug app, prerequisites as for the smoke test; it starts Vite if needed) run each benchmark 3 times and print the medians; add `--out docs/bench/<file>.json` to save them. See [docs/bench/README.md](docs/bench/README.md) for what each one measures and the before-and-after table.
 
 `npm run test:unit` runs the frontend unit tests (error handling) with Node's built-in test runner; no extra packages are needed. The back end denies `unwrap()` and `expect()` outside tests through clippy (`clippy::unwrap_used`, `clippy::expect_used`; tests are exempted in `src-tauri/clippy.toml`).
 
@@ -118,21 +135,21 @@ After `npm run release`, `npm run test:release` checks the packaged executable w
 
 ## Releases
 
-The latest release is 0.2.1 (back-end hardening: structured error codes, no `unwrap`, per-project locks, one running copy, versioned `projects.json` and a diagnostics log; the only visible change is the diagnostics folder button). See [the v0.2.1 verification record](docs/verification-v0.2.1.md) for exactly which checks were run and which were not, and for the start-up and memory baseline. Screenshots: [Settings](docs/screenshots/settings-v0.2.1.png), [project card](docs/screenshots/projects-v0.2.1.png).
+The latest release is 0.2.2: the app's own pseudo-console layer, so processes start inside their job and no third-party console host is used; raw-byte output channels with flow control; and a lighter resource monitor. There are no user-facing features. Printing 100 MiB in a visible terminal takes 53% less time (23.0 s instead of 48.9 s), the longest frame gap is 19 ms instead of 54 ms, and the app process peaks at 40 MiB instead of 502 MiB. See [the v0.2.2 verification record](docs/verification-v0.2.2.md) and [the benchmarks](docs/bench/README.md).
 
-Older records: [the v0.2.0 verification record](docs/verification-v0.2.0.md), [the v0.1.2 verification record](docs/verification-v0.1.2.md), [the v0.1.1 verification record](docs/verification-v0.1.1.md) and [the original v0.1.0 verification record](docs/verification.md) for the checks completed on this machine. Distribution files are collected in `release/`.
+Older records: [the v0.2.1 verification record](docs/verification-v0.2.1.md), [the v0.2.0 verification record](docs/verification-v0.2.0.md), [the v0.1.2 verification record](docs/verification-v0.1.2.md), [the v0.1.1 verification record](docs/verification-v0.1.1.md) and [the original v0.1.0 verification record](docs/verification.md) for the checks completed on this machine. Distribution files are collected in `release/`.
 
 ## Source map
 
 ```text
 src/
   App.tsx                  Window chrome, sidebar and terminal workspace
-  api.ts                   Typed IPC and shared output event subscriptions
+  api.ts                   Typed IPC, output channels (attach, ack, detach) and events
   errors.ts                AppError (code + message) and errorMessage()
   workspace.ts             Session/project state and pane assignments
   types.ts                 Frontend data contracts (unions mirror the Rust enums)
   components/
-    TerminalView.tsx        Persistent xterm, replay, input and resize
+    TerminalView.tsx        Persistent xterm, output attachment and acks, replay, input, resize
     NewSessionMenu.tsx      Shell, permission status, and layout choices
     SessionsPage.tsx        Session directory
     ProjectsPage.tsx        Projects, resource cards, forms and logs
@@ -142,8 +159,15 @@ src-tauri/src/
   app.rs                   AppState and the work behind each command; per-project locks
   engine/mod.rs            Engine: the process map and the public session API
   engine/process.rs        A session's pseudo console, child, stop paths and helper threads
-  engine/output.rs         Bounded output history and the start-up cursor reply
-  engine/shells.rs         PowerShell and CMD command lines
+  engine/output.rs         Bounded output history, the output stream (batching, flow
+                           control) and the legacy start-up cursor reply
+  engine/bench.rs          Engine benchmarks (npm run bench:core)
+  engine/shells.rs         PowerShell and CMD programs and arguments
+  pty/mod.rs               PtyBackend trait, backend choice, command-line quoting,
+                           environment block
+  pty/win.rs               Kernel32 pseudo console and job-list process start (all of
+                           this layer's unsafe code)
+  pty/legacy.rs            The 0.2.1 portable-pty backend (OLUZA_SHELL_PTY=legacy, until 0.3)
   error.rs                 AppError and its closed list of codes
   diagnostics.rs           Daily diagnostics log, retention and panic hook
   threads.rs               Background threads whose panics are caught and reported
@@ -151,7 +175,7 @@ src-tauri/src/
   logs.rs                  Saved project run logs: writer thread, rotation, reads
   restart.rs               Restart-on-failure supervisor and backoff policy
   storage.rs               Project validation, versioned projects.json and migration
-  monitor.rs               System and whole-project-tree resource samples
+  monitor.rs               System and whole-project-tree resource samples, adaptive rate
   security.rs              Windows elevation detection and permission checks
   admin.rs                 UAC host, authenticated named pipe, remote terminal transport
   models.rs                Serialized IPC data contracts (typed status, permission, ...)

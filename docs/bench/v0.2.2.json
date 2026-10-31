@@ -1,0 +1,305 @@
+{
+  "core": {
+    "date": "2026-10-31T18:15:01.793Z",
+    "orphans": {
+      "backend": "winpty (kernel32 pseudo console)",
+      "bench": "orphans",
+      "elapsedMs": 24256.27,
+      "orphanedHosts": 0,
+      "sessions": 50,
+      "runs": 3,
+      "samples": [
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "orphans",
+          "elapsedMs": 24259.7707,
+          "orphanedHosts": 0,
+          "sessions": 50
+        },
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "orphans",
+          "elapsedMs": 24248.1027,
+          "orphanedHosts": 0,
+          "sessions": 50
+        },
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "orphans",
+          "elapsedMs": 24256.27,
+          "orphanedHosts": 0,
+          "sessions": 50
+        }
+      ]
+    },
+    "spawn": {
+      "backend": "winpty (kernel32 pseudo console)",
+      "bench": "spawn",
+      "leakedHosts": 0,
+      "maxOutsideJobMs": 0,
+      "maxSpawnMs": 16.2871,
+      "meanOutsideJobMs": 0,
+      "meanOutsideJobShare": 0,
+      "meanSpawnMs": 9.534089999999997,
+      "outsideJobMs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sessions": 20,
+      "totalMs": 190.8135,
+      "runs": 3,
+      "samples": [
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "spawn",
+          "leakedHosts": 0,
+          "maxOutsideJobMs": 0,
+          "maxSpawnMs": 17.221,
+          "meanOutsideJobMs": 0,
+          "meanOutsideJobShare": 0,
+          "meanSpawnMs": 9.992659999999999,
+          "outsideJobMs": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "sessions": 20,
+          "totalMs": 199.9716
+        },
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "spawn",
+          "leakedHosts": 0,
+          "maxOutsideJobMs": 0,
+          "maxSpawnMs": 16.1241,
+          "meanOutsideJobMs": 0,
+          "meanOutsideJobShare": 0,
+          "meanSpawnMs": 9.480985,
+          "outsideJobMs": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "sessions": 20,
+          "totalMs": 189.7379
+        },
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "spawn",
+          "leakedHosts": 0,
+          "maxOutsideJobMs": 0,
+          "maxSpawnMs": 16.2871,
+          "meanOutsideJobMs": 0,
+          "meanOutsideJobShare": 0,
+          "meanSpawnMs": 9.534089999999997,
+          "outsideJobMs": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "sessions": 20,
+          "totalMs": 190.8135
+        }
+      ]
+    },
+    "throughput": {
+      "backend": "winpty (kernel32 pseudo console)",
+      "bench": "throughput",
+      "firstByteMs": 45.6797,
+      "mibPerSecond": 5.65380681674603,
+      "payloadBytes": 104857600,
+      "receivedBytes": 114687806,
+      "streamMs": 19345.3398,
+      "totalMs": 19392.0651,
+      "runs": 3,
+      "samples": [
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "throughput",
+          "firstByteMs": 44.6912,
+          "mibPerSecond": 5.546993912044455,
+          "payloadBytes": 104857600,
+          "receivedBytes": 114687806,
+          "streamMs": 19717.8538,
+          "totalMs": 19762.545
+        },
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "throughput",
+          "firstByteMs": 46.7253,
+          "mibPerSecond": 5.65380681674603,
+          "payloadBytes": 104857600,
+          "receivedBytes": 114687805,
+          "streamMs": 19345.3398,
+          "totalMs": 19392.0651
+        },
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "throughput",
+          "firstByteMs": 45.6797,
+          "mibPerSecond": 5.700163779190255,
+          "payloadBytes": 104857600,
+          "receivedBytes": 114687806,
+          "streamMs": 19188.012700000003,
+          "totalMs": 19233.6924
+        }
+      ]
+    },
+    "monitor": {
+      "allProcessesCpuPercentOfMachine": 0.16740426075948164,
+      "bench": "monitor",
+      "cpuPercentOfMachine": 0.12921314467615488,
+      "cpus": 6,
+      "intervalMs": 2000,
+      "projects": 10,
+      "runs": 3,
+      "samples": [
+        {
+          "allProcessesCpuPercentOfMachine": 0.1545343068114435,
+          "bench": "monitor",
+          "cpuPercentOfMachine": 0.12921314467615488,
+          "cpus": 6,
+          "intervalMs": 2000,
+          "projects": 10
+        },
+        {
+          "allProcessesCpuPercentOfMachine": 0.18015097407644035,
+          "bench": "monitor",
+          "cpuPercentOfMachine": 0.1292219838687926,
+          "cpus": 6,
+          "intervalMs": 2000,
+          "projects": 10
+        },
+        {
+          "allProcessesCpuPercentOfMachine": 0.16740426075948164,
+          "bench": "monitor",
+          "cpuPercentOfMachine": 0.12920960254210007,
+          "cpus": 6,
+          "intervalMs": 2000,
+          "projects": 10
+        }
+      ]
+    }
+  },
+  "ui": {
+    "date": "2026-10-31T18:16:40.072Z",
+    "bench": "ui-flood",
+    "payloadMiB": 100,
+    "renderMs": 23034.00000001192,
+    "maxFrameGapMs": 18.80000000000291,
+    "frames": 1306,
+    "appPeakWorkingSetMiB": 39.6171875,
+    "treePeakWorkingSetMiB": 845.1015625,
+    "appCpuPercent": 10.338160546840767,
+    "treeCpuPercent": 42.46442114898439,
+    "cpus": 6,
+    "runs": 3,
+    "samples": [
+      {
+        "bench": "ui-flood",
+        "payloadMiB": 100,
+        "renderMs": 23034.00000001192,
+        "maxFrameGapMs": 18.80000000000291,
+        "frames": 1306,
+        "appPeakWorkingSetMiB": 39.6171875,
+        "treePeakWorkingSetMiB": 838.125,
+        "appCpuPercent": 10.338160546840767,
+        "treeCpuPercent": 42.470897963952915,
+        "cpus": 6
+      },
+      {
+        "bench": "ui-flood",
+        "payloadMiB": 100,
+        "renderMs": 22869.49999996424,
+        "maxFrameGapMs": 18.799999999999272,
+        "frames": 1294,
+        "appPeakWorkingSetMiB": 39.66015625,
+        "treePeakWorkingSetMiB": 845.9375,
+        "appCpuPercent": 10.240128701273669,
+        "treeCpuPercent": 42.32740981273076,
+        "cpus": 6
+      },
+      {
+        "bench": "ui-flood",
+        "payloadMiB": 100,
+        "renderMs": 23247.59999998808,
+        "maxFrameGapMs": 18.900000000001455,
+        "frames": 1318,
+        "appPeakWorkingSetMiB": 39.59375,
+        "treePeakWorkingSetMiB": 845.1015625,
+        "appCpuPercent": 10.692725132943947,
+        "treeCpuPercent": 42.46442114898439,
+        "cpus": 6
+      }
+    ]
+  }
+}
