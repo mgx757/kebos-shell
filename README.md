@@ -118,9 +118,9 @@ After `npm run release`, `npm run test:release` checks the packaged executable w
 
 ## Releases
 
-The latest release is 0.2.0 (reliable processes: Job Object containment, whole-tree metrics, saved project logs and optional restart on failure). See [the v0.2.0 verification record](docs/verification-v0.2.0.md) for exactly which checks were run and which were not. Screenshots: [project card with Processes](docs/screenshots/projects-v0.2.0.png), [saved run replay](docs/screenshots/project-logs-past-v0.2.0.png).
+The latest release is 0.2.1 (back-end hardening: structured error codes, no `unwrap`, per-project locks, one running copy, versioned `projects.json` and a diagnostics log; the only visible change is the diagnostics folder button). See [the v0.2.1 verification record](docs/verification-v0.2.1.md) for exactly which checks were run and which were not, and for the start-up and memory baseline. Screenshots: [Settings](docs/screenshots/settings-v0.2.1.png), [project card](docs/screenshots/projects-v0.2.1.png).
 
-Older records: [the v0.1.2 verification record](docs/verification-v0.1.2.md), [the v0.1.1 verification record](docs/verification-v0.1.1.md) and [the original v0.1.0 verification record](docs/verification.md) for the checks completed on this machine. Distribution files are collected in `release/`.
+Older records: [the v0.2.0 verification record](docs/verification-v0.2.0.md), [the v0.1.2 verification record](docs/verification-v0.1.2.md), [the v0.1.1 verification record](docs/verification-v0.1.1.md) and [the original v0.1.0 verification record](docs/verification.md) for the checks completed on this machine. Distribution files are collected in `release/`.
 
 ## Source map
 

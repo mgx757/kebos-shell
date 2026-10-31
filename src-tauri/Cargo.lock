@@ -2370,7 +2370,7 @@ dependencies = [
 
 [[package]]
 name = "oluza-shell"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "parking_lot",
  "portable-pty",
