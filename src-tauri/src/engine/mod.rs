@@ -1,0 +1,396 @@
+//! Terminal sessions: the process map and the public API used by the commands.
+//! `process` owns a session's pseudo console, child and stop logic, `output` its
+//! in-memory history, and `shells` the shell command lines.
+mod output;
+mod process;
+mod shells;
+#[cfg(all(test, windows))]
+mod tests;
+
+use crate::logs::LogStore;
+use crate::models::{OutputEvent, OutputSnapshot, SessionInfo, Shell};
+use process::Process;
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+const SESSION_LIMIT: usize = 32;
+
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+pub enum EngineEvent {
+    Output(OutputEvent),
+    Changed(SessionInfo),
+}
+pub type EventSink = Arc<dyn Fn(EngineEvent) + Send + Sync>;
+
+pub struct TreeUsage {
+    pub pids: Vec<u32>,
+    pub cpu_time: std::time::Duration,
+}
+
+pub struct Engine {
+    processes: Mutex<HashMap<String, Arc<Process>>>,
+    counter: AtomicUsize,
+    pending: AtomicUsize,
+    pub shutting_down: AtomicBool,
+    sink: EventSink,
+    /// Where project runs are saved. Interactive sessions are never saved.
+    logs: Option<Arc<LogStore>>,
+    exit_hook: Mutex<Option<ExitHook>>,
+}
+
+/// A session's process ended on its own or because it was stopped.
+pub struct ExitEvent {
+    pub session: SessionInfo,
+    /// The engine was asked to stop it (Stop, Restart, removal, app shutdown).
+    pub stop_requested: bool,
+}
+
+pub type ExitHook = Arc<dyn Fn(ExitEvent) + Send + Sync>;
+
+impl Engine {
+    /// Called from the process-watching thread, so the hook must not block.
+    pub fn set_exit_hook(&self, hook: ExitHook) {
+        *self.exit_hook.lock().unwrap() = Some(hook);
+    }
+
+    fn report_exit(&self, event: ExitEvent) {
+        let hook = self.exit_hook.lock().unwrap().clone();
+        if let Some(hook) = hook {
+            hook(event);
+        }
+    }
+
+    /// Updates a session's restart fields and tells the UI. `count` is left alone when `None`.
+    pub fn set_restart(&self, id: &str, count: Option<u32>, state: &str, at: Option<u64>) {
+        let Ok(process) = self.process(id) else {
+            return;
+        };
+        let mut info = process.info.lock().unwrap();
+        if let Some(count) = count {
+            info.restart_count = count;
+        }
+        info.restart_state = state.into();
+        info.restart_at = at;
+        (self.sink)(EngineEvent::Changed(info.clone()));
+    }
+
+    /// Ends any "waiting" restart shown on a project's sessions (the restart was cancelled).
+    pub fn clear_waiting_restart(&self, project_id: &str) {
+        let waiting: Vec<_> = self
+            .list()
+            .into_iter()
+            .filter(|s| s.project_id.as_deref() == Some(project_id) && s.restart_state == "waiting")
+            .map(|s| s.id)
+            .collect();
+        for id in waiting {
+            self.set_restart(&id, None, "idle", None);
+        }
+    }
+
+    /// Writes a dim status line into a session's output (and its saved log).
+    pub fn note_session(&self, id: &str, text: &str) {
+        if let Ok(process) = self.process(id) {
+            process.note(&self.sink, text);
+        }
+    }
+}
+
+impl Engine {
+    pub fn new(sink: EventSink) -> Arc<Self> {
+        Self::build(sink, None)
+    }
+
+    pub fn with_logs(sink: EventSink, logs: Arc<LogStore>) -> Arc<Self> {
+        Self::build(sink, Some(logs))
+    }
+
+    fn build(sink: EventSink, logs: Option<Arc<LogStore>>) -> Arc<Self> {
+        Arc::new(Self {
+            processes: Mutex::new(HashMap::new()),
+            counter: AtomicUsize::new(0),
+            pending: AtomicUsize::new(0),
+            shutting_down: AtomicBool::new(false),
+            sink,
+            logs,
+            exit_hook: Mutex::new(None),
+        })
+    }
+
+    pub fn list(&self) -> Vec<SessionInfo> {
+        let mut sessions: Vec<_> = self
+            .processes
+            .lock()
+            .unwrap()
+            .values()
+            .map(|p| p.info.lock().unwrap().clone())
+            .collect();
+        sessions.sort_by(|a, b| a.started_at.cmp(&b.started_at).then(a.name.cmp(&b.name)));
+        sessions
+    }
+
+    /// PIDs and cumulative CPU time of everything in a session's Job Object, or
+    /// `None` when the session is not contained (or its job can't be queried).
+    pub fn tree_usage(&self, id: &str) -> Option<TreeUsage> {
+        #[cfg(windows)]
+        {
+            let process = self.processes.lock().unwrap().get(id).cloned()?;
+            let job = process.job.as_ref()?;
+            Some(TreeUsage {
+                pids: job.process_ids().ok()?,
+                cpu_time: job.cpu_time().ok()?,
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = id;
+            None
+        }
+    }
+
+    pub fn spawn(
+        self: &Arc<Self>,
+        shell: Shell,
+        directory: &str,
+        command: Option<&str>,
+        project_id: Option<String>,
+        name: Option<String>,
+    ) -> Result<SessionInfo, String> {
+        if self.shutting_down.load(Ordering::Relaxed) {
+            return Err("Application is shutting down.".into());
+        }
+        let path = Path::new(directory);
+        if !path.is_absolute() || !path.is_dir() {
+            return Err("Working directory does not exist or is not an absolute path.".into());
+        }
+        let mut processes = self.processes.lock().unwrap();
+        if processes
+            .values()
+            .filter(|p| p.info.lock().unwrap().status == "running")
+            .count()
+            + self.pending.load(Ordering::SeqCst)
+            >= SESSION_LIMIT
+        {
+            return Err(
+                "The limit of 32 running processes has been reached. Close a session first.".into(),
+            );
+        }
+        let pty = process::open(shell, path, command)?;
+        let sequence = self.counter.fetch_add(1, Ordering::Relaxed) + 1;
+        let info = SessionInfo {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: name.unwrap_or_else(|| format!("{} {sequence:02}", shell.label())),
+            shell,
+            directory: directory.into(),
+            permission: if crate::security::is_elevated() {
+                "inherited-administrator"
+            } else {
+                "user"
+            }
+            .into(),
+            status: "running".into(),
+            pid: pty.child.process_id(),
+            project_id,
+            started_at: now(),
+            exit_code: None,
+            containment: if pty.contained() {
+                "job"
+            } else {
+                "best-effort"
+            }
+            .into(),
+            restart_count: 0,
+            restart_state: "idle".into(),
+            restart_at: None,
+        };
+        // Only project runs are saved to disk; interactive sessions have no project.
+        let (log, log_error) = match (&self.logs, &info.project_id, command) {
+            (Some(logs), Some(project_id), Some(command)) => {
+                match logs.start_run(project_id, &info.id, info.started_at, command, shell) {
+                    Ok(log) => (Some(log), None),
+                    Err(error) => (None, Some(error)),
+                }
+            }
+            _ => (None, None),
+        };
+        let (process, reader) = Process::local(info.clone(), pty, log);
+        let process = Arc::new(process);
+        processes.insert(info.id.clone(), process.clone());
+        drop(processes);
+        if let Some(error) = log_error {
+            process.note(&self.sink, &format!("this run is not being saved: {error}"));
+        }
+        (self.sink)(EngineEvent::Changed(info.clone()));
+        // The helper threads hold only weak references, so dropping the Engine (or
+        // closing a session) drops the Process and with it the Job handle.
+        let output_process = Arc::downgrade(&process);
+        let waiting = Arc::downgrade(&process);
+        let engine = Arc::downgrade(self);
+        drop(process);
+        process::spawn_reader(reader, output_process, self.sink.clone());
+        process::spawn_waiter(waiting, engine, self.sink.clone());
+        Ok(info)
+    }
+
+    #[cfg(windows)]
+    pub fn spawn_elevated(
+        self: &Arc<Self>,
+        shell: Shell,
+        directory: &str,
+    ) -> Result<SessionInfo, String> {
+        use crate::admin::RemoteEvent;
+        if self.shutting_down.load(Ordering::SeqCst) {
+            return Err("Application is shutting down.".into());
+        }
+        if !Path::new(directory).is_absolute() || !Path::new(directory).is_dir() {
+            return Err("Working directory must be an existing absolute path.".into());
+        }
+        {
+            let processes = self.processes.lock().unwrap();
+            let running = processes
+                .values()
+                .filter(|p| p.info.lock().unwrap().status == "running")
+                .count();
+            if running + self.pending.load(Ordering::SeqCst) >= SESSION_LIMIT {
+                return Err("The limit of 32 running processes has been reached.".into());
+            }
+            self.pending.fetch_add(1, Ordering::SeqCst);
+        }
+        let result = (|| {
+            let sequence = self.counter.fetch_add(1, Ordering::Relaxed) + 1;
+            let info = SessionInfo {
+                id: uuid::Uuid::new_v4().to_string(),
+                name: format!("{} {sequence:02} · Admin", shell.label()),
+                shell,
+                directory: directory.into(),
+                permission: "administrator".into(),
+                status: "starting".into(),
+                pid: None,
+                project_id: None,
+                started_at: now(),
+                exit_code: None,
+                containment: "best-effort".into(),
+                restart_count: 0,
+                restart_state: "idle".into(),
+                restart_at: None,
+            };
+            let process = Arc::new(Process::remote(info));
+            let target = process.clone();
+            let sink = self.sink.clone();
+            let (verified, remote) = crate::admin::start(
+                shell,
+                directory.into(),
+                Arc::new(move |event| match event {
+                    RemoteEvent::Output(bytes) => target.publish(&sink, &bytes),
+                    RemoteEvent::Error(message) => {
+                        let bytes = format!("\r\n\x1b[31m[Elevated host: {message}]\x1b[0m\r\n");
+                        target.publish(&sink, bytes.as_bytes());
+                    }
+                    RemoteEvent::Exited(code) => {
+                        let mut info = target.info.lock().unwrap();
+                        info.status = "exited".into();
+                        if code.is_some() {
+                            info.exit_code = code;
+                        }
+                        sink(EngineEvent::Changed(info.clone()));
+                    }
+                }),
+            )?;
+            *process.remote.lock().unwrap() = Some(remote);
+            let info = {
+                let mut info = process.info.lock().unwrap();
+                info.pid = verified.pid;
+                // The elevated broker's own Engine owns the job for this session.
+                info.containment = verified.containment.clone();
+                if info.status == "starting" {
+                    info.status = "running".into();
+                }
+                info.clone()
+            };
+            if self.shutting_down.load(Ordering::SeqCst) {
+                if let Some(remote) = process.remote.lock().unwrap().as_ref() {
+                    let _ = remote.stop();
+                }
+                return Err("Application was closed while awaiting Windows UAC.".into());
+            }
+            self.processes
+                .lock()
+                .unwrap()
+                .insert(info.id.clone(), process);
+            (self.sink)(EngineEvent::Changed(info.clone()));
+            Ok(info)
+        })();
+        self.pending.fetch_sub(1, Ordering::SeqCst);
+        result
+    }
+
+    fn process(&self, id: &str) -> Result<Arc<Process>, String> {
+        self.processes
+            .lock()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .ok_or_else(|| "Session no longer exists.".into())
+    }
+
+    pub fn write(&self, id: &str, data: &str) -> Result<(), String> {
+        if data.len() > 1024 * 1024 {
+            return Err("Input exceeds 1 MiB. Paste a smaller selection.".into());
+        }
+        self.process(id)?.write(data)
+    }
+
+    pub fn resize(&self, id: &str, cols: u16, rows: u16) -> Result<(), String> {
+        if !(2..=1000).contains(&cols) || !(1..=500).contains(&rows) {
+            return Err("Invalid terminal dimensions.".into());
+        }
+        self.process(id)?.resize(cols, rows)
+    }
+
+    pub fn output(&self, id: &str) -> Result<OutputSnapshot, String> {
+        let process = self.process(id)?;
+        let output = process.output.lock().unwrap();
+        Ok(OutputSnapshot {
+            chunks: output.chunks.iter().cloned().collect(),
+            truncated: output.truncated,
+        })
+    }
+
+    pub fn stop(&self, id: &str) -> Result<(), String> {
+        self.process(id)?.stop(&self.sink)
+    }
+
+    pub fn close(&self, id: &str) -> Result<(), String> {
+        self.stop(id)?;
+        let removed = self.processes.lock().unwrap().remove(id);
+        // An exited shell can leave detached children in its job; closing ends them too.
+        #[cfg(windows)]
+        if let Some(job) = removed.as_ref().and_then(|p| p.job.as_ref()) {
+            let _ = job.terminate();
+        }
+        #[cfg(not(windows))]
+        drop(removed);
+        Ok(())
+    }
+
+    pub fn shutdown(&self) {
+        self.shutting_down.store(true, Ordering::SeqCst);
+        let ids: Vec<_> = self.processes.lock().unwrap().keys().cloned().collect();
+        for id in ids {
+            let _ = self.close(&id);
+        }
+        process::wait_for_pty_closes(Duration::from_secs(3));
+    }
+}
