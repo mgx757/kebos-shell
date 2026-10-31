@@ -1,11 +1,25 @@
 import { chromium } from '@playwright/test';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// Since 0.2.1 the release app allows one running copy: launching it while
+// another copy is open only focuses that window. Refuse to run instead of
+// driving the user's own window.
+const running = execFileSync(
+  'tasklist',
+  ['/FI', 'IMAGENAME eq oluza-shell.exe', '/FO', 'CSV', '/NH'],
+  { encoding: 'utf8' },
+);
+if (running.toLowerCase().includes('"oluza-shell.exe"')) {
+  console.error(
+    'OLUZA Shell is already running (oluza-shell.exe). The release app allows one running copy, so this test would only focus that window. Close every OLUZA Shell window, then run npm run test:release again.',
+  );
+  process.exit(1);
+}
 const output = path.join(root, 'test-results', `release-${Date.now()}`);
 await mkdir(output, { recursive: true });
 const app = spawn(
@@ -29,6 +43,11 @@ try {
     try {
       if ((await fetch('http://127.0.0.1:9338/json/version')).ok) break;
     } catch {}
+    assert.equal(
+      app.exitCode,
+      null,
+      'The release app exited at once; another copy of OLUZA Shell is probably running.',
+    );
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   browser = await chromium.connectOverCDP('http://127.0.0.1:9338');

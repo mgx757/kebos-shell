@@ -58,10 +58,20 @@ impl Default for Limits {
     }
 }
 
+/// Version of a run's `.json` file. Files written before 0.2.1 have no field and
+/// are read as version 1.
+pub const LOG_SCHEMA_VERSION: u32 = 1;
+
+fn first_log_schema() -> u32 {
+    1
+}
+
 /// Contents of a run's `.json` file.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RunMeta {
+    #[serde(default = "first_log_schema")]
+    pub schema_version: u32,
     pub started_at: u64,
     pub ended_at: Option<u64>,
     pub exit_code: Option<u32>,
@@ -189,6 +199,7 @@ impl LogStore {
         let file = fs::File::create_new(dir.join(format!("{log_id}.log")))
             .map_err(|e| AppError::storage(format!("Cannot create run log: {e}")))?;
         let meta = RunMeta {
+            schema_version: LOG_SCHEMA_VERSION,
             started_at,
             ended_at: None,
             exit_code: None,

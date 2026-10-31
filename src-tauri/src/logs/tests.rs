@@ -287,3 +287,32 @@ fn startup_marks_unfinished_runs_interrupted() {
     assert!(!store.root.join(&id).join("stray.json.tmp").exists());
     assert_eq!(fs::read_dir(store.root.join(&id)).unwrap().count(), 4);
 }
+
+#[test]
+fn run_metadata_has_a_schema_version_and_old_files_read_as_1() {
+    let store = LogStore::new(test_root());
+    let id = project();
+    let (run, log_id) = start(&store, &id, 1_700_000_000);
+    run.finish(Some(0));
+    wait_ended(&store, &id, &log_id);
+    let path = store.root.join(&id).join(format!("{log_id}.json"));
+    let written: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(written["schemaVersion"], 1);
+    // Exactly what 0.2.0 wrote: no schemaVersion field.
+    let old_id = format!("{}-{}", utc_stamp(1_600_000_000), uuid::Uuid::new_v4());
+    fs::write(
+        store.root.join(&id).join(format!("{old_id}.json")),
+        r#"{"startedAt":1600000000,"endedAt":1600000005,"exitCode":0,"bytes":0,"truncated":false,"command":"npm test","shell":"cmd","interrupted":false}"#,
+    )
+    .unwrap();
+    fs::write(store.root.join(&id).join(format!("{old_id}.log")), "").unwrap();
+    let old = store
+        .list(&id)
+        .unwrap()
+        .into_iter()
+        .find(|r| r.log_id == old_id)
+        .unwrap();
+    assert_eq!(old.meta.schema_version, 1);
+    assert_eq!(old.meta.command, "npm test");
+    fs::remove_dir_all(&store.root).unwrap();
+}

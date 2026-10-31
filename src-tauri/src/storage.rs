@@ -1,12 +1,95 @@
+//! `projects.json`: the user's project definitions.
+//!
+//! Version 1 (0.2.0 and older) is a bare array of projects. Version 2 wraps it as
+//! `{ "schemaVersion": 2, "projects": [...] }`. An older file is upgraded on load
+//! after a copy is kept as `projects.v<N>.bak.json`; each release that changes the
+//! shape adds one step to [`migrate`]. A file from a newer app is preserved and
+//! never written, like a corrupt one.
 use crate::{
     error::{AppError, AppResult},
     models::Project,
 };
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
 };
+
+/// The `projects.json` schema this version reads and writes.
+pub const SCHEMA_VERSION: u32 = 2;
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ProjectsFile {
+    schema_version: u32,
+    projects: Vec<Project>,
+}
+
+/// One migration step: the raw JSON of version `from` to version `from + 1`.
+fn migrate(from: u32, value: Value) -> Result<Value, String> {
+    match from {
+        1 => Ok(json!({ "schemaVersion": 2, "projects": value })),
+        _ => Err(format!("no upgrade from schema version {from}")),
+    }
+}
+
+/// The schema version of a parsed file. Version 1 has no field of its own.
+fn schema_version(value: &Value) -> Result<u32, String> {
+    match value {
+        Value::Array(_) => Ok(1),
+        Value::Object(fields) => fields
+            .get("schemaVersion")
+            .and_then(Value::as_u64)
+            .and_then(|version| u32::try_from(version).ok())
+            .filter(|&version| version >= 2)
+            .ok_or_else(|| "schemaVersion is missing or invalid".into()),
+        _ => Err("expected a list of projects".into()),
+    }
+}
+
+/// What `load` found in an existing file.
+struct Loaded {
+    projects: Vec<Project>,
+    /// The version the file was written in, when older than [`SCHEMA_VERSION`].
+    upgrade_from: Option<u32>,
+}
+
+fn preserved(reason: &str) -> String {
+    format!("{reason} The file has been preserved; repair it and restart the app.")
+}
+
+fn load(data: &[u8]) -> Result<Loaded, String> {
+    let read_error = |e: String| preserved(&format!("Could not read projects.json: {e}."));
+    let mut value: Value = serde_json::from_slice(data).map_err(|e| read_error(e.to_string()))?;
+    let found = schema_version(&value).map_err(read_error)?;
+    if found > SCHEMA_VERSION {
+        return Err(format!(
+            "projects.json was created by a newer version of OLUZA Shell (schema version {found}). The file has been preserved and will not be changed; update OLUZA Shell to edit your projects."
+        ));
+    }
+    for version in found..SCHEMA_VERSION {
+        value = migrate(version, value).map_err(read_error)?;
+    }
+    let file: ProjectsFile =
+        serde_json::from_value(value).map_err(|e| read_error(e.to_string()))?;
+    let mut ids = std::collections::HashSet::new();
+    if file
+        .projects
+        .iter()
+        .any(|p| uuid::Uuid::parse_str(&p.id).is_err() || !ids.insert(p.id.clone()))
+    {
+        return Err(preserved(
+            "projects.json contains invalid or duplicate IDs.",
+        ));
+    }
+    Ok(Loaded {
+        // A saved folder may be temporarily unavailable. Keep its definition.
+        projects: file.projects,
+        upgrade_from: (found < SCHEMA_VERSION).then_some(found),
+    })
+}
 
 pub struct ProjectStore {
     pub path: PathBuf,
@@ -53,31 +136,62 @@ impl ProjectStore {
             projects: vec![],
             load_error: None,
         };
-        if store.path.exists() {
-            match fs::read(&store.path).map_err(|e| e.to_string()).and_then(|data| {
-                serde_json::from_slice::<Vec<Project>>(&data).map_err(|e| e.to_string())
-            }) {
-                Ok(projects) => {
-                    let mut ids = std::collections::HashSet::new();
-                    if projects.iter().any(|p| uuid::Uuid::parse_str(&p.id).is_err() || !ids.insert(p.id.clone())) {
-                        store.load_error = Some("projects.json contains invalid or duplicate IDs. The file has been preserved; repair it and restart the app.".into());
-                    } else {
-                        // A saved folder may be temporarily unavailable. Keep its definition.
-                        store.projects = projects;
-                    }
+        if !store.path.exists() {
+            return Ok(store);
+        }
+        let loaded = fs::read(&store.path)
+            .map_err(|e| preserved(&format!("Could not read projects.json: {e}.")))
+            .and_then(|data| load(&data).map(|loaded| (data, loaded)));
+        match loaded {
+            Ok((data, loaded)) => {
+                store.projects = loaded.projects;
+                if let Some(version) = loaded.upgrade_from {
+                    store.upgrade(version, &data);
                 }
-                Err(error) => store.load_error = Some(format!("Could not read projects.json: {error}. The file has been preserved; repair it and restart the app.")),
             }
+            Err(error) => store.load_error = Some(error),
         }
         Ok(store)
+    }
+
+    /// The copy of a version `version` file kept before it was first upgraded.
+    pub fn backup_path(&self, version: u32) -> PathBuf {
+        self.path
+            .with_file_name(format!("projects.v{version}.bak.json"))
+    }
+
+    /// Keeps the original bytes as a backup (an existing backup is never
+    /// replaced), then rewrites the file in the current version. Without a
+    /// backup nothing is written and further writes are blocked.
+    fn upgrade(&mut self, version: u32, original: &[u8]) {
+        let backup = self.backup_path(version);
+        let kept = match fs::File::create_new(&backup) {
+            Ok(mut file) => file.write_all(original).and_then(|_| file.sync_all()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+            Err(e) => Err(e),
+        };
+        if let Err(error) = kept {
+            let _ = fs::remove_file(&backup);
+            self.load_error = Some(preserved(&format!(
+                "Could not back up projects.json before upgrading it: {error}."
+            )));
+            return;
+        }
+        // If this write fails the file stays in the old version and the next save
+        // writes the new one.
+        let _ = self.persist(&self.projects);
     }
 
     fn persist(&self, projects: &[Project]) -> AppResult<()> {
         if let Some(error) = &self.load_error {
             return Err(AppError::storage(error.clone()));
         }
+        let file = ProjectsFile {
+            schema_version: SCHEMA_VERSION,
+            projects: projects.to_vec(),
+        };
         let data =
-            serde_json::to_vec_pretty(projects).map_err(|e| AppError::storage(e.to_string()))?;
+            serde_json::to_vec_pretty(&file).map_err(|e| AppError::storage(e.to_string()))?;
         let temp = self.path.with_extension("json.tmp");
         let mut file = fs::File::create(&temp)
             .map_err(|e| AppError::storage(format!("Cannot save projects: {e}")))?;
@@ -123,91 +237,4 @@ impl ProjectStore {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::models::{Restart, Shell};
-
-    #[test]
-    fn a_0_1_2_projects_file_loads_with_restart_defaulting_to_never() {
-        let root = std::env::temp_dir().join(format!("oluza-legacy-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(root.join("app")).unwrap();
-        let file = root.join("projects.json");
-        let id = uuid::Uuid::new_v4();
-        // Exactly the shape 0.1.2 wrote: no "restart" field.
-        fs::write(
-            &file,
-            format!(
-                r#"[
-  {{
-    "id": "{id}",
-    "name": "Old project",
-    "directory": {directory},
-    "command": "npm run dev",
-    "shell": "powershell"
-  }}
-]"#,
-                directory = serde_json::to_string(&root.join("app").to_string_lossy()).unwrap()
-            ),
-        )
-        .unwrap();
-        let mut store = ProjectStore::open(file.clone()).unwrap();
-        assert_eq!(store.load_error, None);
-        assert_eq!(store.projects.len(), 1);
-        assert_eq!(store.projects[0].restart, Restart::Never);
-        // Saving writes the new field, and a 0.2 file reads back.
-        let mut project = store.projects[0].clone();
-        project.restart = Restart::OnFailure;
-        store.save(project).unwrap();
-        assert!(fs::read_to_string(&file)
-            .unwrap()
-            .contains(r#""restart": "on-failure""#));
-        let reopened = ProjectStore::open(file.clone()).unwrap();
-        assert_eq!(reopened.projects[0].restart, Restart::OnFailure);
-        // Unknown fields are still rejected.
-        fs::write(
-            &file,
-            format!(
-                r#"[{{"id":"{id}","name":"x","directory":"C:\\","command":"x","shell":"cmd","surprise":1}}]"#
-            ),
-        )
-        .unwrap();
-        assert!(ProjectStore::open(file).unwrap().load_error.is_some());
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn projects_survive_reopen_and_remove_never_deletes_directory() {
-        let root = std::env::temp_dir().join(format!("oluza-store-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(root.join("project")).unwrap();
-        fs::write(root.join("project/keep.txt"), "keep").unwrap();
-        let file = root.join("data/projects.json");
-        let project = Project {
-            id: uuid::Uuid::new_v4().to_string(),
-            name: " Example ".into(),
-            directory: root.join("project").to_string_lossy().into(),
-            command: "echo hello".into(),
-            shell: Shell::Cmd,
-            restart: Restart::Never,
-        };
-        let mut store = ProjectStore::open(file.clone()).unwrap();
-        store.save(project.clone()).unwrap();
-        let mut reopened = ProjectStore::open(file).unwrap();
-        assert_eq!(reopened.projects[0].name, "Example");
-        reopened.remove(&project.id).unwrap();
-        assert!(root.join("project/keep.txt").is_file());
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn corrupt_storage_is_preserved_and_writes_are_blocked() {
-        let root = std::env::temp_dir().join(format!("oluza-corrupt-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&root).unwrap();
-        let file = root.join("projects.json");
-        fs::write(&file, "broken json").unwrap();
-        let store = ProjectStore::open(file.clone()).unwrap();
-        assert!(store.load_error.is_some());
-        assert!(store.persist(&[]).is_err());
-        assert_eq!(fs::read_to_string(file).unwrap(), "broken json");
-        fs::remove_dir_all(root).unwrap();
-    }
-}
+mod tests;

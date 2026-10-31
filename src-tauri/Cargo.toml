@@ -16,6 +16,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
 thiserror = "2"
 parking_lot = "0.12"
 serde = { version = "1", features = ["derive"] }

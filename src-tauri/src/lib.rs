@@ -161,14 +161,26 @@ pub fn run() {
     if let Some(code) = admin::run_if_requested() {
         std::process::exit(code);
     }
-    let app = tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // One running copy, so two windows never write the same projects.json and
+    // logs: opening the app again focuses the existing window. Isolated test runs
+    // skip it, so the smoke tests can run while the user's own copy is open.
+    if test_data_dir().is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }));
+    }
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let data = app.path().app_data_dir()?;
-            #[cfg(debug_assertions)]
-            let data = std::env::var_os("OLUZA_SHELL_TEST_DATA_DIR")
-                .map(PathBuf::from)
-                .unwrap_or(data);
+            let data = match test_data_dir() {
+                Some(data) => data,
+                None => app.path().app_data_dir()?,
+            };
             let home = std::env::var_os("USERPROFILE")
                 .map(PathBuf::from)
                 .filter(|p| p.is_dir())
@@ -222,6 +234,19 @@ pub fn run() {
             }
         }
     });
+}
+
+/// The isolated data folder of a test run (`OLUZA_SHELL_TEST_DATA_DIR`), honoured
+/// by debug builds only.
+fn test_data_dir() -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    {
+        std::env::var_os("OLUZA_SHELL_TEST_DATA_DIR").map(PathBuf::from)
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        None
+    }
 }
 
 /// Start-up failed before a window could show anything: tell the user in a

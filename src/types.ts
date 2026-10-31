@@ -41,6 +41,8 @@ export interface Project {
 /** One saved run of a project (`list_project_logs`). Times are Unix seconds. */
 export interface ProjectLogRun {
   logId: string;
+  /** Version of the run's metadata file; 1 for files without the field. */
+  schemaVersion: number;
   startedAt: number;
   endedAt: number | null;
   exitCode: number | null;
