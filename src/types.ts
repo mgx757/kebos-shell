@@ -145,6 +145,13 @@ export interface Settings {
   showToolWslDistributions: boolean;
   /** Windows notifications for project alerts. */
   notifications: boolean;
+  /** Look for an update at most once a day, at start-up. */
+  automaticUpdates: boolean;
+}
+/** A newer release, found by the back end. */
+export interface UpdateInfo {
+  version: string;
+  notes: string;
 }
 export const defaultSettings: Settings = {
   fontSize: 13,
@@ -155,6 +162,7 @@ export const defaultSettings: Settings = {
   restoreSessions: true,
   showToolWslDistributions: false,
   notifications: true,
+  automaticUpdates: true,
 };
 /** One shell the back end looked for. */
 export interface ShellEntry {

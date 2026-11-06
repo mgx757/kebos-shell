@@ -7,13 +7,14 @@ import {
   HardDrive,
   Info,
   LockKeyhole,
+  RefreshCw,
   ShieldOff,
 } from 'lucide-react';
 import { api, desktop, errorMessage } from '../api';
 import type { Settings, Shell } from '../types';
 import { shellChoices } from '../types';
 import { useWorkspace, workspace } from '../workspace';
-import { Badge, BrandMark, Switch } from './ui';
+import { Badge, BrandMark, Modal, Switch } from './ui';
 
 /** A number that saves as soon as it is in range, so changes apply live. */
 function NumberSetting({
@@ -245,6 +246,141 @@ function TerminalSettings() {
   );
 }
 
+/** Finds, shows and installs a signed update. Nothing installs without a click. */
+function UpdateSettings() {
+  const { settings, sessions, update, info } = useWorkspace();
+  const [status, setStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const running = sessions.filter((s) => s.status === 'running');
+  async function check() {
+    setBusy(true);
+    setError(null);
+    setStatus('Checking…');
+    try {
+      const found = await api.checkForUpdates();
+      workspace.setUpdate(found);
+      setStatus(
+        found ? null : `You have the latest version, ${info?.version}.`,
+      );
+    } catch (e) {
+      setStatus(null);
+      setError(errorMessage(e));
+    }
+    setBusy(false);
+  }
+  async function install() {
+    setConfirming(false);
+    setBusy(true);
+    setError(null);
+    setStatus('Downloading and verifying the update…');
+    try {
+      await api.downloadUpdate();
+      setStatus('Starting the installer…');
+      await api.installUpdate();
+    } catch (e) {
+      setStatus(null);
+      setError(errorMessage(e));
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="settings-block">
+      <h2 className="block-title">Updates</h2>
+      <div className="settings-list">
+        <div className="settings-row settings-control">
+          <div>
+            <h3>Automatic update checks</h3>
+            <p>
+              Look for a new version once a day when the app starts. Updates are
+              never installed without asking you.
+            </p>
+          </div>
+          <Switch
+            label="Automatic update checks"
+            checked={settings.automaticUpdates}
+            onChange={(automaticUpdates) => {
+              setError(null);
+              workspace
+                .saveSettings({ automaticUpdates })
+                .catch((e) => setError(errorMessage(e)));
+            }}
+          />
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>
+              {update ? `Version ${update.version} is available` : 'Version'}
+            </h3>
+            <p role="status">
+              {status ?? (update ? '' : `This is version ${info?.version}.`)}
+            </p>
+            {update?.notes ? (
+              <pre className="update-notes">{update.notes}</pre>
+            ) : null}
+          </div>
+          {update ? (
+            <button
+              className="button button-primary"
+              disabled={busy}
+              onClick={() =>
+                running.length ? setConfirming(true) : void install()
+              }
+            >
+              Install and restart
+            </button>
+          ) : (
+            <button
+              className="button button-secondary"
+              disabled={!desktop || busy}
+              onClick={() => void check()}
+            >
+              <RefreshCw size={14} />
+              Check for updates
+            </button>
+          )}
+        </div>
+      </div>
+      {error ? (
+        <div className="inline-error settings-error" role="alert">
+          {error}
+        </div>
+      ) : null}
+      {confirming ? (
+        <Modal
+          title="Install the update?"
+          subtitle={`${running.length} active ${running.length === 1 ? 'process' : 'processes'} will stop.`}
+          onClose={() => setConfirming(false)}
+        >
+          <div className="confirm-body">
+            <p>These will stop, and OLUZA Shell will restart:</p>
+            <ul className="update-stops">
+              {running.map((session) => (
+                <li key={session.id}>{session.name}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="form-footer">
+            <button
+              className="button button-secondary"
+              onClick={() => setConfirming(false)}
+            >
+              Keep working
+            </button>
+            <button
+              className="button button-danger"
+              onClick={() => void install()}
+            >
+              Install and restart
+            </button>
+          </div>
+        </Modal>
+      ) : null}
+    </section>
+  );
+}
+
 export default function SettingsPage() {
   const { info } = useWorkspace();
   const version = info?.version ?? '0.1.0';
@@ -395,6 +531,8 @@ export default function SettingsPage() {
             </div>
           ) : null}
         </section>
+
+        <UpdateSettings />
 
         <section className="settings-block">
           <h2 className="block-title">About</h2>

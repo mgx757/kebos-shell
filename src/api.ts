@@ -15,6 +15,7 @@ import type {
   Shell,
   ShellEntry,
   Permission,
+  UpdateInfo,
 } from './types';
 import { toAppError } from './errors';
 
@@ -74,6 +75,10 @@ export const api = {
     call<void>('open_project_log_folder', { projectId }),
   openDiagnosticsFolder: () => call<void>('open_diagnostics_folder'),
   openUrl: (url: string) => call<void>('open_url', { url }),
+  checkForUpdates: () => call<UpdateInfo | null>('check_for_updates'),
+  pendingUpdate: () => call<UpdateInfo | null>('pending_update'),
+  downloadUpdate: () => call<void>('download_update'),
+  installUpdate: () => call<void>('install_update'),
 };
 
 /** One output frame: the sequence number of its newest chunk and raw bytes. */
@@ -125,6 +130,7 @@ export async function connectEvents(
   onShells: (shells: ShellEntry[]) => void,
   onNotice: (message: string) => void,
   onOpenProjects: () => void,
+  onUpdate: (update: UpdateInfo) => void,
 ) {
   const subscriptions = await Promise.allSettled([
     listen<Session>('session-changed', ({ payload }) => onSession(payload)),
@@ -132,6 +138,7 @@ export async function connectEvents(
     listen<ShellEntry[]>('shells-changed', ({ payload }) => onShells(payload)),
     listen<string>('notice', ({ payload }) => onNotice(payload)),
     listen<null>('open-projects', () => onOpenProjects()),
+    listen<UpdateInfo>('update-available', ({ payload }) => onUpdate(payload)),
   ]);
   // The back end samples resources every 2 s while the window is visible and
   // every 10 s while it is hidden or minimized.

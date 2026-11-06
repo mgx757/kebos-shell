@@ -12,6 +12,7 @@ import type {
   Shell,
   ShellEntry,
   Permission,
+  UpdateInfo,
 } from './types';
 import { defaultSettings } from './types';
 
@@ -33,6 +34,15 @@ interface WorkspaceState {
   searching: string | null;
   busyProjects: string[];
   toast: { message: string; error: boolean } | null;
+  /** A newer release the last check found. */
+  update: UpdateInfo | null;
+}
+
+function announceUpdate(found: UpdateInfo) {
+  update({ update: found });
+  workspace.notify(
+    `OLUZA Shell ${found.version} is available. Open Settings to install it.`,
+  );
 }
 
 let state: WorkspaceState = {
@@ -62,6 +72,7 @@ let state: WorkspaceState = {
   searching: null,
   busyProjects: [],
   toast: null,
+  update: null,
 };
 const listeners = new Set<() => void>();
 const latestSessions = new Map<string, Session>();
@@ -178,7 +189,11 @@ export const workspace = {
         },
         (notice) => workspace.notify(notice, true),
         () => update({ page: 'projects' }),
+        announceUpdate,
       );
+      void api.pendingUpdate().then((found) => {
+        if (found) announceUpdate(found);
+      });
       const [data, settings] = await Promise.all([
         api.bootstrap(),
         api.getSettings(),
@@ -320,6 +335,9 @@ export const workspace = {
     }
   },
   /** Saves one change; rejects with the back end's message if it is refused. */
+  setUpdate(found: UpdateInfo | null) {
+    update({ update: found });
+  },
   saveSettings(patch: Partial<Settings>) {
     const saved = settingsChain.then(async () => {
       const settings = await api.saveSettings({ ...state.settings, ...patch });

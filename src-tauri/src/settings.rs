@@ -17,7 +17,8 @@ use std::{
 /// The `settings.json` schema this version reads and writes.
 /// Version 2 added `showToolWslDistributions`; version 1 files load with it off.
 /// Version 3 added `notifications`; older files load with it on.
-pub const SCHEMA_VERSION: u32 = 3;
+/// Version 4 added `automaticUpdates`; older files load with it on.
+pub const SCHEMA_VERSION: u32 = 4;
 
 const FONT_SIZE: std::ops::RangeInclusive<u32> = 10..=24;
 const SCROLLBACK: std::ops::RangeInclusive<u32> = 1_000..=100_000;
@@ -36,11 +37,14 @@ pub struct Settings {
     #[serde(default)]
     pub show_tool_wsl_distributions: bool,
     /// Windows notifications for project alerts.
-    #[serde(default = "default_notifications")]
+    #[serde(default = "turned_on")]
     pub notifications: bool,
+    /// Look for an update at most once a day, at start-up.
+    #[serde(default = "turned_on")]
+    pub automatic_updates: bool,
 }
 
-fn default_notifications() -> bool {
+fn turned_on() -> bool {
     true
 }
 
@@ -55,6 +59,7 @@ impl Default for Settings {
             restore_sessions: true,
             show_tool_wsl_distributions: false,
             notifications: true,
+            automatic_updates: true,
         }
     }
 }
@@ -196,7 +201,8 @@ mod tests {
                 "loadPowershellProfile": false,
                 "restoreSessions": true,
                 "showToolWslDistributions": false,
-                "notifications": true
+                "notifications": true,
+                "automaticUpdates": true
             })
         );
         assert!(!file.exists());
@@ -218,6 +224,7 @@ mod tests {
                 restore_sessions: false,
                 show_tool_wsl_distributions: true,
                 notifications: false,
+                automatic_updates: false,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -313,8 +320,26 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 3"));
+            .contains("\"schemaVersion\": 4"));
         assert!(store.settings.notifications);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_3_file_loads_with_automatic_updates_on_and_saves_as_version_4() {
+        let root = folder();
+        let file = root.join("settings.json");
+        let old = r#"{"schemaVersion":3,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showToolWslDistributions":true,"notifications":false}}"#;
+        fs::write(&file, old).unwrap();
+        let mut store = SettingsStore::open(file.clone());
+        assert_eq!(store.load_error, None);
+        assert!(store.settings.automatic_updates);
+        assert!(!store.settings.notifications);
+        assert_eq!(fs::read_to_string(&file).unwrap(), old);
+        store.save(store.settings.clone()).unwrap();
+        let saved = fs::read_to_string(&file).unwrap();
+        assert!(saved.contains("\"schemaVersion\": 4"));
+        assert!(saved.contains("\"automaticUpdates\": true"));
         fs::remove_dir_all(root).unwrap();
     }
 

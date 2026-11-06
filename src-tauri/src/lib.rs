@@ -33,6 +33,7 @@ mod shell_detect;
 mod storage;
 mod threads;
 mod toast;
+mod updates;
 
 use app::AppState;
 use engine::EngineEvent;
@@ -43,8 +44,9 @@ use settings::Settings;
 use std::{path::PathBuf, sync::Arc};
 use tauri::{
     ipc::{Channel, InvokeResponseBody, Response},
-    Emitter, Manager, State,
+    AppHandle, Emitter, Manager, State,
 };
+use updates::{UpdateInfo, Updates};
 
 type AppHandleState<'a> = State<'a, Arc<AppState>>;
 
@@ -276,6 +278,34 @@ async fn restart_project(state: AppHandleState<'_>, id: String) -> AppResult<Ses
     blocking("restart_project", state, move |s| s.restart_project(&id)).await
 }
 
+/// Asks the release server. The endpoint is fixed: the window can't name one.
+#[tauri::command]
+async fn check_for_updates(app: AppHandle) -> AppResult<Option<UpdateInfo>> {
+    error::reported("check_for_updates", updates::check(&app).await)
+}
+
+/// The update a check already found, if any.
+#[tauri::command]
+fn pending_update(updates: State<'_, Updates>) -> Option<UpdateInfo> {
+    updates.held_info()
+}
+
+/// Downloads the update the last check found, and keeps it if its signature holds.
+#[tauri::command]
+async fn download_update(app: AppHandle) -> AppResult<()> {
+    error::reported("download_update", updates::download(&app).await)
+}
+
+/// Stops everything and runs the verified installer, which ends this process.
+#[tauri::command]
+async fn install_update(app: AppHandle) -> AppResult<()> {
+    let result = tauri::async_runtime::spawn_blocking(move || app.state::<Updates>().install())
+        .await
+        .map_err(|e| AppError::io(e.to_string()))
+        .and_then(|result| result);
+    error::reported("install_update", result)
+}
+
 pub fn run() {
     #[cfg(windows)]
     if let Some(code) = admin::run_if_requested() {
@@ -296,6 +326,7 @@ pub fn run() {
     }
     let app = builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let data = match test_data_dir() {
                 Some(data) => data,
@@ -340,8 +371,15 @@ pub fn run() {
             })?;
             let handle = app.handle().clone();
             state.attach_notifier(Box::new(move |alert| toast::show(&handle, alert)));
+            let updater_state = state.clone();
             app.manage(state);
             app.manage(monitor);
+            app.manage(Updates::new(&data));
+            if updates::automatic_checks_allowed(test_data_dir().is_some()) {
+                updates::check_when_due(app.handle().clone(), move || {
+                    updater_state.get_settings().automatic_updates
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -371,9 +409,13 @@ pub fn run() {
             read_project_log,
             open_project_log_folder,
             open_diagnostics_folder,
-            open_url
+            open_url,
+            check_for_updates,
+            pending_update,
+            download_update,
+            install_update
         ])
-        .build(tauri::generate_context!());
+        .build(updates::for_this_build(tauri::generate_context!()));
     let app = match app {
         Ok(app) => app,
         Err(error) => fail_to_start(&error),

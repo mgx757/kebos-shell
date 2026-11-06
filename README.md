@@ -21,10 +21,13 @@ This implementation lives in the assigned `D:\myprojects2\oluza-shell` workspace
 ## Build a Windows installer
 
 ```powershell
-npm run release
+$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = '...'
+npm run release -- --notes "What changed"
 ```
 
-The Windows executable is written to `src-tauri/target/release/oluza-shell.exe`. The current-user NSIS installer is written to `src-tauri/target/release/bundle/nsis/`. The installer is unsigned. It installs WebView2 using the official bootstrapper if the runtime is missing (network access is required in that case).
+`npm run release` needs the update-signing key at `D:\dev\keys\oluza-shell-updater.key` and its password in `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Without `--notes` it takes the version's section from `CHANGELOG.md`. To build an installer without signing an update, use `npx tauri build`.
+
+The Windows executable is written to `src-tauri/target/release/oluza-shell.exe`. The current-user NSIS installer is written to `src-tauri/target/release/bundle/nsis/`. `release\` receives the installer, its `.sig` and `latest.json`, ready to publish in [oluza-shell-releases](https://github.com/saleh0x1/oluza-shell-releases). The installer has no Windows code signature. It installs WebView2 using the official bootstrapper if the runtime is missing (network access is required in that case).
 
 ## Features
 
@@ -103,6 +106,12 @@ Terminal output history is limited to 512 KiB per process in Rust and 5,000 scro
 
 PowerShell sessions use `-NoProfile` for predictable startup. Set up any preferred environment in the shell or project command. Project commands run as a single noninteractive shell invocation and exit with the command's exit code.
 
+## Updates
+
+OLUZA Shell looks for a new version at most once a day when it starts. **Settings & Security → Updates** has a "Check for updates" button and a switch that turns the automatic check off. A new version shows with its notes, and nothing is installed until you choose "Install and restart". If anything is running, the app first lists what will stop.
+
+Every update is verified against a public key built into the app, and its signature must name the version it claims to be. See [the threat model](docs/security/threat-model.md).
+
 ## Development checks
 
 ```powershell
@@ -136,6 +145,8 @@ The smoke test launches the debug app with an isolated project store (`OLUZA_SHE
 `node scripts/capture-screenshots.mjs <outDir> <suffix>` (same prerequisites as the smoke test) regenerates the documentation screenshots from the real app.
 
 `npm run dev` alone is a browser preview. Native actions remain unavailable there and a preview banner explains how to launch the desktop runtime.
+
+`npm run test:update` runs the debug app against a fake 1.0.1 on a local server (`OLUZA_SHELL_UPDATE_URL` and `OLUZA_SHELL_UPDATE_PUBKEY`, in debug builds only) and signs with throwaway keys. It checks that the update is found, verified and offered, that a tampered file and wrong signatures are refused, and that the daily limit and the switch work. It never installs anything.
 
 After `npm run release`, `npm run test:release` checks the packaged executable without Vite. It opens the normal project store read-only, executes a harmless output command in its own session, captures the interface, and closes its test window. It never launches saved projects or changes their definitions.
 
@@ -182,6 +193,7 @@ src-tauri/src/
   storage.rs               Project validation, versioned projects.json and migration
   monitor.rs               System and whole-project-tree resource samples, adaptive rate
   security.rs              Windows elevation detection and permission checks
+  updates.rs               Signed update check, download and install
   admin.rs                 UAC host, authenticated named pipe, remote terminal transport
   models.rs                Serialized IPC data contracts (typed status, permission, ...)
 ```

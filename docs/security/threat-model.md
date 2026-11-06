@@ -44,7 +44,7 @@ Malware already running as the same user is out of scope, except where it could 
 | `get_project_history` | `project_id` | Map lookup only |
 | `rename_session`, `close_session`, `write_terminal`, `resize_terminal`, `get_output`, `attach_output`, `detach_output`, `ack_output` | `id` | Map lookup only |
 | `update_session_layout` | session ids | Matched against live sessions in `compose` |
-| `open_diagnostics_folder`, `bootstrap`, `get_settings`, `refresh_shells`, `restore_sessions`, `set_monitor_active` | none | Nothing to validate |
+| `open_diagnostics_folder`, `bootstrap`, `get_settings`, `refresh_shells`, `restore_sessions`, `set_monitor_active`, `check_for_updates`, `pending_update`, `download_update`, `install_update` | none | Nothing to validate |
 
 `create_session`, `save_project` and `save_settings` accept folders anywhere on the machine, UNC shares included, because the user chose them. A terminal can reach all of those anyway. What they refuse is a path that isn't what it looks like.
 
@@ -105,17 +105,22 @@ The app can type into an elevated shell. That is the feature: the user approved 
 | A file holds a secret's value | Refused, and the error names no value |
 | A saved command | `projects.json` holds commands the app runs on Start. Anything that can write that file can already run code as the user |
 
-### 7. The updater (part D, not built yet)
+### 7. The updater
 
-**Who's on the other side:** a public release repository and the network. This boundary doesn't exist in the app yet. Part D must meet these requirements, and this section must be rewritten when it ships.
+**Who's on the other side:** the public repository `saleh0x1/oluza-shell-releases` and the network between it and the app. The manifest, `latest.json`, is not signed and is trusted for nothing except where to look. Only the signature decides what runs.
 
-| Threat | Requirement |
+| Threat | Mitigation |
 | --- | --- |
-| A tampered or substituted update | Verify every update against the public key in `tauri.conf.json`. A bad signature is refused |
-| The signing key leaks | Key stored outside the repo, and its password only in an environment variable. Neither committed, printed nor logged |
-| A malicious update URL | The endpoint is fixed. The override is compiled into debug builds only |
-| An install the user didn't choose | Never silent. Confirmation lists what will stop |
-| Downgrade to a vulnerable version | Only a higher version is offered |
+| A tampered or substituted file | `Update::download` verifies it against the public key in `tauri.conf.json`, and `Update::install` verifies it again. `test:update` shows a changed byte and another key's signature being refused, and neither can then be installed |
+| A manifest pairs a new version number with an old, validly signed file | `requireSignedVersion` is on: the version in the signature must equal the version announced. `test:update` covers this |
+| A downgrade or a preview is offered | `is_newer` accepts only a higher release with no pre-release or build part |
+| The signing key leaks | Key at `D:\dev\keys\oluza-shell-updater.key`, outside the repo and encrypted. Its password comes only from `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. `scripts/release.mjs` hands the key to the build through its environment, and prints neither |
+| The window picks what runs | The window has **no updater permission**. Four commands take no arguments: `check_for_updates`, `pending_update`, `download_update`, `install_update`. The plugin's own commands stay denied |
+| A shipped build is pointed elsewhere | The endpoint is fixed. `OLUZA_SHELL_UPDATE_URL`, `OLUZA_SHELL_UPDATE_PUBKEY` and plain http exist only under `debug_assertions`, so optimized builds have no code for them |
+| An install the user didn't choose | Automatic checks only look, at most once a day, and can be turned off. Installing takes a click, and a confirmation listing what will stop if anything is running |
+| Release notes carry markup | Shown as text, capped at 8,192 characters |
+| An update stops sessions without cleanup | Install ends the process with `exit`, skipping the normal exit path, so `on_before_exit` saves the layout and shuts the engine down first |
+| A check reveals use of the app | Each check is one HTTPS request to GitHub, which sees the IP address and the time. Turning off automatic checks stops that |
 
 ## Attack surface
 
@@ -138,7 +143,9 @@ The app can type into an elevated shell. That is the feature: the user approved 
 
 There's no `core:default`, and no file system, shell, HTTP or opener permission. `withGlobalTauri` is off.
 
-The 27 app commands in `lib.rs` are all available to `main`. All are called from `src/api.ts`, except `get_output`, which only the smoke tests and `measure-startup.mjs` use. It stays: it returns what `attach_output` already gives the window, and removing it would break those tests.
+No updater permission is granted: the plugin's commands aren't reachable from the window, and update work goes through the app's own commands below.
+
+The 31 app commands in `lib.rs` are all available to `main`. All are called from `src/api.ts`, except `get_output`, which only the smoke tests and `measure-startup.mjs` use. It stays: it returns what `attach_output` already gives the window, and removing it would break those tests.
 
 ### CSP
 
@@ -149,7 +156,7 @@ The 27 app commands in `lib.rs` are all available to `main`. All are called from
 | `style-src` | `'self' 'unsafe-inline'` | xterm's renderer creates `<style>` elements at run time for cell sizes and theme colors, so inline styles can't be dropped. Style can't run script under this policy |
 | `img-src` | `'self'` | The app's icon. **Removed in this review:** `asset:` and `http://asset.localhost`; the asset protocol isn't enabled and nothing used it |
 | `font-src` | `'self'` | The bundled Space Grotesk font |
-| `connect-src` | `ipc: http://ipc.localhost` | Tauri IPC. No other network access |
+| `connect-src` | `ipc: http://ipc.localhost` | Tauri IPC. The window has no other network access; update requests come from the Rust side |
 | `object-src`, `frame-src` | `'none'` | No plugins, no frames |
 | `base-uri` | `'self'` | A `<base>` tag can't redirect relative URLs |
 | `form-action` | `'none'` | **Added in this review.** The app submits no forms, and this directive doesn't fall back to `default-src` |
@@ -176,7 +183,7 @@ The CSP and capability changes are confirmed by reading the code and the built b
 Run 2026-11-06.
 
 - **npm:** `npm audit --omit=dev` found 0 vulnerabilities.
-- **Rust:** `cargo-audit` **has not been run.** Downloading its prebuilt binary was blocked in the session that did this review, so `src-tauri/Cargo.lock` (483 registry packages) was compared by script against the text of [advisory-db](https://github.com/rustsec/advisory-db) at `309392b`. That found no vulnerabilities and the 5 informational advisories below. Run the real tool before release:
+- **Rust:** `cargo-audit` **has not been run.** Downloading its prebuilt binary was blocked in the session that did this review, so `src-tauri/Cargo.lock` (526 registry packages) was compared by script against the text of [advisory-db](https://github.com/rustsec/advisory-db) at `309392b`. That found no vulnerabilities and the 5 informational advisories below. Run the real tool before release:
 
   ```
   D:\dev\tools\cargo-audit.exe audit --file src-tauri\Cargo.lock
@@ -202,6 +209,8 @@ All five are locked for Tauri's Linux targets; `cargo tree --target x86_64-pc-wi
 | The live terminal isn't redacted | It shows exactly what programs print. Redacting it would also rewrite output the user needs to see |
 | Secrets under 6 characters aren't masked in run logs | Masking short strings would corrupt ordinary output |
 | A paste over about 2 MiB ends an elevated session | From reading the code, not from a test: `send` refuses the frame and the connection closes. This fails closed, with no effect on privileges |
+| The real installer path hasn't run end to end | `test:update` stops before `install_update`, so the passive NSIS update, the restart and the `on_before_exit` cleanup are confirmed by reading the code only. Update a real installed copy before relying on them |
+| A very large file is held in memory while it's verified | The URL comes from the manifest, which is unsigned, and the plugin offers no size limit. It costs memory, not integrity: nothing runs unless the signature holds |
 | The tab of a shell in a UNC folder keeps showing its previous folder | The cost of not trusting a UNC path from output |
 | A project with `..` in its folder stops starting until it's edited | Such a path can't come from the picker, only from typing it or editing the file |
 
@@ -258,7 +267,7 @@ Every block in `src-tauri/src`, generated from the source at this commit. "Test"
 | `job.rs:297` | `OpenProcess` | OpenProcess has no memory preconditions. |
 | `job.rs:302` | `OwnedHandle::from_raw_handle` | valid handle owned by us. |
 | `job.rs:305` | `GetExitCodeProcess` | valid handle and writable u32. |
-| `lib.rs:416` | block | both buffers are NUL-terminated UTF-16 and outlive the call. |
+| `lib.rs:458` | block | both buffers are NUL-terminated UTF-16 and outlive the call. |
 | `ports.rs:184` | block | `buffer` is writable for `bytes` bytes and aligned for the table, whose fields are all 32 bits or byte arrays; `bytes` is writable. |
 | `pty/win.rs:70` | `CreatePipe` | both out-pointers are valid for writes; null security attributes make the handles non-inheritable; 0 asks for the default buffer size. |
 | `pty/win.rs:74` | block | CreatePipe succeeded, so both are new handles owned only by us. |
