@@ -98,7 +98,11 @@ function EnvironmentRow({
         disabled={disabled}
         onChange={(secret) =>
           // A stored value can't be shown, so turning it off starts empty.
-          onChange({ secret, value: row.isSet ? '' : row.value, replacing: false })
+          onChange({
+            secret,
+            value: row.isSet ? '' : row.value,
+            replacing: false,
+          })
         }
       />
       <IconButton
@@ -120,7 +124,7 @@ function ProjectDialog({
   project: Project | null;
   onClose: () => void;
 }) {
-  const { shells } = useWorkspace();
+  const { shells, settings } = useWorkspace();
   const [name, setName] = useState(project?.name ?? '');
   const [directory, setDirectory] = useState(project?.directory ?? '');
   const [command, setCommand] = useState(project?.command ?? '');
@@ -255,7 +259,11 @@ function ProjectDialog({
         <fieldset>
           <legend>Shell</legend>
           <div className="segmented">
-            {shellChoices(shells, project?.shell).map((item) => (
+            {shellChoices(
+              shells,
+              project?.shell,
+              settings.showToolWslDistributions,
+            ).map((item) => (
               <button
                 type="button"
                 key={item.id}
@@ -525,7 +533,11 @@ function LogsDialog({
       })
       .catch((error) => {
         if (!cancelled)
-          setSaved({ logId: selectedLogId, text: '', error: errorMessage(error) });
+          setSaved({
+            logId: selectedLogId,
+            text: '',
+            error: errorMessage(error),
+          });
       });
     return () => {
       cancelled = true;

@@ -11,7 +11,7 @@ import {
 import { desktop } from '../api';
 import { workspace, useWorkspace } from '../workspace';
 import type { Layout, Permission, Shell } from '../types';
-import { shellDetail, shellLabel } from '../types';
+import { shellChoices, shellDetail, shellLabel } from '../types';
 import { Kbd, ShellIcon } from './ui';
 
 export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
@@ -69,7 +69,7 @@ export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
       <div className="menu-group">
         <h3 className="menu-label">Shell</h3>
         <div className="shell-cards">
-          {shells.map((item) => (
+          {shellChoices(shells, undefined, settings.showToolWslDistributions).map((item) => (
             <button
               key={item.id}
               className={`shell-card ${shell === item.id ? 'chosen' : ''}`}

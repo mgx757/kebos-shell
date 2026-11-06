@@ -1697,7 +1697,8 @@ kbd {
   color: var(--amber);
 }
 .palette-input {
-  width: 100%;
+  width: calc(100% - 48px);
+  margin: 16px 24px 0;
   height: 40px;
   padding: 0 12px;
   border: 1px solid var(--line-2);
@@ -1713,7 +1714,7 @@ kbd {
 .palette-list {
   max-height: 340px;
   margin: 10px 0 0;
-  padding: 0;
+  padding: 0 16px 16px;
   overflow-y: auto;
   list-style: none;
 }

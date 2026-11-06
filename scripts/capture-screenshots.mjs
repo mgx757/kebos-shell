@@ -68,6 +68,24 @@ try {
   await page.setViewportSize({ width: 860, height: 600 });
   await shot('min-size-projects');
   await page.setViewportSize({ width: 1340, height: 850 });
+  await page.keyboard.press('Control+Shift+P');
+  await page.getByRole('combobox', { name: 'Search commands' }).waitFor();
+  await shot('palette');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Add project', exact: true }).first().click();
+  await page.getByLabel('Project name').fill('Environment demo');
+  await page.getByLabel('Launch command').fill('npm run dev');
+  for (const [name, value, secret] of [['NODE_ENV', 'development', false], ['API_TOKEN', 'not-a-real-secret', true]]) {
+    await page.getByRole('button', { name: 'Add variable' }).click();
+    await page.getByLabel('Variable name').last().fill(name);
+    if (secret) await page.getByRole('switch', { name: `Secret ${name}` }).click();
+    await page.getByLabel(`Value of ${name}`).fill(value);
+  }
+  await page.getByRole('group', { name: 'Environment' }).scrollIntoViewIfNeeded();
+  await shot('project-environment');
+  await page.keyboard.press('Escape');
+
   await page.getByRole('button', { name: 'Settings & Security', exact: true }).click();
   await shot('settings');
   await page.setViewportSize({ width: 860, height: 600 });

@@ -132,6 +132,7 @@ export interface Settings {
   defaultDirectory: string;
   loadPowershellProfile: boolean;
   restoreSessions: boolean;
+  showToolWslDistributions: boolean;
 }
 export const defaultSettings: Settings = {
   fontSize: 13,
@@ -140,6 +141,7 @@ export const defaultSettings: Settings = {
   defaultDirectory: '',
   loadPowershellProfile: false,
   restoreSessions: true,
+  showToolWslDistributions: false,
 };
 /** One shell the back end looked for. */
 export interface ShellEntry {
@@ -188,11 +190,25 @@ export const shellDetail = (shell: Shell) => {
 /** What the prompt of a command looks like in this shell. */
 export const shellPrompt = (shell: Shell) =>
   shell === 'powershell' || shell === 'pwsh' ? '>' : '$';
-/** Shells to choose from: the detected list, plus `keep` if it is not on it. */
-export const shellChoices = (shells: ShellEntry[], keep?: Shell) =>
-  !keep || shells.some((s) => s.id === keep)
-    ? shells
-    : [...shells, { id: keep, label: shellLabel(keep), available: false }];
+/** WSL distributions that a tool owns (podman, Docker Desktop, Rancher Desktop). */
+export const isToolDistribution = (shell: Shell) =>
+  /^wsl:(podman-machine|docker-desktop|rancher-desktop)/i.test(shell);
+/**
+ * Shells to choose from: the detected list, minus tool distributions unless
+ * `showTool` is on, plus `keep` (a shell already in use) if it is not on it.
+ */
+export const shellChoices = (
+  shells: ShellEntry[],
+  keep?: Shell,
+  showTool = false,
+) => {
+  const shown = shells.filter(
+    (s) => showTool || s.id === keep || !isToolDistribution(s.id),
+  );
+  return !keep || shown.some((s) => s.id === keep)
+    ? shown
+    : [...shown, { id: keep, label: shellLabel(keep), available: false }];
+};
 export const formatMemory = (bytes: number) => {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
   return bytes >= 1024 ** 3

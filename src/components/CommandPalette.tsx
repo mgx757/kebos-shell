@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { Layout } from '../types';
+import { shellChoices } from '../types';
 import { workspace, useWorkspace } from '../workspace';
 import { Modal } from './ui';
 
@@ -18,11 +19,16 @@ const LAYOUTS: [Layout, string][] = [
 ];
 
 function useCommands(): Command[] {
-  const { shells, sessions, projects, panes, focusedPane } = useWorkspace();
+  const { shells, sessions, projects, panes, focusedPane, settings } =
+    useWorkspace();
   return useMemo(() => {
     const active = panes[focusedPane];
     const current = sessions.find((s) => s.id === active && !s.projectId);
-    const commands: Command[] = shells
+    const commands: Command[] = shellChoices(
+      shells,
+      undefined,
+      settings.showToolWslDistributions,
+    )
       .filter((shell) => shell.available)
       .map((shell) => ({
         id: `new-${shell.id}`,
@@ -82,7 +88,7 @@ function useCommands(): Command[] {
       },
     );
     return commands;
-  }, [shells, sessions, projects, panes, focusedPane]);
+  }, [shells, sessions, projects, panes, focusedPane, settings]);
 }
 
 /** Every word typed has to appear in the command, in any order. */

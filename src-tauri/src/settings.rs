@@ -14,7 +14,8 @@ use std::{
 };
 
 /// The `settings.json` schema this version reads and writes.
-pub const SCHEMA_VERSION: u32 = 1;
+/// Version 2 added `showToolWslDistributions`; version 1 files load with it off.
+pub const SCHEMA_VERSION: u32 = 2;
 
 const FONT_SIZE: std::ops::RangeInclusive<u32> = 10..=24;
 const SCROLLBACK: std::ops::RangeInclusive<u32> = 1_000..=100_000;
@@ -29,6 +30,9 @@ pub struct Settings {
     pub default_directory: String,
     pub load_powershell_profile: bool,
     pub restore_sessions: bool,
+    /// Show WSL distributions that belong to tools (podman, Docker, Rancher).
+    #[serde(default)]
+    pub show_tool_wsl_distributions: bool,
 }
 
 impl Default for Settings {
@@ -40,6 +44,7 @@ impl Default for Settings {
             default_directory: String::new(),
             load_powershell_profile: false,
             restore_sessions: true,
+            show_tool_wsl_distributions: false,
         }
     }
 }
@@ -174,7 +179,8 @@ mod tests {
                 "defaultShell": "powershell",
                 "defaultDirectory": "",
                 "loadPowershellProfile": false,
-                "restoreSessions": true
+                "restoreSessions": true,
+                "showToolWslDistributions": false
             })
         );
         assert!(!file.exists());
@@ -194,6 +200,7 @@ mod tests {
                 default_directory: format!("  {}  ", root.display()),
                 load_powershell_profile: true,
                 restore_sessions: false,
+                show_tool_wsl_distributions: true,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -264,12 +271,32 @@ mod tests {
     fn a_file_from_a_newer_app_is_preserved_and_never_written() {
         let root = folder();
         let file = root.join("settings.json");
-        let newer = r#"{"schemaVersion":2,"settings":{"future":true}}"#;
+        let newer = r#"{"schemaVersion":3,"settings":{"future":true}}"#;
         fs::write(&file, newer).unwrap();
         let mut store = SettingsStore::open(file.clone());
         assert!(store.load_error.clone().unwrap().contains("newer version"));
         assert!(store.save(Settings::default()).is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), newer);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_1_file_loads_with_tool_distributions_hidden() {
+        let root = folder();
+        let file = root.join("settings.json");
+        fs::write(
+            &file,
+            r#"{"schemaVersion":1,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true}}"#,
+        )
+        .unwrap();
+        let mut store = SettingsStore::open(file.clone());
+        assert_eq!(store.load_error, None);
+        assert_eq!(store.settings.font_size, 15);
+        assert!(!store.settings.show_tool_wsl_distributions);
+        store.save(store.settings.clone()).unwrap();
+        assert!(fs::read_to_string(&file)
+            .unwrap()
+            .contains("\"schemaVersion\": 2"));
         fs::remove_dir_all(root).unwrap();
     }
 

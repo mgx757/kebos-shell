@@ -126,7 +126,9 @@ function TerminalSettings() {
             <h3>
               <label htmlFor="setting-shell">Default shell</label>
             </h3>
-            <p>Opened at start-up and by Ctrl Shift T. Applies to new sessions.</p>
+            <p>
+              Opened at start-up and by Ctrl Shift T. Applies to new sessions.
+            </p>
           </div>
           <select
             id="setting-shell"
@@ -137,8 +139,14 @@ function TerminalSettings() {
             }
           >
             {shellChoices(shells, settings.defaultShell).map((shell) => (
-              <option key={shell.id} value={shell.id} disabled={!shell.available}>
-                {shell.available ? shell.label : `${shell.label} (Not installed)`}
+              <option
+                key={shell.id}
+                value={shell.id}
+                disabled={!shell.available}
+              >
+                {shell.available
+                  ? shell.label
+                  : `${shell.label} (Not installed)`}
               </option>
             ))}
           </select>
@@ -195,6 +203,22 @@ function TerminalSettings() {
             label="Restore sessions"
             checked={settings.restoreSessions}
             onChange={(restoreSessions) => save({ restoreSessions })}
+          />
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>Show tool WSL distributions</h3>
+            <p>
+              Also list distributions that Podman, Docker Desktop and Rancher
+              Desktop create for themselves.
+            </p>
+          </div>
+          <Switch
+            label="Show tool WSL distributions"
+            checked={settings.showToolWslDistributions}
+            onChange={(showToolWslDistributions) =>
+              save({ showToolWslDistributions })
+            }
           />
         </div>
       </div>
