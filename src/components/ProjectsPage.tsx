@@ -426,6 +426,24 @@ function runNote(run: ProjectLogRun) {
     : code;
 }
 
+function PortLink({ port }: { port: number }) {
+  const url = `http://localhost:${port}`;
+  return (
+    <a
+      className="link-button"
+      href={url}
+      onClick={(event) => {
+        event.preventDefault();
+        api
+          .openUrl(url)
+          .catch((error) => workspace.notify(errorMessage(error), true));
+      }}
+    >
+      localhost:{port}
+    </a>
+  );
+}
+
 function RestartNotice({ session }: { session: Session }) {
   const [now, setNow] = useState(() => Date.now());
   const waiting = session.restartState === 'waiting';
@@ -844,22 +862,35 @@ export default function ProjectsPage() {
                         {project.directory}
                       </div>
                     </div>
-                    <Badge
-                      tone={
-                        isRunning
-                          ? 'success'
+                    <span className="project-badges">
+                      {isRunning && session?.readiness ? (
+                        <Badge
+                          tone={
+                            session.readiness === 'ready'
+                              ? 'success'
+                              : 'warning'
+                          }
+                        >
+                          {session.readiness === 'ready' ? 'Ready' : 'Starting'}
+                        </Badge>
+                      ) : null}
+                      <Badge
+                        tone={
+                          isRunning
+                            ? 'success'
+                            : isWaiting
+                              ? 'warning'
+                              : 'neutral'
+                        }
+                      >
+                        <i />
+                        {isRunning
+                          ? 'Running'
                           : isWaiting
-                            ? 'warning'
-                            : 'neutral'
-                      }
-                    >
-                      <i />
-                      {isRunning
-                        ? 'Running'
-                        : isWaiting
-                          ? 'Restarting'
-                          : 'Stopped'}
-                    </Badge>
+                            ? 'Restarting'
+                            : 'Stopped'}
+                      </Badge>
+                    </span>
                   </header>
                   <div className="project-command">
                     <span className="command-prefix">
@@ -922,6 +953,18 @@ export default function ProjectsPage() {
                       <div>
                         <dt>Processes</dt>
                         <dd>{metric ? metric.processCount : '—'}</dd>
+                      </div>
+                    ) : null}
+                    {isRunning ? (
+                      <div className="project-ports">
+                        <dt>Ports</dt>
+                        <dd>
+                          {metric?.ports.length
+                            ? metric.ports.map((port) => (
+                                <PortLink port={port} key={port} />
+                              ))
+                            : '—'}
+                        </dd>
                       </div>
                     ) : null}
                   </dl>

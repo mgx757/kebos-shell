@@ -35,6 +35,8 @@ export interface Session {
   restartAt: number | null;
   /** The folder the shell last reported; absent until it reports one. */
   cwd?: string;
+  /** Absent for interactive and WSL sessions. */
+  readiness?: 'starting' | 'ready';
 }
 
 /** The tabs and panels, as `update_session_layout` receives them. */
@@ -106,6 +108,7 @@ export interface ProjectResource {
   cpu: number;
   memory: number;
   processCount: number;
+  ports: number[];
 }
 export interface Resources {
   cpu: number;

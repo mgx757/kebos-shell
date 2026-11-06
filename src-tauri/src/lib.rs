@@ -18,6 +18,7 @@ mod job;
 mod logs;
 mod models;
 mod monitor;
+mod ports;
 mod pty;
 mod restart;
 mod secrets;
@@ -298,10 +299,14 @@ pub fn run() {
                 &data,
                 home.to_string_lossy().into(),
                 // Output reaches the window through attach_output channels only.
-                Arc::new(move |event| {
-                    if let EngineEvent::Changed(session) = event {
+                Arc::new(move |event| match event {
+                    EngineEvent::Changed(session) => {
                         let _ = handle.emit_to("main", "session-changed", session);
                     }
+                    EngineEvent::Notice(text) => {
+                        let _ = handle.emit_to("main", "notice", text);
+                    }
+                    EngineEvent::Output(_) => {}
                 }),
             )
             .map_err(std::io::Error::other)?;

@@ -2,11 +2,13 @@
 //! project trees (from their Job Objects), plus global CPU and memory, and
 //! counts the system's processes with one cheap call. It samples every 2 s
 //! while the window is visible and every 10 s while it is hidden or minimized.
+//! While visible it also checks listening ports between samples, which keeps a
+//! new port within 2 s of opening however long a sample takes.
 //! Restart decisions never depend on it: they come from the exit hook.
 use crate::{
-    engine::{now, Engine},
-    models::{ProjectResource, ResourceSnapshot, SessionStatus},
-    threads,
+    engine::{now, Engine, TreeUsage},
+    models::{ProjectResource, ResourceSnapshot, SessionInfo, SessionStatus},
+    ports, threads,
 };
 use parking_lot::{Condvar, Mutex};
 use std::{
@@ -18,6 +20,7 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 pub const VISIBLE_INTERVAL: Duration = Duration::from_secs(2);
 pub const HIDDEN_INTERVAL: Duration = Duration::from_secs(10);
+const PORT_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Share of the whole machine used by `cpu_time` over `wall`, in percent.
 fn cpu_percent(cpu_time: Duration, wall: Duration, cpus: usize) -> f32 {
@@ -52,12 +55,12 @@ impl MonitorControl {
         }
     }
 
-    /// Sleeps one interval, or until the window becomes visible.
+    /// Sleeps until the next check, or until the window becomes visible.
     fn sleep(&self) {
         let mut active = self.active.lock();
         let was_active = *active;
         let interval = if was_active {
-            VISIBLE_INTERVAL
+            PORT_INTERVAL
         } else {
             HIDDEN_INTERVAL
         };
@@ -86,9 +89,15 @@ pub fn start(
             }
             // One failed sample is reported and skipped; sampling goes on.
             if threads::catch("the resource monitor", || {
-                let data = sampler.sample(&engine);
-                *snapshot.lock() = data.clone();
-                emit(data);
+                let data = if sampler.due() {
+                    Some(sampler.sample(&engine))
+                } else {
+                    sampler.refresh_ports(&engine, &snapshot)
+                };
+                if let Some(data) = data {
+                    *snapshot.lock() = data.clone();
+                    emit(data);
+                }
             })
             .is_err()
             {
@@ -101,10 +110,55 @@ pub fn start(
     Ok(control)
 }
 
+type RunningProject = (SessionInfo, Option<TreeUsage>);
+
+/// Linux processes can't be measured from Windows: the UI shows "—".
+fn running_projects(engine: &Engine) -> Vec<RunningProject> {
+    engine
+        .list()
+        .into_iter()
+        .filter(|s| {
+            s.status == SessionStatus::Running && s.project_id.is_some() && !s.shell.is_wsl()
+        })
+        .map(|s| {
+            let tree = engine.tree_usage(&s.id);
+            (s, tree)
+        })
+        .collect()
+}
+
+/// The ports of each running project that has any. A project that does becomes
+/// ready, and its ports are remembered for the next start.
+fn observe_ports(engine: &Engine, running: &[RunningProject]) -> HashMap<String, Vec<u16>> {
+    if running.is_empty() {
+        return HashMap::new();
+    }
+    let listeners = ports::listeners().unwrap_or_else(|error| {
+        tracing::debug!(%error, "could not read the listening ports");
+        vec![]
+    });
+    running
+        .iter()
+        .filter_map(|(session, tree)| {
+            let project_id = session.project_id.as_ref()?;
+            let mut pids: Vec<u32> = session.pid.into_iter().collect();
+            pids.extend(tree.iter().flat_map(|t| t.pids.iter().copied()));
+            let held = ports::held_by(&listeners, &pids);
+            if held.is_empty() {
+                return None;
+            }
+            engine.mark_ready(&session.id);
+            engine.ports.record(project_id, &session.id, &held);
+            Some((project_id.clone(), ports::numbers(&held)))
+        })
+        .collect()
+}
+
 struct Sampler {
     system: System,
     /// Last (cumulative job CPU time, sample instant) per session.
     previous: HashMap<String, (Duration, Instant)>,
+    last_sample: Option<Instant>,
 }
 
 impl Sampler {
@@ -112,26 +166,50 @@ impl Sampler {
         Self {
             system: System::new(),
             previous: HashMap::new(),
+            last_sample: None,
         }
     }
 
+    fn due(&self) -> bool {
+        self.last_sample
+            .is_none_or(|at| at.elapsed() >= VISIBLE_INTERVAL)
+    }
+
+    /// The latest snapshot with new port lists, or `None` if no list changed.
+    /// A port of a project that has no row yet takes a full sample, to add it.
+    fn refresh_ports(
+        &mut self,
+        engine: &Engine,
+        snapshot: &Mutex<ResourceSnapshot>,
+    ) -> Option<ResourceSnapshot> {
+        let mut found = observe_ports(engine, &running_projects(engine));
+        let mut data = snapshot.lock().clone();
+        let mut changed = false;
+        for project in &mut data.projects {
+            let ports = found.remove(&project.project_id).unwrap_or_default();
+            if project.ports != ports {
+                project.ports = ports;
+                changed = true;
+            }
+        }
+        if !found.is_empty() {
+            return Some(self.sample(engine));
+        }
+        changed.then_some(data)
+    }
+
     fn sample(&mut self, engine: &Engine) -> ResourceSnapshot {
-        let Self { system, previous } = self;
+        let Self {
+            system,
+            previous,
+            last_sample,
+        } = self;
         // The job's PIDs are read before the processes are refreshed, so every
         // PID in a tree has fresh figures when its memory is summed.
         let sampled = Instant::now();
-        let running: Vec<_> = engine
-            .list()
-            .into_iter()
-            // Linux processes can't be measured from Windows: the UI shows "—".
-            .filter(|s| {
-                s.status == SessionStatus::Running && s.project_id.is_some() && !s.shell.is_wsl()
-            })
-            .map(|s| {
-                let tree = engine.tree_usage(&s.id);
-                (s, tree)
-            })
-            .collect();
+        *last_sample = Some(sampled);
+        let running = running_projects(engine);
+        let mut found = observe_ports(engine, &running);
         let mut pids: Vec<Pid> = running
             .iter()
             .flat_map(|(session, tree)| {
@@ -156,6 +234,7 @@ impl Sampler {
             .filter_map(|(session, tree)| {
                 let project_id = session.project_id.as_ref()?;
                 let pid = session.pid?;
+                let ports = found.remove(project_id).unwrap_or_default();
                 let main = system.process(Pid::from_u32(pid))?;
                 // Whole-tree numbers come from the session's Job Object. Without one
                 // (or if it can't be queried) only the main process is measured.
@@ -167,6 +246,7 @@ impl Sampler {
                         cpu: main.cpu_usage() / cpus as f32,
                         memory: main.memory(),
                         process_count: 1,
+                        ports,
                     });
                 };
                 let cpu = match previous.insert(session.id.clone(), (tree.cpu_time, sampled)) {
@@ -189,6 +269,7 @@ impl Sampler {
                     cpu,
                     memory,
                     process_count: tree.pids.len(),
+                    ports,
                 })
             })
             .collect();
@@ -304,6 +385,88 @@ mod tests {
             })
         );
         engine.shutdown();
+    }
+
+    /// Runs a project that listens on a free port and writes its number to a
+    /// file, then checks the port shows within 2 s of the file appearing.
+    #[cfg(windows)]
+    fn port_is_detected_within_two_seconds(address: &str, project: &str) {
+        use crate::models::Readiness;
+        let changes = Arc::new(Mutex::new(Vec::new()));
+        let seen = changes.clone();
+        let engine = Engine::new(Arc::new(move |event| {
+            if let crate::engine::EngineEvent::Changed(session) = event {
+                seen.lock().push(session.readiness);
+            }
+        }));
+        let snapshot = Arc::new(Mutex::new(ResourceSnapshot::default()));
+        start(&engine, snapshot.clone(), |_| {}).unwrap();
+        // The promise is about a running monitor; its first sample is the slowest.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while snapshot.lock().sampled_at == 0 {
+            assert!(Instant::now() < deadline, "the monitor never sampled");
+            thread::sleep(Duration::from_millis(10));
+        }
+        let file = std::env::temp_dir().join(format!("oluza-port-{}", uuid::Uuid::new_v4()));
+        let command = format!(
+            "$l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::{address}, 0); \
+             $l.Start(); Set-Content -LiteralPath '{}' $l.LocalEndpoint.Port; Start-Sleep 60",
+            file.display()
+        );
+        let root = std::env::temp_dir().to_string_lossy().into_owned();
+        let session = engine
+            .spawn(
+                Shell::Powershell,
+                &root,
+                Some(&command),
+                Some(project.into()),
+                None,
+            )
+            .unwrap();
+        assert_eq!(session.readiness, Some(Readiness::Starting));
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let port: u16 = loop {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            if let Ok(port) = text.trim().parse() {
+                break port;
+            }
+            assert!(Instant::now() < deadline, "the listener never started");
+            thread::sleep(Duration::from_millis(10));
+        };
+        let opened = Instant::now();
+        let listed = || {
+            snapshot
+                .lock()
+                .projects
+                .iter()
+                .any(|p| p.project_id == project && p.ports == [port])
+        };
+        while !listed() {
+            let waited = opened.elapsed();
+            assert!(waited <= Duration::from_secs(2), "{waited:?}");
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            engine.list()[0].readiness,
+            Some(Readiness::Ready),
+            "ready flips with the first port"
+        );
+        assert!(changes.lock().contains(&Some(Readiness::Ready)));
+        assert_eq!(engine.ports.recall(project).unwrap().0, [port]);
+        engine.shutdown();
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_ipv4_listener_is_detected_and_makes_the_project_ready() {
+        port_is_detected_within_two_seconds("Loopback", "port-v4");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_ipv6_listener_is_detected_and_makes_the_project_ready() {
+        port_is_detected_within_two_seconds("IPv6Loopback", "port-v6");
     }
 
     #[test]

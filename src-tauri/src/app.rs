@@ -8,6 +8,7 @@ use crate::{
         AppInfo, AttachedOutput, Bootstrap, EnvVar, Permission, Project, ResourceSnapshot, Restart,
         SessionInfo, SessionStatus, Shell,
     },
+    ports,
     restart::{Host, Policy, Supervisor},
     secrets, security,
     session_layout::{Arrangement, LayoutFile, RestoredLayout},
@@ -402,6 +403,7 @@ impl AppState {
             ));
         }
         self.supervisor.cancel(id);
+        self.engine.ports.forget(id);
         let names = self
             .store
             .lock()
@@ -469,6 +471,7 @@ impl AppState {
             ));
         }
         let options = self.project_options(&project)?;
+        let port_warning = self.port_warning(id, &old);
         // Spawn before removing the previous run so failed launches preserve its logs.
         let session = self.engine.spawn_with(
             project.shell,
@@ -482,7 +485,22 @@ impl AppState {
             let _ = self.engine.close(&previous.id);
         }
         tracing::info!(project = id, session = session.id, "project started");
+        if let Some(warning) = port_warning {
+            self.engine.notice(warning);
+        }
         Ok(session)
+    }
+
+    /// Whether a port from the project's previous run is held by something else.
+    /// Processes of that run don't count, even while they are still exiting.
+    fn port_warning(&self, id: &str, old: &[SessionInfo]) -> Option<String> {
+        let (ports, mut own) = self.engine.ports.recall(id)?;
+        own.extend(
+            old.iter()
+                .filter_map(|s| self.engine.tree_usage(&s.id))
+                .flat_map(|tree| tree.pids),
+        );
+        ports::in_use_warning(&ports, &own)
     }
 
     pub fn start_project(&self, id: &str) -> AppResult<SessionInfo> {

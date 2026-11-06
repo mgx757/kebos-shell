@@ -18,16 +18,32 @@ fn fixture() -> Fixture {
 }
 
 fn fixture_with(policy: Policy) -> Fixture {
+    fixture_with_sink(policy, Arc::new(|_| {}))
+}
+
+fn fixture_with_sink(policy: Policy, sink: EventSink) -> Fixture {
     let root = std::env::temp_dir().join(format!("oluza-app-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(root.join("project")).unwrap();
     let state = AppState::open_with(
         &root.join("data"),
         root.to_string_lossy().into(),
-        Arc::new(|_| {}),
+        sink,
         policy,
     )
     .unwrap();
     Fixture { state, root }
+}
+
+/// A fixture and the notices it sends the user.
+fn fixture_with_notices() -> (Fixture, Arc<Mutex<Vec<String>>>) {
+    let notices = Arc::new(Mutex::new(Vec::new()));
+    let seen = notices.clone();
+    let sink: EventSink = Arc::new(move |event| {
+        if let EngineEvent::Notice(text) = event {
+            seen.lock().push(text);
+        }
+    });
+    (fixture_with_sink(Policy::default(), sink), notices)
 }
 
 impl Fixture {
@@ -557,6 +573,47 @@ fn closing_sessions_on_exit_does_not_empty_the_saved_layout() {
     thread::sleep(Duration::from_millis(1300));
     let text = fs::read_to_string(f.root.join("data/session-layout.json")).unwrap();
     assert!(text.contains(&session.name), "{text}");
+}
+
+#[test]
+fn a_port_held_outside_the_project_warns_and_the_project_still_starts() {
+    let (f, notices) = fixture_with_notices();
+    let project = f.saved("ping -n 30 127.0.0.1", Shell::Cmd, Restart::Never);
+    // This test process stands in for whatever took the port after the last run.
+    let holder = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = holder.local_addr().unwrap().port();
+    let me = std::process::id();
+    let previous_run = ports::Listener { port, pid: me + 1 };
+    let memory = &f.state.engine.ports;
+    memory.record(&project.id, "old", &[previous_run]);
+
+    f.state.start_project(&project.id).unwrap();
+
+    let warning = notices.lock().clone();
+    assert_eq!(warning.len(), 1, "{warning:?}");
+    assert!(
+        warning[0].starts_with(&format!("Port {port} is in use by "))
+            && warning[0].ends_with(&format!(" (PID {me})")),
+        "{warning:?}"
+    );
+    assert!(!warning[0].contains("another process"), "{warning:?}");
+    assert_eq!(f.running(&project.id).len(), 1);
+}
+
+#[test]
+fn a_port_still_held_by_the_previous_run_does_not_warn() {
+    let (f, notices) = fixture_with_notices();
+    let project = f.saved("ping -n 30 127.0.0.1", Shell::Cmd, Restart::Never);
+    let holder = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let exiting = ports::Listener {
+        port: holder.local_addr().unwrap().port(),
+        pid: std::process::id(),
+    };
+    f.state.engine.ports.record(&project.id, "old", &[exiting]);
+
+    f.state.start_project(&project.id).unwrap();
+
+    assert!(notices.lock().is_empty());
 }
 
 #[test]

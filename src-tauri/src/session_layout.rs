@@ -262,6 +262,7 @@ mod tests {
             restart_state: RestartState::Idle,
             restart_at: None,
             cwd: None,
+            readiness: None,
         }
     }
 

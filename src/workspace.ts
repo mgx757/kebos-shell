@@ -176,6 +176,7 @@ export const workspace = {
           scanned = true;
           update({ shells });
         },
+        (notice) => workspace.notify(notice, true),
       );
       const [data, settings] = await Promise.all([
         api.bootstrap(),

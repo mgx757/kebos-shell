@@ -19,9 +19,10 @@ use crate::models::OutputSnapshot;
 pub use output::FrameSink;
 
 use crate::models::{
-    AttachedOutput, Containment, OutputEvent, Permission, RestartState, SessionInfo, SessionStatus,
-    Shell,
+    AttachedOutput, Containment, OutputEvent, Permission, Readiness, RestartState, SessionInfo,
+    SessionStatus, Shell,
 };
+use crate::ports::PortMemory;
 use crate::shell_detect::ShellTable;
 use parking_lot::Mutex;
 use process::Process;
@@ -52,6 +53,8 @@ pub fn now() -> u64 {
 pub enum EngineEvent {
     Output(OutputEvent),
     Changed(SessionInfo),
+    /// A message for the user that isn't tied to a command they are waiting on.
+    Notice(String),
 }
 pub type EventSink = Arc<dyn Fn(EngineEvent) + Send + Sync>;
 
@@ -81,6 +84,8 @@ pub struct Engine {
     logs: Option<Arc<LogStore>>,
     exit_hook: Mutex<Option<ExitHook>>,
     shells: Arc<ShellTable>,
+    /// What each project listened on, written by the resource monitor.
+    pub ports: PortMemory,
 }
 
 /// A session's process ended on its own or because it was stopped.
@@ -103,6 +108,22 @@ impl Engine {
         if let Some(hook) = hook {
             hook(event);
         }
+    }
+
+    /// A project's first port appeared. It stays ready until its next run.
+    pub fn mark_ready(&self, id: &str) {
+        let Ok(process) = self.process(id) else {
+            return;
+        };
+        let mut info = process.info.lock();
+        if info.readiness == Some(Readiness::Starting) {
+            info.readiness = Some(Readiness::Ready);
+            (self.sink)(EngineEvent::Changed(info.clone()));
+        }
+    }
+
+    pub fn notice(&self, text: String) {
+        (self.sink)(EngineEvent::Notice(text));
     }
 
     /// Updates a session's restart fields and tells the UI. `count` is left alone when `None`.
@@ -174,6 +195,7 @@ impl Engine {
             logs,
             exit_hook: Mutex::new(None),
             shells,
+            ports: PortMemory::default(),
         })
     }
 
@@ -283,6 +305,7 @@ impl Engine {
             },
         )?;
         let sequence = self.counter.fetch_add(1, Ordering::Relaxed) + 1;
+        let readiness = (project_id.is_some() && !shell.is_wsl()).then_some(Readiness::Starting);
         let info = SessionInfo {
             id,
             name: name.unwrap_or_else(|| format!("{} {sequence:02}", shell.label())),
@@ -309,6 +332,7 @@ impl Engine {
             restart_state: RestartState::Idle,
             restart_at: None,
             cwd: None,
+            readiness,
         };
         // Only project runs are saved to disk; interactive sessions have no project.
         let (log, log_error) = match (&self.logs, &info.project_id, command) {
@@ -415,6 +439,7 @@ impl Engine {
                 restart_state: RestartState::Idle,
                 restart_at: None,
                 cwd: None,
+                readiness: None,
             };
             let process = Arc::new(Process::remote(info));
             let target = process.clone();

@@ -11,14 +11,14 @@ use std::{
     time::Duration,
 };
 #[cfg(test)]
+use windows_sys::Win32::System::Threading::{
+    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 use windows_sys::Win32::{
     Foundation::INVALID_HANDLE_VALUE,
-    System::{
-        Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
-            TH32CS_SNAPPROCESS,
-        },
-        Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+    System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
     },
 };
 use windows_sys::Win32::{
@@ -224,15 +224,14 @@ pub fn current_thread_cpu() -> Duration {
 }
 
 /// One row of a process table snapshot.
-#[cfg(test)]
 pub struct ProcessEntry {
     pub pid: u32,
+    #[cfg(test)]
     pub parent: u32,
     pub name: String,
 }
 
 /// Every process in the system according to one ToolHelp snapshot.
-#[cfg(test)]
 pub fn process_table() -> Vec<ProcessEntry> {
     // SAFETY: no preconditions; the result is checked below.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
@@ -250,6 +249,7 @@ pub fn process_table() -> Vec<ProcessEntry> {
     while more {
         table.push(ProcessEntry {
             pid: entry.th32ProcessID,
+            #[cfg(test)]
             parent: entry.th32ParentProcessID,
             name: {
                 let name = &entry.szExeFile;

@@ -168,6 +168,14 @@ pub enum RestartState {
     GaveUp,
 }
 
+/// Whether a running project has opened its first port yet.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Readiness {
+    Starting,
+    Ready,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionInfo {
@@ -194,6 +202,9 @@ pub struct SessionInfo {
     /// The folder the shell last reported. Absent until it reports one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
+    /// Absent for what the monitor can't see: interactive and WSL sessions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readiness: Option<Readiness>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -244,6 +255,8 @@ pub struct ProjectResource {
     pub cpu: f32,
     pub memory: u64,
     pub process_count: usize,
+    /// Listening TCP ports of the project's processes, sorted and unique.
+    pub ports: Vec<u16>,
 }
 
 #[derive(Serialize)]
@@ -319,6 +332,7 @@ mod tests {
             restart_state,
             restart_at: None,
             cwd: None,
+            readiness: None,
         }
     }
 

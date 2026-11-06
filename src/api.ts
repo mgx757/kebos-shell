@@ -120,11 +120,13 @@ export async function connectEvents(
   onSession: (session: Session) => void,
   onResources: (resources: Resources) => void,
   onShells: (shells: ShellEntry[]) => void,
+  onNotice: (message: string) => void,
 ) {
   const subscriptions = await Promise.allSettled([
     listen<Session>('session-changed', ({ payload }) => onSession(payload)),
     listen<Resources>('resources', ({ payload }) => onResources(payload)),
     listen<ShellEntry[]>('shells-changed', ({ payload }) => onShells(payload)),
+    listen<string>('notice', ({ payload }) => onNotice(payload)),
   ]);
   // The back end samples resources every 2 s while the window is visible and
   // every 10 s while it is hidden or minimized.
