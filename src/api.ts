@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import type {
   AttachedOutput,
   Bootstrap,
+  HistorySample,
   Project,
   ProjectLogContents,
   ProjectLogRun,
@@ -37,6 +38,8 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
 
 export const api = {
   bootstrap: () => call<Bootstrap>('bootstrap'),
+  getProjectHistory: (projectId: string) =>
+    call<HistorySample[]>('get_project_history', { projectId }),
   refreshShells: () => call<ShellEntry[]>('refresh_shells'),
   getSettings: () => call<Settings>('get_settings'),
   saveSettings: (settings: Settings) =>

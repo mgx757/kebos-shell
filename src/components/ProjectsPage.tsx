@@ -28,6 +28,7 @@ import {
   shellPrompt,
 } from '../types';
 import type {
+  HistorySample,
   EnvVar,
   Project,
   ProjectLogRun,
@@ -424,6 +425,86 @@ function runNote(run: ProjectLogRun) {
   return run.truncated
     ? `${code} · output stopped at the size limit and the rest was not saved`
     : code;
+}
+
+const HISTORY_W = 120;
+const HISTORY_H = 28;
+
+function linePoints(values: number[], max: number): string {
+  const step = HISTORY_W / Math.max(values.length - 1, 1);
+  return values
+    .map((v, i) => {
+      const y = HISTORY_H - 2 - (max > 0 ? (v / max) * (HISTORY_H - 4) : 0);
+      return `${(i * step).toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+}
+
+/** CPU and memory of the last 10 minutes; hovering shows the value there. */
+function UsageSparkline({
+  projectId,
+  sampledAt,
+}: {
+  projectId: string;
+  sampledAt: number;
+}) {
+  const [samples, setSamples] = useState<HistorySample[]>([]);
+  const [hover, setHover] = useState<number | null>(null);
+  useEffect(() => {
+    let current = true;
+    api
+      .getProjectHistory(projectId)
+      .then((history) => current && setSamples(history))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [projectId, sampledAt]);
+  if (samples.length < 2) return null;
+  const cpu = samples.map((s) => s.cpu);
+  const memory = samples.map((s) => s.memory);
+  const cpuPeak = Math.max(...cpu);
+  const memoryPeak = Math.max(...memory);
+  const at = hover === null ? samples.length - 1 : hover;
+  const point = samples[at];
+  const secondsAgo = (samples.length - 1 - at) * 2;
+  const x = (at * HISTORY_W) / Math.max(samples.length - 1, 1);
+  const label = `${secondsAgo === 0 ? 'Now' : `${secondsAgo} s ago`}: CPU ${point.cpu.toFixed(1)}%, memory ${formatMemory(point.memory)}. 10-minute peak: CPU ${cpuPeak.toFixed(1)}%, memory ${formatMemory(memoryPeak)}`;
+  return (
+    <div className="usage-history" title={label}>
+      <svg
+        viewBox={`0 0 ${HISTORY_W} ${HISTORY_H}`}
+        width={HISTORY_W}
+        height={HISTORY_H}
+        role="img"
+        aria-label={`Usage over the last 10 minutes. ${label}`}
+        onMouseMove={(event) => {
+          const box = event.currentTarget.getBoundingClientRect();
+          const ratio = (event.clientX - box.left) / box.width;
+          setHover(
+            Math.min(
+              samples.length - 1,
+              Math.max(0, Math.round(ratio * (samples.length - 1))),
+            ),
+          );
+        }}
+        onMouseLeave={() => setHover(null)}
+      >
+        <polyline
+          className="spark-memory"
+          points={linePoints(memory, memoryPeak)}
+        />
+        <polyline
+          className="spark-cpu"
+          points={linePoints(cpu, Math.max(cpuPeak, 1))}
+        />
+        {hover === null ? null : (
+          <line className="spark-cursor" x1={x} x2={x} y1={0} y2={HISTORY_H} />
+        )}
+      </svg>
+      <span className="usage-readout">{label}</span>
+    </div>
+  );
 }
 
 function PortLink({ port }: { port: number }) {
@@ -968,6 +1049,12 @@ export default function ProjectsPage() {
                       </div>
                     ) : null}
                   </dl>
+                  {isRunning && metric ? (
+                    <UsageSparkline
+                      projectId={project.id}
+                      sampledAt={resources.sampledAt}
+                    />
+                  ) : null}
                   {session ? <RestartNotice session={session} /> : null}
                   <div className="project-actions">
                     {isWaiting ? (

@@ -7,6 +7,7 @@
 //! Restart decisions never depend on it: they come from the exit hook.
 use crate::{
     engine::{now, Engine, TreeUsage},
+    history::HistorySample,
     models::{ProjectResource, ResourceSnapshot, SessionInfo, SessionStatus},
     ports, threads,
 };
@@ -229,7 +230,7 @@ impl Sampler {
         );
         let cpus = system.cpus().len().max(1);
         previous.retain(|id, _| running.iter().any(|(s, _)| &s.id == id));
-        let projects = running
+        let projects: Vec<ProjectResource> = running
             .into_iter()
             .filter_map(|(session, tree)| {
                 let project_id = session.project_id.as_ref()?;
@@ -240,11 +241,21 @@ impl Sampler {
                 // (or if it can't be queried) only the main process is measured.
                 let Some(tree) = tree else {
                     previous.remove(&session.id);
+                    let cpu = main.cpu_usage() / cpus as f32;
+                    let memory = main.memory();
+                    engine.history.push(
+                        project_id,
+                        HistorySample {
+                            cpu,
+                            memory,
+                            process_count: 1,
+                        },
+                    );
                     return Some(ProjectResource {
                         project_id: project_id.clone(),
                         pid,
-                        cpu: main.cpu_usage() / cpus as f32,
-                        memory: main.memory(),
+                        cpu,
+                        memory,
                         process_count: 1,
                         ports,
                     });
@@ -263,6 +274,14 @@ impl Sampler {
                     .filter_map(|&id| system.process(Pid::from_u32(id)))
                     .map(|p| p.memory())
                     .sum();
+                engine.history.push(
+                    project_id,
+                    HistorySample {
+                        cpu,
+                        memory,
+                        process_count: tree.pids.len(),
+                    },
+                );
                 Some(ProjectResource {
                     project_id: project_id.clone(),
                     pid,
@@ -273,6 +292,9 @@ impl Sampler {
                 })
             })
             .collect();
+        // A project that stopped has no history any more.
+        let sampled_ids: Vec<&str> = projects.iter().map(|p| p.project_id.as_str()).collect();
+        engine.history.keep_only(&sampled_ids);
         ResourceSnapshot {
             cpu: system.global_cpu_usage(),
             used_memory: system.used_memory(),

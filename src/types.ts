@@ -1,10 +1,6 @@
 /** A shell id (`Shell` in src-tauri/src/models.rs). */
 export type Shell =
-  | 'powershell'
-  | 'cmd'
-  | 'pwsh'
-  | 'git-bash'
-  | `wsl:${string}`;
+  'powershell' | 'cmd' | 'pwsh' | 'git-bash' | `wsl:${string}`;
 export type Restart = 'never' | 'on-failure';
 /** A permission mode the UI can request (`create_session`). */
 export type Permission = 'user' | 'administrator';
@@ -109,6 +105,11 @@ export interface ProjectResource {
   memory: number;
   processCount: number;
   ports: number[];
+}
+export interface HistorySample {
+  cpu: number;
+  memory: number;
+  processCount: number;
 }
 export interface Resources {
   cpu: number;

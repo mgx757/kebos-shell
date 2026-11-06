@@ -18,6 +18,7 @@ use crate::logs::LogStore;
 use crate::models::OutputSnapshot;
 pub use output::FrameSink;
 
+use crate::history::History;
 use crate::models::{
     AttachedOutput, Containment, OutputEvent, Permission, Readiness, RestartState, SessionInfo,
     SessionStatus, Shell,
@@ -86,6 +87,8 @@ pub struct Engine {
     shells: Arc<ShellTable>,
     /// What each project listened on, written by the resource monitor.
     pub ports: PortMemory,
+    /// The last 10 minutes of usage per running project.
+    pub history: History,
 }
 
 /// A session's process ended on its own or because it was stopped.
@@ -196,6 +199,7 @@ impl Engine {
             exit_hook: Mutex::new(None),
             shells,
             ports: PortMemory::default(),
+            history: History::default(),
         })
     }
 

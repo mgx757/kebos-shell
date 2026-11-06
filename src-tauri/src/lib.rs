@@ -14,6 +14,7 @@ mod diagnostics;
 mod engine;
 mod error;
 #[cfg(windows)]
+mod history;
 mod job;
 mod logs;
 mod models;
@@ -171,6 +172,15 @@ async fn ack_output(state: AppHandleState<'_>, id: String, seq: u64) -> AppResul
 #[tauri::command]
 fn set_monitor_active(control: State<'_, Arc<monitor::MonitorControl>>, active: bool) {
     control.set_active(active);
+}
+
+/// Up to 300 samples (10 minutes), oldest first; empty unless the project runs.
+#[tauri::command]
+fn get_project_history(
+    state: AppHandleState<'_>,
+    project_id: String,
+) -> Vec<history::HistorySample> {
+    state.engine.history.get(&project_id)
 }
 
 #[tauri::command]
@@ -342,6 +352,7 @@ pub fn run() {
             detach_output,
             ack_output,
             set_monitor_active,
+            get_project_history,
             save_project,
             remove_project,
             start_project,
