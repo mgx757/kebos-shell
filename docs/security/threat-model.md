@@ -1,0 +1,301 @@
+# OLUZA Shell threat model
+
+For 1.0.0. Reviewed 2026-11-06 at commit `0e0f83d` plus the changes in this section's commit.
+
+OLUZA Shell is a local Windows terminal and project manager. It runs as the signed-in user and starts whatever that user asks it to. **It is not a sandbox.** A Job Object cleans up processes; it doesn't contain them. The review therefore asks one question: can something the user didn't choose make the app do what the user didn't ask?
+
+Malware already running as the same user is out of scope, except where it could gain **elevation** through the app.
+
+## Assets
+
+| Asset | Where it lives | What protects it |
+| --- | --- | --- |
+| Secret project variables | Windows Credential Manager, per project and variable. Briefly in memory while saving or starting. In the environment of the shell started for them | Never in `projects.json`, logs or IPC responses. `load` refuses a file with a secret's value in it. `save_with_secrets` moves the value out before saving |
+| User files | Anywhere on the user's disks | The window has no file system capability. Paths are chosen in the native picker or typed by the user, and checked by the backend |
+| Project definitions and their commands | `%APPDATA%\com.oluza.shell\projects.json` | Runs of them start only from a user action, or a restart the user turned on. Versioned; a corrupt or newer file is preserved and never written |
+| The elevated token | The elevated host process and its shell | UAC approval for each session, the pipe checks below, and identification-only impersonation |
+
+## Trust boundaries
+
+### 1. WebView ↔ IPC
+
+**Who's on the other side:** the app's own bundled frontend. It displays text chosen by programs: terminal output, project names, log files.
+
+| Threat | Mitigation |
+| --- | --- |
+| Terminal output runs as script | xterm draws cells, never HTML. CSP has `script-src 'self'`, with no inline script and no remote origin. The frontend has no raw-HTML rendering |
+| A printed link opens a file or a protocol handler | `open_url` is the only way out. `validate_url` accepts `http` and `https` only and refuses control characters, whitespace, `"` (a browser's handler is a command line with `"%1"` in it) and backslashes in the host |
+| A forged IPC call reads or deletes outside the app's folders | No command takes a free file path to read or delete. Log paths are built from validated ids. Explorer opens backend-chosen folders only |
+| A path with `..` | `security::has_traversal` refuses it at every place a folder enters. It works on the text, because `Path::components` doesn't parse `\\?\` paths, and it covers `.. ` (Windows drops trailing dots and spaces) |
+| A malformed id becomes a file name | Project ids must be the plain 36-character UUID form. `Uuid::parse_str` alone also takes `urn:uuid:…`, whose colons would name an NTFS stream, so `validate_project` and `load` now use the strict check that the logs use |
+| Secrets in a response | `bootstrap` and `save_project` return the stored `Project`, which has no secret values. The `isSet` flag is computed by the backend, never taken from the window |
+
+**Commands that take a path or id:**
+
+| Command | Input | Check |
+| --- | --- | --- |
+| `create_session` | `directory` | `spawn_with` and `spawn_elevated`: absolute, a folder, no traversal |
+| `save_project` | `project.id`, `project.directory` | `validate_project`: strict id; absolute, a folder, no traversal |
+| `save_settings` | `default_directory` | `settings::validate`: absolute, a folder, no traversal. Checked again before use; `new_session_directory` falls back to home |
+| `start_project`, `restart_project` | `id` | Must match a stored project, then `validate_project` runs again |
+| `stop_project`, `remove_project` | `id` | Must match a stored project or session; nothing is built from it |
+| `list_project_logs`, `open_project_log_folder` | `project_id` | `LogStore::project_dir`: strict id |
+| `read_project_log` | `project_id`, `log_id` | As above, plus `check_log_id`: exactly `YYYYMMDDTHHMMSSZ-<uuid>` |
+| `get_project_history` | `project_id` | Map lookup only |
+| `rename_session`, `close_session`, `write_terminal`, `resize_terminal`, `get_output`, `attach_output`, `detach_output`, `ack_output` | `id` | Map lookup only |
+| `update_session_layout` | session ids | Matched against live sessions in `compose` |
+| `open_diagnostics_folder`, `bootstrap`, `get_settings`, `refresh_shells`, `restore_sessions`, `set_monitor_active` | none | Nothing to validate |
+
+`create_session`, `save_project` and `save_settings` accept folders anywhere on the machine, UNC shares included, because the user chose them. A terminal can reach all of those anyway. What they refuse is a path that isn't what it looks like.
+
+### 2. Program output
+
+**Who's on the other side:** any program in a session, or any file one of them prints. This text is fully attacker-chosen when the user runs `type untrusted.txt`.
+
+| Threat | Mitigation |
+| --- | --- |
+| OSC 9;9 names `\\attacker\share`. Checking that folder, or starting a tab there, makes Windows connect and offer the user's NTLM credentials | `check_reported_folder` accepts drive paths only, with no traversal, when the sequence is parsed and again before `restore_sessions` uses a saved tab. **New in this review.** A shell really sitting in a UNC folder no longer updates its tab's folder |
+| A sequence that never ends grows without limit | `CwdParser` drops a path over 4,096 bytes |
+| Terminal escape sequences reach logs | Run logs keep raw bytes, shown in xterm like live output. Diagnostics never hold output |
+
+### 3. The broker's named pipe
+
+**Who's on the other side:** the medium-integrity app and the elevated host, which verify each other.
+
+| Threat | Mitigation |
+| --- | --- |
+| Another process connects first. The pipe exists while UAC waits for the user | The name holds a random UUID. The DACL allows only this SID and SYSTEM. `first_pipe_instance`, `max_instances(1)` and `reject_remote_clients` apply. The client's PID must equal the PID of the handle `ShellExecuteExW` returned, so an impostor can only make the session fail |
+| The broker is started by something other than the app | Its live parent handle must have the app's image path and the same SID, must be the pipe's server, and must return the nonce from its arguments |
+| A different account approves UAC | Both ends compare SIDs, and the app checks that the host and the shell really are elevated |
+| The app impersonates the elevated token | The client connects with identification-level quality of service |
+| A malformed or oversized frame | `receive` caps frames at 2 MiB and parses into closed types with `deny_unknown_fields`. Its errors are fixed text, since serde quotes what it refuses and a frame can hold keystrokes. **Changed in this review** |
+| A version mismatch | The handshake requires the same version |
+| A hostile `Init` reaches the elevated host | The host re-validates the folder through `spawn_with` and the shell id through `Shell::parse`, and takes the program path from its own detection, never from the message |
+
+The app can type into an elevated shell. That is the feature: the user approved a session whose input comes from this app. Same-user malware that takes over the running app inherits that, which is listed under residual risks.
+
+### 4. Credential Manager
+
+**Who's on the other side:** Windows, which protects the values with the user's logon.
+
+| Threat | Mitigation |
+| --- | --- |
+| A value reaches the disk | Stored only with `CredWriteW`, as a generic credential named `OLUZA Shell/<project>/<name>`, under ids and names validated first. Values over 2,560 bytes continue in `#1`, `#2` and so on, and a shorter value removes the old tail |
+| A value reaches an error message | Errors carry the OS code only |
+| A value is left behind | Removing a project or a variable deletes its credentials. A failed save removes what that save created |
+| A program prints a secret | The run log's `Redactor` masks values of 6 or more characters, including across chunk boundaries. **Only the run log:** the live terminal shows what the program printed |
+
+### 5. Logs and the diagnostics log
+
+| Threat | Mitigation |
+| --- | --- |
+| The diagnostics log collects private text | By rule and by test it holds ids, codes and versions, never input, output, commands, variables, project paths or error text. Panics log their message and location |
+| A stored file quotes itself into the log | A refused `projects.json` or `settings.json` logs only that it was refused |
+| Run logs fill the disk | Size and count limits, applied by the writer thread. A slow disk drops and counts bytes rather than blocking the session |
+| Run logs hold sensitive output | They're plain files in the user's profile, readable by that user. Redaction covers known secrets only. Removing a project deletes its logs |
+
+### 6. Stored files
+
+**Who's on the other side:** the user, a sync tool, a restored backup, or a bug in an earlier version.
+
+| Threat | Mitigation |
+| --- | --- |
+| A malformed file crashes the app | Every parser returns an error. **Fixed in this review:** a `projects.json` entry that wasn't an object (`[1]`, or `"projects":[1]` at version 2 or 3) panicked in `migrate` and stopped the app from starting |
+| A malformed file is overwritten | A refused file is preserved and blocks writes until repaired |
+| A file holds a secret's value | Refused, and the error names no value |
+| A saved command | `projects.json` holds commands the app runs on Start. Anything that can write that file can already run code as the user |
+
+### 7. The updater (part D, not built yet)
+
+**Who's on the other side:** a public release repository and the network. This boundary doesn't exist in the app yet. Part D must meet these requirements, and this section must be rewritten when it ships.
+
+| Threat | Requirement |
+| --- | --- |
+| A tampered or substituted update | Verify every update against the public key in `tauri.conf.json`. A bad signature is refused |
+| The signing key leaks | Key stored outside the repo, and its password only in an environment variable. Neither committed, printed nor logged |
+| A malicious update URL | The endpoint is fixed. The override is compiled into debug builds only |
+| An install the user didn't choose | Never silent. Confirmation lists what will stop |
+| Downgrade to a vulnerable version | Only a higher version is offered |
+
+## Attack surface
+
+### Capabilities
+
+`src-tauri/capabilities/default.json` applies to the local `main` window only.
+
+| Permission | Why it's needed |
+| --- | --- |
+| `core:event:allow-listen` | Backend events: `session-changed`, `notice`, `resources`, `shells-changed`, and the window's close request |
+| `core:event:allow-unlisten` | Removing those listeners when a view unmounts |
+| `core:window:allow-minimize` | The title bar's minimize button (the window has no native frame) |
+| `core:window:allow-toggle-maximize` | The title bar's maximize button |
+| `core:window:allow-close` | The title bar's close button |
+| `core:window:allow-destroy` | Quitting after the user confirms, and `onCloseRequested` closing the window itself |
+| `core:window:allow-start-dragging` | `data-tauri-drag-region` on the title bar |
+| `dialog:allow-open` | The folder picker in Projects and Settings |
+
+**Removed in this review:** `core:window:allow-is-maximized`, which nothing called.
+
+There's no `core:default`, and no file system, shell, HTTP or opener permission. `withGlobalTauri` is off.
+
+The 27 app commands in `lib.rs` are all available to `main`. All are called from `src/api.ts`, except `get_output`, which only the smoke tests and `measure-startup.mjs` use. It stays: it returns what `attach_output` already gives the window, and removing it would break those tests.
+
+### CSP
+
+| Directive | Value | Why |
+| --- | --- | --- |
+| `default-src` | `'self'` | Everything not listed below |
+| `script-src` | `'self'` | Bundled scripts only |
+| `style-src` | `'self' 'unsafe-inline'` | xterm's renderer creates `<style>` elements at run time for cell sizes and theme colors, so inline styles can't be dropped. Style can't run script under this policy |
+| `img-src` | `'self'` | The app's icon. **Removed in this review:** `asset:` and `http://asset.localhost`; the asset protocol isn't enabled and nothing used it |
+| `font-src` | `'self'` | The bundled Space Grotesk font |
+| `connect-src` | `ipc: http://ipc.localhost` | Tauri IPC. No other network access |
+| `object-src`, `frame-src` | `'none'` | No plugins, no frames |
+| `base-uri` | `'self'` | A `<base>` tag can't redirect relative URLs |
+| `form-action` | `'none'` | **Added in this review.** The app submits no forms, and this directive doesn't fall back to `default-src` |
+
+The CSP and capability changes are confirmed by reading the code and the built bundle. The app itself hasn't been run with them yet; the native smoke test runs in the release step (part E).
+
+## Property tests
+
+`proptest` is a dev-dependency only. `src-tauri/src/proptest_support.rs` builds input that gets past a parser's first check: any JSON, and valid documents with one value replaced, bytes changed and the end cut off.
+
+| Parser | Tests | Malformed input gives |
+| --- | --- | --- |
+| Broker frames (`admin::receive`) | `admin::tests` | `AppError`: `InvalidInput`, or `Io` for a broken pipe |
+| OSC 9;9 (`engine::cwd`) | `engine::cwd::tests` | `AppError` from `path_from`; `feed` yields only usable paths |
+| Log ids (`logs::check_log_id`) | `logs::tests` | `AppError` `InvalidInput` |
+| Command line (`pty::checked_command_line`) | `pty::tests`, read back through the real `CommandLineToArgvW` | `AppError` `InvalidInput` for a NUL |
+| `settings.json` (`settings::load`) | `settings::tests`, versions 1 to 3 | `AppError` `Storage` |
+| `projects.json` (`storage::load`), with every migration | `storage::tests`, versions 1 to 4 | `AppError` `Storage` |
+| Reported folders and links (`security`) | `security::tests` | `AppError` `InvalidInput` |
+| `session-layout.json` (`session_layout::parse`) | `session_layout::parser_properties` | Ignored, not an error: this file is a convenience and the app starts without saved tabs |
+
+## Dependency audit
+
+Run 2026-11-06.
+
+- **npm:** `npm audit --omit=dev` found 0 vulnerabilities.
+- **Rust:** `cargo-audit` **has not been run.** Downloading its prebuilt binary was blocked in the session that did this review, so `src-tauri/Cargo.lock` (483 registry packages) was compared by script against the text of [advisory-db](https://github.com/rustsec/advisory-db) at `309392b`. That found no vulnerabilities and the 5 informational advisories below. Run the real tool before release:
+
+  ```
+  D:\dev\tools\cargo-audit.exe audit --file src-tauri\Cargo.lock
+  ```
+
+| Advisory | Crate | Kind | Decision |
+| --- | --- | --- | --- |
+| RUSTSEC-2024-0429 | `glib` 0.18.5 | Unsound | Ignored. Not in the Windows build |
+| RUSTSEC-2024-0370 | `proc-macro-error` 1.0.4 | Unmaintained | Ignored. Not in the Windows build |
+| RUSTSEC-2026-0370 | `zvariant` 5.15.1 | Unmaintained | Ignored. Not in the Windows build |
+| RUSTSEC-2026-0371 | `zbus_names` 4.3.5 | Unmaintained | Ignored. Not in the Windows build |
+| RUSTSEC-2026-0372 | `zvariant_derive` 5.15.1 | Unmaintained | Ignored. Not in the Windows build |
+
+All five are locked for Tauri's Linux targets; `cargo tree --target x86_64-pc-windows-msvc` prints nothing for any of them. The reasons are recorded in `.cargo/audit.toml`.
+
+## Residual risks
+
+| Risk | Why it stands |
+| --- | --- |
+| The install folder is writable by the user. Same-user malware could replace the executable or plant a DLL before the next UAC prompt | A per-user install has no admin step. An unsigned build makes the UAC prompt show an unknown publisher, the only warning. Code signing would help; it isn't part of 1.0 |
+| Same-user malware can type into a running elevated session | It can take over the app, which owns that session's input. Close elevated sessions when they aren't needed |
+| A secret stays in memory, and in the environment of the shell started for it | Any process of the same user can read it. The values aren't zeroed after use |
+| The live terminal isn't redacted | It shows exactly what programs print. Redacting it would also rewrite output the user needs to see |
+| Secrets under 6 characters aren't masked in run logs | Masking short strings would corrupt ordinary output |
+| A paste over about 2 MiB ends an elevated session | From reading the code, not from a test: `send` refuses the frame and the connection closes. This fails closed, with no effect on privileges |
+| The tab of a shell in a UNC folder keeps showing its previous folder | The cost of not trusting a UNC path from output |
+| A project with `..` in its folder stops starting until it's edited | Such a path can't come from the picker, only from typing it or editing the file |
+
+## `unsafe` blocks
+
+Every block in `src-tauri/src`, generated from the source at this commit. "Test" marks code compiled only for tests. Blocks with an in-source `SAFETY:` comment repeat it here; the rest were written for this table.
+
+86 blocks.
+
+| Location | Call | Invariant |
+| --- | --- | --- |
+| `admin.rs:136` | block | No memory preconditions; the result is checked for null |
+| `admin.rs:146` | `OwnedHandle::from_raw_handle` | A non-null handle just returned by Windows, owned only here |
+| `admin.rs:150` | block | The token handle is owned at once. Each out-pointer is writable and sized. `storage` is `usize`-backed, so aligned for `TOKEN_USER`, and has the length Windows asked for. The SID string is NUL-terminated, read before `LocalFree`, freed once |
+| `admin.rs:202` | `QueryFullProcessImageNameW` | `process` is a live handle; `buffer` is writable for `size` characters |
+| `admin.rs:252` | `CoUninitialize` | Runs only when `CoInitializeEx` succeeded, on the same thread, once |
+| `admin.rs:257` | `CoInitializeEx` | The reserved pointer is null, as required |
+| `admin.rs:264` | `mem::zeroed` | The struct holds only integers and pointers; all-zero is valid |
+| `admin.rs:271` | `ShellExecuteExW` | `cbSize` is set; `verb`, `executable` and `arguments` are NUL-terminated and outlive the call |
+| `admin.rs:272` | `GetLastError` | No preconditions |
+| `admin.rs:284` | `OwnedHandle::from_raw_handle` | A non-null handle just returned by Windows, owned only here |
+| `admin.rs:307` | `GetCurrentProcess` | No preconditions; returns a pseudo handle that needs no closing |
+| `admin.rs:310` | `ConvertStringSecurityDescriptorToSecurityDescriptorW` | `descriptor` is NUL-terminated; the out-pointer is writable; the optional size is null |
+| `admin.rs:312` | `ServerOptions::new` | `attributes` and the descriptor it points to are alive for the call; the descriptor is freed only afterwards |
+| `admin.rs:313` | `LocalFree` | Allocated by the conversion above, freed once, after the last use |
+| `admin.rs:318` | `GetNamedPipeClientProcessId` | `server`/`pipe` is a live pipe handle for the call; the out-pointer is writable |
+| `admin.rs:319` | `WaitForSingleObject` | The handle is a live process handle owned by the caller; a zero timeout never blocks |
+| `admin.rs:402` | `GetCurrentProcess` | No preconditions; returns a pseudo handle that needs no closing |
+| `admin.rs:416` | `GetNamedPipeServerProcessId` | `server`/`pipe` is a live pipe handle for the call; the out-pointer is writable |
+| `admin.rs:477` | `WaitForSingleObject` | The handle is a live process handle owned by the caller; a zero timeout never blocks |
+| `admin.rs:609` | `GetCurrentProcess` (test) | No preconditions; returns a pseudo handle that needs no closing |
+| `job.rs:52` | `CreateJobObjectW` | null security attributes and a null name are documented as valid; the call has no other preconditions. |
+| `job.rs:57` | `OwnedHandle::from_raw_handle` | `handle` is a freshly created, valid, exclusively owned job handle. |
+| `job.rs:60` | `zeroed` | the struct contains only integers and pointers, for which the all-zero bit pattern is valid, as required by the Win32 API contract. |
+| `job.rs:64` | block | the handle is a live job; the pointer and size describe `limits`, which matches the JobObjectExtendedLimitInformation class. |
+| `job.rs:82` | `AssignProcessToJobObject` | both handles are plain values; Win32 reports invalid ones as errors. |
+| `job.rs:100` | `IsProcessInJob` | both handles are plain values (invalid ones only fail the call) and `member` is writable. |
+| `job.rs:108` | `TerminateJobObject` | the handle is a live job handle owned by `self`. |
+| `job.rs:118` | `zeroed` | plain-integer struct; the all-zero pattern is valid. |
+| `job.rs:121` | block | the handle is a live job; the pointer and size describe `info`, which matches the JobObjectBasicAccountingInformation class. |
+| `job.rs:149` | block | `buffer` is writable, aligned for the struct, and the byte length passed is exactly its size. |
+| `job.rs:160` | block | the buffer begins with the header written by the call (or the zeroed initial state, which is a valid header). |
+| `job.rs:163` | `GetLastError` | GetLastError has no preconditions. |
+| `job.rs:187` | `K32EnumProcesses` | `pids` is writable for `bytes` bytes and `needed` is writable. |
+| `job.rs:212` | block | the pseudo handle of the current thread is always valid; four distinct writable FILETIMEs. |
+| `job.rs:235` | `CreateToolhelp32Snapshot` | no preconditions; the result is checked below. |
+| `job.rs:240` | `OwnedHandle::from_raw_handle` | a valid snapshot handle is owned by us and closed on drop. |
+| `job.rs:243` | `zeroed` | plain-integer struct; zeroed is valid, and dwSize is set as required. |
+| `job.rs:246` | `Process32FirstW` | the snapshot is valid and `entry` is a writable PROCESSENTRY32W. |
+| `job.rs:259` | `Process32NextW` | same invariants as the first call. |
+| `job.rs:269` | `OpenProcess` | OpenProcess has no memory preconditions. |
+| `job.rs:274` | `OwnedHandle::from_raw_handle` | a non-null handle from OpenProcess is valid and owned by us. |
+| `job.rs:281` | block | valid handle; four distinct writable FILETIMEs. |
+| `job.rs:297` | `OpenProcess` | OpenProcess has no memory preconditions. |
+| `job.rs:302` | `OwnedHandle::from_raw_handle` | valid handle owned by us. |
+| `job.rs:305` | `GetExitCodeProcess` | valid handle and writable u32. |
+| `lib.rs:416` | block | both buffers are NUL-terminated UTF-16 and outlive the call. |
+| `ports.rs:184` | block | `buffer` is writable for `bytes` bytes and aligned for the table, whose fields are all 32 bits or byte arrays; `bytes` is writable. |
+| `pty/win.rs:70` | `CreatePipe` | both out-pointers are valid for writes; null security attributes make the handles non-inheritable; 0 asks for the default buffer size. |
+| `pty/win.rs:74` | block | CreatePipe succeeded, so both are new handles owned only by us. |
+| `pty/win.rs:105` | `CreatePseudoConsole` | both handles are live pipe ends borrowed for the call, and the out-pointer is writable. No flags: the console starts at the top left, so it never asks the terminal where the cursor is (see the tests). |
+| `pty/win.rs:117` | `ClosePseudoConsole` | `self.0` came from a successful CreatePseudoConsole and is closed exactly once, here. |
+| `pty/win.rs:124` | `ResizePseudoConsole` | `self.0` is an open pseudo console for as long as `self` lives. |
+| `pty/win.rs:148` | `InitializeProcThreadAttributeList` | a null list with a size pointer is the documented size query; it reports failure (ERROR_INSUFFICIENT_BUFFER) and only writes `size`. |
+| `pty/win.rs:154` | block | `buffer` is writable, usize-aligned and at least `size` bytes. |
+| `pty/win.rs:169` | block | the list is initialized with room for `count` attributes; the value is a plain HPCON that outlives the CreateProcessW call. |
+| `pty/win.rs:186` | block | as above; `jobs` is a boxed one-element array of live job handles that the list owns, so the pointer stays valid until Drop. |
+| `pty/win.rs:213` | `DeleteProcThreadAttributeList` | an AttributeList exists only after a successful initialization, and it is deleted exactly once, here. |
+| `pty/win.rs:240` | `zeroed` | the struct holds only integers and pointers; all-zero is valid. |
+| `pty/win.rs:254` | `zeroed` | zeroed is a valid PROCESS_INFORMATION; it is only written to. |
+| `pty/win.rs:260` | block | every string is NUL-terminated UTF-16 that outlives the call; `command_line` is a mutable buffer, as CreateProcessW requires; the block is a double-NUL-terminated UTF-16 environment matching CREATE_UNICODE_ENVIRONMENT; `startup` is a STARTUPINFOEXW whose attribute list outlives the call. No handles are inherited. |
+| `pty/win.rs:279` | block | on success both handles are new and owned only by us. |
+| `pty/win.rs:294` | `ResumeThread` | a live thread handle with THREAD_SUSPEND_RESUME (from CreateProcessW). |
+| `pty/win.rs:359` | `WaitForSingleObject` | `self.process` is a live process handle owned by `self`. |
+| `pty/win.rs:363` | `GetExitCodeProcess` | live handle and a writable u32. |
+| `pty/win.rs:375` | `TerminateProcess` | live process handle with PROCESS_TERMINATE (from CreateProcessW). |
+| `pty/win.rs:448` | `CommandLineToArgvW` (test) | `line` is NUL-terminated UTF-16 and `count` is writable. |
+| `pty/win.rs:453` | block (test) | CommandLineToArgvW returned `count` valid NUL-terminated strings. |
+| `pty/win.rs:461` | `LocalFree` (test) | the array was allocated by CommandLineToArgvW and is freed once. |
+| `pty/win.rs:496` | `GetModuleHandleW` (test) | `name` is NUL-terminated UTF-16; the returned handle is not owned (no reference is added) and is only compared with null. |
+| `pty/win.rs:506` | `CreateEventW` | null attributes and name are valid; manual reset, not signaled. |
+| `pty/win.rs:511` | block | a new event handle owned only by us. |
+| `pty/win.rs:519` | `SetEvent` | a live event handle owned by `self`. |
+| `pty/win.rs:536` | `WaitForMultipleObjects` | both handles are live and owned by the callers for the whole call; the array pointer and count describe `handles`. |
+| `secrets.rs:97` | `zeroed` | the struct holds only integers and pointers; all-zero is valid. |
+| `secrets.rs:107` | `CredWriteW` | every pointer in `credential` is valid and NUL-terminated (or sized by CredentialBlobSize) for the call; flags are zero. |
+| `secrets.rs:109` | `GetLastError` | no preconditions. |
+| `secrets.rs:118` | `CredReadW` | `target` is NUL-terminated and the out-pointer is writable. |
+| `secrets.rs:120` | `GetLastError` | no preconditions. |
+| `secrets.rs:127` | block | on success `credential` points to a valid CREDENTIALW, whose blob is CredentialBlobSize bytes (null when empty). Copied before CredFree. |
+| `secrets.rs:145` | `CredDeleteW` | `target` is NUL-terminated for the call. |
+| `security.rs:13` | block | The token handle is closed once, on the only path that opened it; the out-pointers are writable and sized |
+| `security.rs:106` | block | both strings are NUL-terminated UTF-16 and outlive the call; the window, parameters and directory may be null. |
+| `shell_detect.rs:244` | block | `key` and `value` are NUL-terminated; `buffer` is writable for `bytes` bytes; the type out-pointer may be null. |
+| `shell_detect.rs:269` | block | `key` is NUL-terminated and the out-pointer is writable. |
+| `shell_detect.rs:287` | block | `opened` is an open key; `name` is writable for `length` characters; every optional out-pointer is null. |
+| `shell_detect.rs:305` | `RegCloseKey` | opened above and closed once, here. |

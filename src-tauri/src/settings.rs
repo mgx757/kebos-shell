@@ -4,6 +4,7 @@
 use crate::{
     error::{AppError, AppResult},
     models::Shell,
+    security::has_traversal,
     storage::{preserved, write_atomic},
 };
 use serde::{Deserialize, Serialize};
@@ -87,7 +88,7 @@ fn validate_values(settings: &Settings) -> AppResult<()> {
 pub fn validate(settings: &Settings) -> AppResult<()> {
     validate_values(settings)?;
     let directory = &settings.default_directory;
-    if !directory.is_empty() && !Path::new(directory).is_dir() {
+    if !directory.is_empty() && (!Path::new(directory).is_dir() || has_traversal(directory)) {
         return Err(AppError::invalid(
             "Default directory must be an existing folder.",
         ));
@@ -95,8 +96,9 @@ pub fn validate(settings: &Settings) -> AppResult<()> {
     Ok(())
 }
 
-fn load(data: &[u8]) -> Result<Settings, String> {
-    let read_error = |e: String| preserved(&format!("Could not read settings.json: {e}."));
+fn load(data: &[u8]) -> AppResult<Settings> {
+    let read_error =
+        |e: String| AppError::storage(preserved(&format!("Could not read settings.json: {e}.")));
     let value: Value = serde_json::from_slice(data).map_err(|e| read_error(e.to_string()))?;
     let found = value
         .get("schemaVersion")
@@ -104,9 +106,9 @@ fn load(data: &[u8]) -> Result<Settings, String> {
         .filter(|&version| version >= 1)
         .ok_or_else(|| read_error("schemaVersion is missing or invalid".into()))?;
     if found > u64::from(SCHEMA_VERSION) {
-        return Err(format!(
+        return Err(AppError::storage(format!(
             "settings.json was created by a newer version of OLUZA Shell (schema version {found}). The file has been preserved and will not be changed; update OLUZA Shell to edit your settings."
-        ));
+        )));
     }
     let file: SettingsFile =
         serde_json::from_value(value).map_err(|e| read_error(e.to_string()))?;
@@ -132,14 +134,16 @@ impl SettingsStore {
             return store;
         }
         let loaded = fs::read(&store.path)
-            .map_err(|e| preserved(&format!("Could not read settings.json: {e}.")))
+            .map_err(|e| {
+                AppError::storage(preserved(&format!("Could not read settings.json: {e}.")))
+            })
             .and_then(|data| load(&data));
         match loaded {
             Ok(settings) => store.settings = settings,
             Err(error) => {
                 // The text can quote the file; only that it was refused is logged.
                 tracing::warn!("settings.json was preserved and writes are blocked");
-                store.load_error = Some(error);
+                store.load_error = Some(error.message);
             }
         }
         store
@@ -167,6 +171,8 @@ impl SettingsStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::proptest_support::{any_json, damaged};
+    use proptest::{collection::vec, prelude::*};
 
     fn folder() -> PathBuf {
         let root = std::env::temp_dir().join(format!("oluza-settings-{}", uuid::Uuid::new_v4()));
@@ -310,6 +316,67 @@ mod tests {
             .contains("\"schemaVersion\": 3"));
         assert!(store.settings.notifications);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_default_folder_with_traversal_is_refused() {
+        let root = folder();
+        let mut store = SettingsStore::open(root.join("settings.json"));
+        let error = store
+            .save(Settings {
+                default_directory: format!("{}\\..", root.display()),
+                ..Settings::default()
+            })
+            .unwrap_err();
+        assert_eq!(error.code, crate::error::ErrorCode::InvalidInput);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn valid_file(version: u32) -> serde_json::Value {
+        serde_json::json!({
+            "schemaVersion": version,
+            "settings": {
+                "fontSize": 13,
+                "scrollback": 5000,
+                "defaultShell": "wsl:Ubuntu",
+                "defaultDirectory": "C:\\work",
+                "loadPowershellProfile": false,
+                "restoreSessions": true,
+                "showToolWslDistributions": false,
+                "notifications": true
+            }
+        })
+    }
+
+    fn check(bytes: &[u8]) -> Result<(), TestCaseError> {
+        match load(bytes) {
+            Ok(settings) => prop_assert!(validate_values(&settings).is_ok()),
+            Err(error) => prop_assert_eq!(error.code, crate::error::ErrorCode::Storage),
+        }
+        Ok(())
+    }
+
+    proptest! {
+        #![proptest_config(crate::proptest_support::config())]
+
+        #[test]
+        fn any_bytes_load_or_give_an_app_error(bytes in vec(any::<u8>(), 0..512)) {
+            check(&bytes)?;
+        }
+
+        #[test]
+        fn any_json_loads_or_gives_an_app_error(value in any_json(), version in 0u32..=SCHEMA_VERSION + 1) {
+            check(&serde_json::to_vec(&value).unwrap())?;
+            let file = serde_json::json!({ "schemaVersion": version, "settings": value });
+            check(&serde_json::to_vec(&file).unwrap())?;
+        }
+
+        #[test]
+        fn a_damaged_file_of_any_version_loads_or_gives_an_app_error(
+            bytes in (1..=SCHEMA_VERSION).prop_flat_map(|version| damaged(valid_file(version))),
+        ) {
+            check(&bytes)?;
+        }
     }
 
     #[test]

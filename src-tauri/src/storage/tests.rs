@@ -1,5 +1,9 @@
 use super::*;
-use crate::models::{EnvVar, Restart, Shell};
+use crate::{
+    models::{EnvVar, Restart, Shell},
+    proptest_support::{any_json, damaged},
+};
+use proptest::{collection::vec, prelude::*};
 
 #[test]
 fn a_0_1_2_projects_file_loads_with_restart_defaulting_to_never() {
@@ -417,4 +421,140 @@ fn alert_thresholds_outside_their_range_are_refused() {
     project.alert_memory_mb = Some(65_536);
     assert!(store.save(project).is_ok());
     fs::remove_dir_all(root).unwrap();
+}
+
+/// Before: indexing the entry panicked and took the app down at start-up.
+#[test]
+fn an_entry_that_is_not_an_object_is_refused_by_every_migration() {
+    for file in [
+        r#"[1]"#,
+        r#"[null, "x", [true]]"#,
+        r#"{"schemaVersion":2,"projects":[1]}"#,
+        r#"{"schemaVersion":3,"projects":["x"]}"#,
+    ] {
+        let error = load(file.as_bytes()).err().expect("refused");
+        assert_eq!(error.code, crate::error::ErrorCode::Storage, "{file}");
+        assert!(error.message.contains("has been preserved"), "{file}");
+    }
+}
+
+#[test]
+fn a_project_id_must_be_the_plain_form() {
+    let root = temp_root("id-forms");
+    let plain = uuid::Uuid::new_v4();
+    for id in [
+        plain.simple().to_string(),
+        plain.braced().to_string(),
+        plain.urn().to_string(),
+    ] {
+        let mut project = project_in(&root);
+        project.id = id.clone();
+        let error = validate_project(&project).unwrap_err();
+        assert_eq!(error.code, crate::error::ErrorCode::InvalidInput, "{id}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_project_folder_with_traversal_is_refused() {
+    let root = temp_root("traversal");
+    fs::create_dir_all(root.join("app")).unwrap();
+    let mut project = project_in(&root);
+    project.directory = format!("{}\\app\\..", root.display());
+    let error = validate_project(&project).unwrap_err();
+    assert_eq!(error.code, crate::error::ErrorCode::InvalidInput);
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn project_in(root: &Path) -> Project {
+    fs::create_dir_all(root).unwrap();
+    serde_json::from_value(serde_json::json!({
+        "id": uuid::Uuid::new_v4().to_string(),
+        "name": "Test",
+        "directory": root.to_string_lossy(),
+        "command": "npm run dev",
+        "shell": "cmd"
+    }))
+    .unwrap()
+}
+
+const FIXTURE_ID: &str = "11111111-2222-4333-8444-555555555555";
+
+/// A complete project as version `version` wrote it, which is valid at that version.
+fn fixture(version: u32) -> serde_json::Value {
+    let mut project = serde_json::json!({
+        "id": FIXTURE_ID,
+        "name": "Fixture",
+        "directory": "C:\\work",
+        "command": "npm run dev",
+        "shell": "powershell",
+        "restart": "on-failure"
+    });
+    if version >= 3 {
+        project["env"] = serde_json::json!([
+            { "name": "PLAIN", "value": "x", "secret": false, "isSet": false },
+            { "name": "KEY", "secret": true, "isSet": true }
+        ]);
+        project["loadProfile"] = serde_json::json!(true);
+    }
+    if version >= 4 {
+        project["alertOnCrash"] = serde_json::json!(true);
+        project["alertCpuPercent"] = serde_json::json!(90);
+        project["alertMemoryMb"] = serde_json::Value::Null;
+    }
+    if version == 1 {
+        serde_json::json!([project])
+    } else {
+        serde_json::json!({ "schemaVersion": version, "projects": [project] })
+    }
+}
+
+#[test]
+fn every_fixture_is_valid_at_its_version() {
+    for version in 1..=SCHEMA_VERSION {
+        let bytes = serde_json::to_vec(&fixture(version)).unwrap();
+        let loaded = load(&bytes).unwrap_or_else(|e| panic!("{version}: {e}"));
+        assert_eq!(loaded.projects.len(), 1, "{version}");
+    }
+}
+
+fn check(bytes: &[u8]) -> Result<(), TestCaseError> {
+    match load(bytes) {
+        Ok(loaded) => {
+            let secret_value = loaded
+                .projects
+                .iter()
+                .flat_map(|p| &p.env)
+                .any(|v| v.secret && v.value.is_some());
+            prop_assert!(!secret_value, "a secret value was accepted");
+            prop_assert!(loaded.projects.iter().all(|p| valid_project_id(&p.id)));
+        }
+        Err(error) => prop_assert_eq!(error.code, crate::error::ErrorCode::Storage),
+    }
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(crate::proptest_support::config())]
+
+    #[test]
+    fn any_bytes_load_or_give_an_app_error(bytes in vec(any::<u8>(), 0..512)) {
+        check(&bytes)?;
+    }
+
+    #[test]
+    fn any_json_loads_or_gives_an_app_error(value in any_json(), version in 0u32..=SCHEMA_VERSION + 1) {
+        check(&serde_json::to_vec(&value).unwrap())?;
+        check(&serde_json::to_vec(&vec![value.clone()]).unwrap())?;
+        let file = serde_json::json!({ "schemaVersion": version, "projects": value });
+        check(&serde_json::to_vec(&file).unwrap())?;
+    }
+
+    /// Runs every migration, since each fixture starts at its own version.
+    #[test]
+    fn a_damaged_file_of_any_version_loads_or_gives_an_app_error(
+        bytes in (1..=SCHEMA_VERSION).prop_flat_map(|version| damaged(fixture(version))),
+    ) {
+        check(&bytes)?;
+    }
 }

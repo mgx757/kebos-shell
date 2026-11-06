@@ -106,7 +106,7 @@ pub struct LogStore {
     limits: Limits,
 }
 
-fn valid_project_id(id: &str) -> bool {
+pub(crate) fn valid_project_id(id: &str) -> bool {
     id.len() == 36
         && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
         && uuid::Uuid::parse_str(id).is_ok()
@@ -122,6 +122,15 @@ fn valid_log_id(id: &str) -> bool {
         && bytes[15] == b'Z'
         && bytes[16] == b'-'
         && valid_project_id(&id[17..])
+}
+
+/// A log id from the window. Only this exact form becomes part of a file name.
+pub(crate) fn check_log_id(id: &str) -> AppResult<()> {
+    if valid_log_id(id) {
+        Ok(())
+    } else {
+        Err(AppError::invalid("Invalid log ID."))
+    }
 }
 
 /// UTC `YYYYMMDDTHHMMSSZ` for Unix seconds (civil-from-days, no date crate needed).
@@ -265,9 +274,7 @@ impl LogStore {
     /// The last `read_tail_bytes` of a run's log, starting at a line boundary.
     pub fn read(&self, project_id: &str, log_id: &str) -> AppResult<LogContents> {
         let dir = self.project_dir(project_id)?;
-        if !valid_log_id(log_id) {
-            return Err(AppError::invalid("Invalid log ID."));
-        }
+        check_log_id(log_id)?;
         let mut file = fs::File::open(dir.join(format!("{log_id}.log"))).map_err(|_| {
             AppError::not_found("This log was not found. It may have been removed.")
         })?;

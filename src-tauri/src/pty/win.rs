@@ -11,8 +11,8 @@
 //!   is a member of the job from its first instruction. If that attribute is
 //!   refused, the shell is created suspended, assigned, then resumed.
 use super::{
-    command_line, environment_block, PtyBackend, PtyChild, PtyConsole, ShellCommand, Size, Spawned,
-    StartPath, SHELL_ENVIRONMENT,
+    checked_command_line, environment_block, PtyBackend, PtyChild, PtyConsole, ShellCommand, Size,
+    Spawned, StartPath, SHELL_ENVIRONMENT,
 };
 use crate::{
     error::{AppError, AppResult},
@@ -385,6 +385,7 @@ impl PtyBackend for WinPty {
     }
 
     fn spawn(&self, command: &ShellCommand, directory: &Path, size: Size) -> AppResult<Spawned> {
+        let line = checked_command_line(command)?;
         let console_error =
             |e: io::Error| AppError::io(format!("Cannot create Windows ConPTY: {e}"));
         let (input_read, input_write) = pipe().map_err(console_error)?;
@@ -396,7 +397,7 @@ impl PtyBackend for WinPty {
         drop(output_write);
         let mut launch = Launch {
             application: wide(&command.program),
-            command_line: wide(command_line(command)),
+            command_line: wide(line),
             environment: {
                 // The app's own variables win: a session can't turn them off.
                 let mut extra: Vec<(&str, &str)> = command

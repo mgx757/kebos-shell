@@ -47,11 +47,41 @@ pub fn check_permission(permission: &str) -> AppResult<Permission> {
     }
 }
 
+/// Whether a segment of a path climbs out of its folder. This reads the text
+/// because `Path::components` doesn't parse a `\\?\` path, and Windows drops the
+/// trailing dots and spaces of a segment, so `.. ` is the same as `..`.
+pub fn has_traversal(path: &str) -> bool {
+    path.split(['/', '\\'])
+        .any(|segment| segment.contains("..") && segment.trim_end_matches([' ', '.']).is_empty())
+}
+
+/// A folder named by a program's output or a file, before anything uses it: a
+/// path on a drive, nothing else. Looking at a `\\server\share` path makes
+/// Windows connect to that server and offer the user's credentials, and a
+/// program chooses what it prints.
+pub fn check_reported_folder(path: &str) -> AppResult<()> {
+    let bytes = path.as_bytes();
+    let on_a_drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/');
+    if on_a_drive && !has_traversal(path) {
+        Ok(())
+    } else {
+        Err(AppError::invalid("This folder is not a path on a drive."))
+    }
+}
+
 /// Only web links leave the app. Anything else a program prints could name a file
-/// or a protocol handler, and a link in a terminal is text the program chose.
+/// or a protocol handler, and a link in a terminal is text the program chose. A
+/// quote is refused because a browser's handler is a command line with `"%1"` in it.
 pub fn validate_url(url: &str) -> AppResult<()> {
     let refused = || AppError::invalid("Only http and https links can be opened.");
-    if url.len() > 2048 || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+    if url.len() > 2048
+        || url
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || c == '"')
+    {
         return Err(refused());
     }
     let (scheme, rest) = url.split_once("://").ok_or_else(refused)?;
@@ -128,6 +158,7 @@ mod tests {
             "http://a b",
             "http://a\nb",
             "http://a\u{7}b",
+            "http://a\"--flag",
             " http://example.com",
             "",
         ] {
@@ -135,6 +166,62 @@ mod tests {
             assert_eq!(error.code, crate::error::ErrorCode::InvalidInput, "{url:?}");
         }
         assert!(super::validate_url(&format!("http://a/{}", "x".repeat(2048))).is_err());
+    }
+
+    #[test]
+    fn traversal_is_found_in_every_spelling() {
+        for path in [
+            r"C:\a\..\b",
+            "C:/a/../b",
+            r"..\a",
+            r"a\..",
+            r"C:\a\.. \b",
+            r"C:\a\.. .\b",
+            r"\\?\C:\a\..\b",
+        ] {
+            assert!(super::has_traversal(path), "{path}");
+        }
+        for path in [r"C:\a\b", r"C:\a..b\c", r"C:\..a\b", r"C:\a.\b", r"C:\.\a"] {
+            assert!(!super::has_traversal(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_reported_folder_must_be_on_a_drive() {
+        for path in [r"C:\", r"D:\work\项目", "c:/x"] {
+            assert!(super::check_reported_folder(path).is_ok(), "{path}");
+        }
+        for path in [
+            r"\\attacker\share",
+            "//attacker/share",
+            r"\\?\UNC\attacker\share",
+            r"\\.\pipe\x",
+            r"C:\a\..\..\b",
+            "C:relative",
+            r"relative\path",
+            "/home/user",
+            "",
+            "C:",
+        ] {
+            let error = super::check_reported_folder(path).unwrap_err();
+            assert_eq!(error.code, crate::error::ErrorCode::InvalidInput, "{path}");
+        }
+    }
+
+    proptest::proptest! {
+        #![proptest_config(crate::proptest_support::config())]
+
+        #[test]
+        fn no_text_panics_the_path_and_link_checks(text in "\\PC{0,64}") {
+            let _ = super::has_traversal(&text);
+            if super::check_reported_folder(&text).is_ok() {
+                proptest::prop_assert!(!text.starts_with(['\\', '/']));
+            }
+            if super::validate_url(&text).is_ok() {
+                let lower = text.to_ascii_lowercase();
+                proptest::prop_assert!(lower.starts_with("http://") || lower.starts_with("https://"));
+            }
+        }
     }
 
     #[test]

@@ -5,6 +5,7 @@ use crate::{
     models::{SessionStatus, Shell},
 };
 use parking_lot::Mutex;
+use proptest::{collection::vec, prelude::*};
 use std::{
     ffi::OsString,
     sync::Arc,
@@ -326,4 +327,60 @@ fn resize_changes_the_size_powershell_reports() {
         wait_for_text(&output, &format!("SIZE={cols}x{rows}="), 15);
     }
     engine.shutdown();
+}
+
+const PROGRAM: &str = r"C:\Program Files\OLUZA Test\tool.exe";
+
+fn with_args(program: &str, args: Vec<String>) -> ShellCommand {
+    ShellCommand {
+        program: program.into(),
+        args,
+        verbatim: None,
+        env: vec![],
+        label: "test".into(),
+    }
+}
+
+proptest! {
+    #![proptest_config(crate::proptest_support::config())]
+
+    #[test]
+    fn any_arguments_read_back_unchanged(args in vec("[^\\x00]{0,24}", 0..6)) {
+        let line = checked_command_line(&with_args(PROGRAM, args.clone())).unwrap();
+        let mut expected = vec![PROGRAM.to_string()];
+        expected.extend(args);
+        prop_assert_eq!(win::parse_command_line(&line), expected);
+    }
+
+    /// Backslashes and quotes are where the rules are, so they get a run of their own.
+    #[test]
+    fn quotes_and_backslashes_read_back_unchanged(args in vec("[\\\\\" a]{0,16}", 1..4)) {
+        let line = checked_command_line(&with_args(PROGRAM, args.clone())).unwrap();
+        prop_assert_eq!(&win::parse_command_line(&line)[1..], &args[..]);
+    }
+
+    #[test]
+    fn a_nul_anywhere_is_refused(before in "[a-z ]{0,8}", after in "[a-z ]{0,8}", place in 0usize..3) {
+        let bad = format!("{before}\0{after}");
+        let mut command = with_args(PROGRAM, vec!["fine".into(), bad.clone()]);
+        match place {
+            0 => {}
+            1 => command.verbatim = Some(bad),
+            _ => command.program = format!(r"C:\{bad}.exe").into(),
+        }
+        if place != 0 {
+            command.args = vec!["fine".into()];
+        }
+        let error = checked_command_line(&command).unwrap_err();
+        prop_assert_eq!(error.code, crate::error::ErrorCode::InvalidInput);
+    }
+
+    /// cmd.exe's own rules: the text goes in as typed, between one pair of quotes.
+    #[test]
+    fn a_cmd_command_is_kept_as_typed(text in "[^\\x00]{0,48}") {
+        let args = vec!["/d".into(), "/s".into(), "/c".into(), text.clone()];
+        let line = command_line(&with_args(r"C:\Windows\System32\cmd.exe", args));
+        let expected = format!("/d /s /c \"{text}\"");
+        prop_assert!(line.ends_with(&expected));
+    }
 }

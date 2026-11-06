@@ -398,3 +398,50 @@ fn a_run_log_saves_the_mask_and_the_terminal_text_around_it() {
     assert_eq!(log, "before •••••• after");
     fs::remove_dir_all(root).unwrap();
 }
+
+const VALID_LOG_ID: &str = "20260101T000000Z-11111111-2222-4333-8444-555555555555";
+
+#[test]
+fn a_log_id_of_the_right_length_with_a_wide_character_is_refused() {
+    // 53 bytes, with a multi-byte character across every offset the check slices at.
+    for at in 0..=VALID_LOG_ID.len() - 2 {
+        let id = format!("{}é{}", &VALID_LOG_ID[..at], &VALID_LOG_ID[at + 2..]);
+        assert_eq!(id.len(), VALID_LOG_ID.len());
+        assert_eq!(
+            check_log_id(&id).unwrap_err().code,
+            crate::error::ErrorCode::InvalidInput,
+            "{id}"
+        );
+    }
+}
+
+proptest::proptest! {
+    #![proptest_config(crate::proptest_support::config())]
+
+    #[test]
+    fn any_text_is_a_plain_log_id_or_an_app_error(id in "\\PC{0,64}") {
+        match check_log_id(&id) {
+            Ok(()) => proptest::prop_assert!(id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')),
+            Err(error) => proptest::prop_assert_eq!(error.code, crate::error::ErrorCode::InvalidInput),
+        }
+    }
+
+    /// Damage a valid id anywhere: only hex and digits for each other can pass.
+    #[test]
+    fn a_changed_log_id_stays_a_plain_name(at in 0..VALID_LOG_ID.len(), with in proptest::char::any()) {
+        let mut id = VALID_LOG_ID.to_string();
+        id.replace_range(at..=at, &with.to_string());
+        if check_log_id(&id).is_ok() {
+            proptest::prop_assert_eq!(id.len(), VALID_LOG_ID.len());
+            proptest::prop_assert!(!id.contains(['/', '\\', '.', ':']));
+        }
+    }
+
+    #[test]
+    fn reading_a_path_never_leaves_the_project(depth in 1usize..6, name in "[a-z]{1,8}") {
+        let store = LogStore::new(test_root());
+        let id = format!("{}{name}", r"..\".repeat(depth));
+        let error = store.read(&project(), &id).unwrap_err();
+        proptest::prop_assert_eq!(error.code, crate::error::ErrorCode::InvalidInput);
+    }
+}

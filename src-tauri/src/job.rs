@@ -167,10 +167,8 @@ impl Job {
                 return Err(io::Error::last_os_error());
             }
             let count = (list.NumberOfProcessIdsInList as usize).min(capacity);
-            let first = list.ProcessIdList.as_ptr();
-            // SAFETY: the call reported `count` valid entries inside `buffer`, which
-            // outlives this borrow (the Vec is built before returning).
-            let ids = unsafe { std::slice::from_raw_parts(first, count) };
+            // Read from `buffer`: a reference to the header covers one slot only.
+            let ids = &buffer[header / size_of::<usize>()..][..count];
             return Ok(ids.iter().map(|&id| id as u32).collect());
         }
     }

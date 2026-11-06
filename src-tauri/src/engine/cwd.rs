@@ -1,7 +1,12 @@
 //! Finding the folder a shell reports with `ESC ] 9 ; 9 ; <path> ST` in its
 //! output, where ST is BEL or `ESC \`. The sequence can be split between chunks.
-//! A shell's output is not trusted: the path is shown, and used as a starting
-//! folder only after a check that it exists.
+//! A shell's output is not trusted: a path counts only if it is on a drive with no
+//! `..` (see `security::check_reported_folder`), and is used as a starting folder
+//! only after a check that it exists.
+use crate::{
+    error::{AppError, AppResult},
+    security::check_reported_folder,
+};
 
 const PREFIX: &[u8] = b"\x1b]9;9;";
 /// Longer than any path Windows accepts, so a sequence that never ends is dropped.
@@ -22,10 +27,15 @@ pub(super) struct CwdParser {
     state: State,
 }
 
-fn path_from(bytes: &[u8]) -> Option<String> {
-    let text = std::str::from_utf8(bytes).ok()?;
-    let usable = !text.is_empty() && !text.chars().any(char::is_control);
-    usable.then(|| text.to_string())
+/// The folder in a finished sequence.
+fn path_from(bytes: &[u8]) -> AppResult<String> {
+    let refused = || AppError::invalid("A shell reported a folder that isn't usable text.");
+    let text = std::str::from_utf8(bytes).map_err(|_| refused())?;
+    if text.is_empty() || text.chars().any(char::is_control) {
+        return Err(refused());
+    }
+    check_reported_folder(text)?;
+    Ok(text.to_string())
 }
 
 impl CwdParser {
@@ -50,7 +60,7 @@ impl CwdParser {
                 State::Matched(_) => Self::start(byte),
                 State::Path(path, true) => {
                     if byte == b'\\' {
-                        found = path_from(&path).or(found);
+                        found = path_from(&path).ok().or(found);
                         State::Searching
                     } else {
                         Self::start(byte)
@@ -58,7 +68,7 @@ impl CwdParser {
                 }
                 State::Path(path, false) => match byte {
                     0x07 => {
-                        found = path_from(&path).or(found);
+                        found = path_from(&path).ok().or(found);
                         State::Searching
                     }
                     0x1b => State::Path(path, true),
@@ -86,6 +96,8 @@ impl CwdParser {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::ErrorCode;
+    use proptest::{collection::vec, prelude::*};
 
     const WHOLE: &[u8] = "before\x1b[0m\x1b]9;9;C:\\项目 x\x07after".as_bytes();
 
@@ -147,6 +159,17 @@ mod tests {
     }
 
     #[test]
+    fn a_path_off_the_local_drives_is_not_reported() {
+        for text in [
+            &b"\x1b]9;9;\\\\attacker\\share\x07"[..],
+            b"\x1b]9;9;C:\\a\\..\\..\\b\x07",
+            b"\x1b]9;9;relative\x07",
+        ] {
+            assert_eq!(found(&[text]), None, "{text:?}");
+        }
+    }
+
+    #[test]
     fn a_false_start_can_begin_the_real_one() {
         assert_eq!(
             found(&[b"\x1b\x1b]9;9;C:\\a\x07"]).as_deref(),
@@ -156,5 +179,41 @@ mod tests {
             found(&[b"\x1b]9;9;C:\\a\x1b\x1b]9;9;C:\\b\x07"]).as_deref(),
             Some(r"C:\b")
         );
+    }
+
+    proptest! {
+        #![proptest_config(crate::proptest_support::config())]
+
+        /// Whatever a program prints: no panic, and only a usable path comes out.
+        #[test]
+        fn any_output_gives_only_usable_paths(
+            chunks in vec(vec(prop_oneof![any::<u8>(), Just(0x1b), Just(0x07), Just(b']')], 0..256), 0..6),
+        ) {
+            let mut parser = CwdParser::default();
+            for chunk in &chunks {
+                if let Some(path) = parser.feed(chunk) {
+                    prop_assert!(path_from(path.as_bytes()).is_ok());
+                }
+            }
+        }
+
+        #[test]
+        fn any_payload_is_a_usable_path_or_an_app_error(payload in vec(any::<u8>(), 0..64)) {
+            match path_from(&payload) {
+                Ok(path) => {
+                    prop_assert_eq!(path.as_bytes(), &payload[..]);
+                    prop_assert!(check_reported_folder(&path).is_ok());
+                }
+                Err(error) => prop_assert_eq!(error.code, ErrorCode::InvalidInput),
+            }
+        }
+
+        #[test]
+        fn a_path_survives_any_split(name in "[a-zA-Z0-9 项目]{1,32}", split in any::<prop::sample::Index>()) {
+            let path = format!(r"C:\{name}");
+            let sequence = format!("x\x1b]9;9;{path}\x07y").into_bytes();
+            let (a, b) = sequence.split_at(split.index(sequence.len()));
+            prop_assert_eq!(found(&[a, b]), Some(path));
+        }
     }
 }

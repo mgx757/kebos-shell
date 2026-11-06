@@ -3,6 +3,7 @@
 //! Both peers verify live process handles, image paths and account identity.
 use crate::{
     engine::{Engine, EngineEvent, LaunchOptions},
+    error::{AppError, AppResult},
     models::{SessionInfo, SessionStatus, Shell},
 };
 use parking_lot::{Condvar, Mutex};
@@ -230,17 +231,17 @@ async fn send<T: Serialize>(
     writer.flush().await.map_err(|e| e.to_string())
 }
 
-async fn receive<T: DeserializeOwned>(reader: &mut (impl AsyncRead + Unpin)) -> Result<T, String> {
-    let length = reader.read_u32_le().await.map_err(|e| e.to_string())? as usize;
+/// One frame: a little-endian length, then that much JSON. A parse error is not
+/// passed on, because serde quotes the text it refused and this can be keystrokes.
+async fn receive<T: DeserializeOwned>(reader: &mut (impl AsyncRead + Unpin)) -> AppResult<T> {
+    let broken = |e: io::Error| AppError::io(format!("The elevation pipe failed: {e}"));
+    let length = reader.read_u32_le().await.map_err(broken)? as usize;
     if length == 0 || length > MAX_FRAME {
-        return Err("Invalid elevation message size.".into());
+        return Err(AppError::invalid("Invalid elevation message size."));
     }
     let mut bytes = vec![0u8; length];
-    reader
-        .read_exact(&mut bytes)
-        .await
-        .map_err(|e| e.to_string())?;
-    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+    reader.read_exact(&mut bytes).await.map_err(broken)?;
+    serde_json::from_slice(&bytes).map_err(|_| AppError::invalid("Invalid elevation message."))
 }
 
 fn launch_uac(nonce: &str) -> Result<OwnedHandle, String> {
@@ -491,6 +492,11 @@ pub fn run_if_requested() -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        error::ErrorCode,
+        proptest_support::{any_json, damaged},
+    };
+    use proptest::{collection::vec, prelude::*};
     #[test]
     fn bounded_frames_roundtrip_and_reject_oversized_lengths() {
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -505,6 +511,99 @@ mod tests {
             assert!(receive::<Request>(&mut reader).await.is_err());
         });
     }
+    #[test]
+    fn frames_are_refused_with_the_right_code() {
+        assert_eq!(decoded::<Request>(&[]).err().unwrap().code, ErrorCode::Io);
+        assert_eq!(
+            decoded::<Request>(&framed(b"")).err().unwrap().code,
+            ErrorCode::InvalidInput
+        );
+        assert_eq!(
+            decoded::<Request>(&framed(b"{}")).err().unwrap().code,
+            ErrorCode::InvalidInput
+        );
+        // The body of a refused frame stays out of the message.
+        let secret = br#"{"type":"input","data":"hunter2","extra":"hunter2"}"#;
+        let error = decoded::<Request>(&framed(secret)).err().unwrap();
+        assert!(!error.message.contains("hunter2"));
+    }
+
+    fn decoded<T: DeserializeOwned>(mut bytes: &[u8]) -> AppResult<T> {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(receive(&mut bytes))
+    }
+
+    fn framed(body: &[u8]) -> Vec<u8> {
+        let mut frame = (body.len() as u32).to_le_bytes().to_vec();
+        frame.extend_from_slice(body);
+        frame
+    }
+
+    fn check<T>(decoded: AppResult<T>) -> Result<(), TestCaseError> {
+        if let Err(error) = decoded {
+            prop_assert!(matches!(
+                error.code,
+                ErrorCode::InvalidInput | ErrorCode::Io
+            ));
+        }
+        Ok(())
+    }
+
+    proptest! {
+        #![proptest_config(crate::proptest_support::config())]
+
+        #[test]
+        fn any_bytes_are_a_frame_or_an_app_error(bytes in vec(any::<u8>(), 0..1024)) {
+            check(decoded::<Request>(&bytes))?;
+            check(decoded::<Response>(&bytes))?;
+        }
+
+        #[test]
+        fn any_length_is_refused_or_read_within_the_limit(
+            length in prop_oneof![any::<u32>(), 0u32..128],
+            body in vec(any::<u8>(), 0..64),
+        ) {
+            let mut frame = length.to_le_bytes().to_vec();
+            frame.extend_from_slice(&body);
+            check(decoded::<Request>(&frame))?;
+            if length as usize > MAX_FRAME || length as usize > body.len() {
+                prop_assert!(decoded::<Request>(&frame).is_err());
+            }
+        }
+
+        #[test]
+        fn any_json_in_a_whole_frame_decodes_safely(value in any_json()) {
+            let body = serde_json::to_vec(&value).unwrap();
+            check(decoded::<Request>(&framed(&body)))?;
+            check(decoded::<Response>(&framed(&body)))?;
+        }
+
+        #[test]
+        fn a_damaged_message_decodes_safely(body in damaged(serde_json::json!({
+            "type": "init",
+            "nonce": "x",
+            "shell": "cmd",
+            "directory": "C:\\",
+            "load_profile": false
+        }))) {
+            check(decoded::<Request>(&framed(&body)))?;
+        }
+
+        #[test]
+        fn input_survives_a_round_trip(data in "\\PC{0,256}") {
+            let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            let received = runtime.block_on(async {
+                let (mut writer, mut reader) = tokio::io::duplex(64 * 1024);
+                send(&mut writer, &Request::Input { data: data.clone() }).await.unwrap();
+                receive::<Request>(&mut reader).await
+            });
+            let same = matches!(received, Ok(Request::Input { data: back }) if back == data);
+            prop_assert!(same);
+        }
+    }
+
     #[test]
     fn current_process_identity_matches_windows_elevation_check() {
         let (sid, elevated) = process_identity(unsafe { GetCurrentProcess() }).unwrap();

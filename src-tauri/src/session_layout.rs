@@ -409,3 +409,23 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[cfg(test)]
+mod parser_properties {
+    use super::parse;
+    use crate::proptest_support::any_json;
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(crate::proptest_support::config())]
+
+        /// This file is a convenience: anything wrong with it means no saved tabs.
+        #[test]
+        fn any_file_is_read_or_ignored(value in any_json(), bytes in proptest::collection::vec(any::<u8>(), 0..256)) {
+            let _ = parse(&bytes);
+            let _ = parse(&serde_json::to_vec(&value).unwrap());
+            let file = serde_json::json!({ "schemaVersion": super::SCHEMA_VERSION, "tabs": value });
+            let _ = parse(&serde_json::to_vec(&file).unwrap());
+        }
+    }
+}

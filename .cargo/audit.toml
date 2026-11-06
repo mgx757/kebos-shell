@@ -1,0 +1,15 @@
+# Advisories reviewed in docs/security/threat-model.md. Run from the repo root:
+#   cargo-audit audit --file src-tauri/Cargo.lock
+#
+# All of these are Linux-only dependencies of Tauri. Each is in Cargo.lock because
+# it records every target, and none is compiled for Windows, the only platform
+# OLUZA Shell ships on. Check with:
+#   cargo tree --target x86_64-pc-windows-msvc -e normal -i <crate>
+[advisories]
+ignore = [
+    "RUSTSEC-2024-0429", # glib: unsound iterator; GTK stack, Linux only
+    "RUSTSEC-2024-0370", # proc-macro-error: unmaintained; GTK macros, Linux only
+    "RUSTSEC-2026-0370", # zvariant: unmaintained; D-Bus, Linux only
+    "RUSTSEC-2026-0371", # zbus_names: unmaintained; D-Bus, Linux only
+    "RUSTSEC-2026-0372", # zvariant_derive: unmaintained; D-Bus, Linux only
+]

@@ -282,7 +282,7 @@ impl Engine {
             ));
         }
         let path = Path::new(directory);
-        if !path.is_absolute() || !path.is_dir() {
+        if !path.is_absolute() || !path.is_dir() || crate::security::has_traversal(directory) {
             return Err(AppError::invalid(
                 "Working directory does not exist or is not an absolute path.",
             ));
@@ -409,7 +409,8 @@ impl Engine {
                 "Application is shutting down.",
             ));
         }
-        if !Path::new(directory).is_absolute() || !Path::new(directory).is_dir() {
+        let path = Path::new(directory);
+        if !path.is_absolute() || !path.is_dir() || crate::security::has_traversal(directory) {
             return Err(AppError::invalid(
                 "Working directory must be an existing absolute path.",
             ));

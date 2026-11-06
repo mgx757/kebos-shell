@@ -198,7 +198,8 @@ impl AppState {
         };
         let mut ids = Vec::with_capacity(saved.tabs.len());
         for tab in saved.tabs {
-            let directory = if Path::new(&tab.cwd).is_dir() {
+            let usable = security::check_reported_folder(&tab.cwd).is_ok();
+            let directory = if usable && Path::new(&tab.cwd).is_dir() {
                 tab.cwd
             } else {
                 self.home.clone()
@@ -232,7 +233,10 @@ impl AppState {
     /// Where a new session starts: the default folder if it exists, or home.
     fn new_session_directory(&self, settings: &Settings) -> String {
         let directory = &settings.default_directory;
-        if !directory.is_empty() && Path::new(directory).is_dir() {
+        if !directory.is_empty()
+            && Path::new(directory).is_dir()
+            && !security::has_traversal(directory)
+        {
             directory.clone()
         } else {
             self.home.clone()

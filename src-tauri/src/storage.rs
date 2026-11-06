@@ -10,7 +10,9 @@
 //! never written, like a corrupt one.
 use crate::{
     error::{AppError, AppResult},
+    logs::valid_project_id,
     models::{EnvVar, Project},
+    security::has_traversal,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -30,29 +32,40 @@ struct ProjectsFile {
     projects: Vec<Project>,
 }
 
+/// The file's projects as version `version`, with `fields` set on each. An entry
+/// that isn't an object is left for the deserializer to refuse: indexing it would
+/// panic, and the file is the user's to repair.
+fn with_fields(value: &Value, version: u32, fields: &[(&str, Value)]) -> Value {
+    let mut projects = value["projects"].clone();
+    let objects = projects.as_array_mut().into_iter().flatten();
+    for project in objects.filter_map(Value::as_object_mut) {
+        for (name, field) in fields {
+            project.insert((*name).into(), field.clone());
+        }
+    }
+    json!({ "schemaVersion": version, "projects": projects })
+}
+
 /// One migration step: the raw JSON of version `from` to version `from + 1`.
 fn migrate(from: u32, value: Value) -> Result<Value, String> {
     match from {
         1 => Ok(json!({ "schemaVersion": 2, "projects": value })),
         // "powershell" and "cmd" are valid shell ids, so those stay as they are.
-        2 => {
-            let mut projects = value["projects"].clone();
-            for project in projects.as_array_mut().into_iter().flatten() {
-                project["env"] = json!([]);
-                project["loadProfile"] = json!(false);
-            }
-            Ok(json!({ "schemaVersion": 3, "projects": projects }))
-        }
+        2 => Ok(with_fields(
+            &value,
+            3,
+            &[("env", json!([])), ("loadProfile", json!(false))],
+        )),
         // Alert rules: crashes on, the resource rules off.
-        3 => {
-            let mut projects = value["projects"].clone();
-            for project in projects.as_array_mut().into_iter().flatten() {
-                project["alertOnCrash"] = json!(true);
-                project["alertCpuPercent"] = Value::Null;
-                project["alertMemoryMb"] = Value::Null;
-            }
-            Ok(json!({ "schemaVersion": 4, "projects": projects }))
-        }
+        3 => Ok(with_fields(
+            &value,
+            4,
+            &[
+                ("alertOnCrash", json!(true)),
+                ("alertCpuPercent", Value::Null),
+                ("alertMemoryMb", Value::Null),
+            ],
+        )),
         _ => Err(format!("no upgrade from schema version {from}")),
     }
 }
@@ -82,14 +95,15 @@ pub(crate) fn preserved(reason: &str) -> String {
     format!("{reason} The file has been preserved; repair it and restart the app.")
 }
 
-fn load(data: &[u8]) -> Result<Loaded, String> {
-    let read_error = |e: String| preserved(&format!("Could not read projects.json: {e}."));
+fn load(data: &[u8]) -> AppResult<Loaded> {
+    let read_error =
+        |e: String| AppError::storage(preserved(&format!("Could not read projects.json: {e}.")));
     let mut value: Value = serde_json::from_slice(data).map_err(|e| read_error(e.to_string()))?;
     let found = schema_version(&value).map_err(read_error)?;
     if found > SCHEMA_VERSION {
-        return Err(format!(
+        return Err(AppError::storage(format!(
             "projects.json was created by a newer version of OLUZA Shell (schema version {found}). The file has been preserved and will not be changed; update OLUZA Shell to edit your projects."
-        ));
+        )));
     }
     for version in found..SCHEMA_VERSION {
         value = migrate(version, value).map_err(read_error)?;
@@ -103,19 +117,19 @@ fn load(data: &[u8]) -> Result<Loaded, String> {
         .any(|v| v.secret && v.value.is_some())
     {
         // Named without the value: the text of this error is shown and logged.
-        return Err(preserved(
+        return Err(AppError::storage(preserved(
             "projects.json contains the value of a secret variable.",
-        ));
+        )));
     }
     let mut ids = std::collections::HashSet::new();
     if file
         .projects
         .iter()
-        .any(|p| uuid::Uuid::parse_str(&p.id).is_err() || !ids.insert(p.id.clone()))
+        .any(|p| !valid_project_id(&p.id) || !ids.insert(p.id.clone()))
     {
-        return Err(preserved(
+        return Err(AppError::storage(preserved(
             "projects.json contains invalid or duplicate IDs.",
-        ));
+        )));
     }
     Ok(Loaded {
         // A saved folder may be temporarily unavailable. Keep its definition.
@@ -202,7 +216,7 @@ fn validate_environment(env: &[EnvVar]) -> AppResult<()> {
 }
 
 pub fn validate_project(project: &Project) -> AppResult<()> {
-    if uuid::Uuid::parse_str(&project.id).is_err() {
+    if !valid_project_id(&project.id) {
         return Err(AppError::invalid("Invalid project ID."));
     }
     validate_environment(&project.env)?;
@@ -237,7 +251,7 @@ pub fn validate_project(project: &Project) -> AppResult<()> {
         ));
     }
     let path = Path::new(&project.directory);
-    if !path.is_absolute() || !path.is_dir() {
+    if !path.is_absolute() || !path.is_dir() || has_traversal(&project.directory) {
         return Err(AppError::invalid(
             "Project directory must be an existing absolute folder path.",
         ));
@@ -261,7 +275,9 @@ impl ProjectStore {
             return Ok(store);
         }
         let loaded = fs::read(&store.path)
-            .map_err(|e| preserved(&format!("Could not read projects.json: {e}.")))
+            .map_err(|e| {
+                AppError::storage(preserved(&format!("Could not read projects.json: {e}.")))
+            })
             .and_then(|data| load(&data).map(|loaded| (data, loaded)));
         match loaded {
             Ok((data, loaded)) => {
@@ -273,7 +289,7 @@ impl ProjectStore {
             Err(error) => {
                 // The text can quote the file; only that it was refused is logged.
                 tracing::warn!("projects.json was preserved and writes are blocked");
-                store.load_error = Some(error);
+                store.load_error = Some(error.message);
             }
         }
         Ok(store)

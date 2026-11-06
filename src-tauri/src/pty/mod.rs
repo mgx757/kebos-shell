@@ -9,7 +9,7 @@ mod win;
 #[cfg(windows)]
 pub use win::{wait_exit_or_wake, WakeEvent, Woke};
 
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use std::{
     collections::BTreeMap,
     ffi::OsString,
@@ -109,7 +109,7 @@ impl PtyBackend for Unsupported {
     }
 
     fn spawn(&self, command: &ShellCommand, _: &Path, _: Size) -> AppResult<Spawned> {
-        Err(crate::error::AppError::io(format!(
+        Err(AppError::io(format!(
             "Cannot start {}: terminal sessions require Windows.",
             command.label
         )))
@@ -184,6 +184,18 @@ pub fn command_line(command: &ShellCommand) -> String {
         line.push_str(verbatim);
     }
     line
+}
+
+/// The command line, refused if it holds a NUL: Windows would end the string there
+/// and run the rest of the command without whatever followed.
+pub fn checked_command_line(command: &ShellCommand) -> AppResult<String> {
+    let line = command_line(command);
+    if line.contains('\0') {
+        return Err(AppError::invalid(
+            "A command line can't contain a null character.",
+        ));
+    }
+    Ok(line)
 }
 
 /// A `CREATE_UNICODE_ENVIRONMENT` block: `base` with `extra` added or replacing

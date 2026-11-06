@@ -21,6 +21,8 @@ mod logs;
 mod models;
 mod monitor;
 mod ports;
+#[cfg(test)]
+mod proptest_support;
 mod pty;
 mod restart;
 mod secrets;
