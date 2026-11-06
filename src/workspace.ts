@@ -29,6 +29,8 @@ interface WorkspaceState {
   panes: (string | null)[];
   focusedPane: number;
   creating: boolean;
+  /** The session whose search bar is open. */
+  searching: string | null;
   busyProjects: string[];
   toast: { message: string; error: boolean } | null;
 }
@@ -57,6 +59,7 @@ let state: WorkspaceState = {
   panes: [null, null, null, null],
   focusedPane: 0,
   creating: false,
+  searching: null,
   busyProjects: [],
   toast: null,
 };
@@ -215,6 +218,14 @@ export const workspace = {
       .refreshShells()
       .then((shells) => update({ shells }))
       .catch(() => {});
+  },
+  /** Opens the search bar of the terminal in the focused panel. */
+  openSearch() {
+    const session = state.panes[state.focusedPane];
+    if (session) update({ searching: session, page: 'terminal' });
+  },
+  closeSearch() {
+    update({ searching: null });
   },
   navigate(page: Page) {
     update({ page });

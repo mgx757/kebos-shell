@@ -239,6 +239,13 @@ async fn open_diagnostics_folder(state: AppHandleState<'_>) -> AppResult<()> {
     .await
 }
 
+/// Opens a terminal link. There is no opener capability: this one command is
+/// the only way out, and it takes http and https only.
+#[tauri::command]
+async fn open_url(state: AppHandleState<'_>, url: String) -> AppResult<()> {
+    blocking("open_url", state, move |_| security::open_url(&url)).await
+}
+
 #[tauri::command]
 async fn start_project(state: AppHandleState<'_>, id: String) -> AppResult<SessionInfo> {
     blocking("start_project", state, move |s| s.start_project(&id)).await
@@ -338,7 +345,8 @@ pub fn run() {
             list_project_logs,
             read_project_log,
             open_project_log_folder,
-            open_diagnostics_folder
+            open_diagnostics_folder,
+            open_url
         ])
         .build(tauri::generate_context!());
     let app = match app {

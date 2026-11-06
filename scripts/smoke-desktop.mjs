@@ -624,6 +624,98 @@ try {
   checks.push(
     'Rename, reorder by keyboard and drag, cwd tracking; two named sessions come back in a split after a restart',
   );
+  // Search finds a printed marker, in the terminal that is on screen.
+  const shownSession = data.sessions.find((s) => s.name === 'Named one');
+  await page.getByRole('tab', { name: /^Named one/ }).click();
+  await ipc(page, 'write_terminal', {
+    id: shownSession.id,
+    data: "'OLUZA_FIND_ME one'; 'oluza_find_me two'; 'OLUZA_FIND_ME three'\r",
+  });
+  await waitFor(
+    async () => (await getText(page, shownSession.id)).includes('three\r\n'),
+    'the search marker was printed',
+  );
+  await page.keyboard.press('Control+Shift+F');
+  const searchBox = page.getByLabel('Search terminal', { exact: true });
+  await searchBox.fill('OLUZA_FIND_ME');
+  const count = page.locator('.search-count');
+  // The command line itself holds three more of them, in the same row.
+  await waitFor(
+    async () => / of [1-9]/.test((await count.textContent()) ?? ''),
+    'search counts its matches',
+  );
+  const anyCase = Number((await count.textContent()).split(' of ')[1]);
+  await page.getByRole('button', { name: 'Next match', exact: true }).click();
+  await page.getByRole('button', { name: 'Match case', exact: true }).click();
+  await waitFor(
+    async () =>
+      Number((await count.textContent()).split(' of ')[1]) < anyCase,
+    'Match case narrows the matches',
+  );
+  await page.screenshot({ path: path.join(result, 'search.png') });
+  await searchBox.fill('OLUZA_NOT_THERE');
+  await waitFor(
+    async () => (await count.textContent()) === 'No matches',
+    'a search with no match says so',
+  );
+  await searchBox.press('Escape');
+  await page.getByLabel('Search terminal', { exact: true }).waitFor({
+    state: 'detached',
+  });
+  checks.push('Ctrl+Shift+F finds a printed marker, counts and narrows by case');
+
+  // The palette is enough to start and stop a project: no mouse from here on.
+  const paletteProject = {
+    id: crypto.randomUUID(),
+    name: 'Palette project',
+    directory: fixture,
+    command: 'node server.cjs',
+    shell: 'powershell',
+    restart: 'never',
+    env: [],
+    loadProfile: false,
+  };
+  await ipc(page, 'save_project', { project: paletteProject });
+  await page.reload();
+  await page.getByRole('tab').first().waitFor();
+  await page.waitForSelector('.terminal-slot:not(.slot-hidden) .xterm-screen');
+  const palette = async (text) => {
+    await page.keyboard.press('Control+Shift+P');
+    await page.keyboard.type(text);
+    await page.screenshot({ path: path.join(result, 'palette.png') });
+    await page.keyboard.press('Enter');
+    await page
+      .getByRole('dialog', { name: 'Command palette' })
+      .waitFor({ state: 'detached' });
+  };
+  const projectRunning = async () =>
+    (await ipc(page, 'bootstrap')).sessions.some(
+      (s) => s.projectId === paletteProject.id && s.status === 'running',
+    );
+  await palette('start palette');
+  await waitFor(projectRunning, 'the palette started the project');
+  await palette('stop palette');
+  await waitFor(
+    async () => !(await projectRunning()),
+    'the palette stopped the project',
+  );
+  await ipc(page, 'remove_project', { id: paletteProject.id });
+  checks.push('Command palette starts and stops a project from the keyboard');
+
+  // Links leave the app only as http or https.
+  for (const url of ['file:///C:/Windows/System32/calc.exe', 'ms-settings:']) {
+    const refused = await page.evaluate(async (url) => {
+      const { invoke } = await import('/node_modules/@tauri-apps/api/core.js');
+      try {
+        await invoke('open_url', { url });
+        return null;
+      } catch (error) {
+        return error.code;
+      }
+    }, url);
+    assert.equal(refused, 'invalid_input', url);
+  }
+  checks.push('open_url refuses file: and every other non-web scheme');
   assert.deepEqual(
     failures,
     [],

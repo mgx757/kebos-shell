@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { SearchAddon } from '@xterm/addon-search';
+import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Check, Copy, Eraser, FolderOpen, X } from 'lucide-react';
 import '@xterm/xterm/css/xterm.css';
 import { api, attachOutput, errorMessage } from '../api';
@@ -11,6 +13,7 @@ import { containmentLabel, containmentNote } from '../types';
 
 /** Acknowledge written output about this often (flow control, see api.ts). */
 const ACK_EVERY_BYTES = 256 * 1024;
+import SearchBar from './SearchBar';
 import { IconButton, ShellIcon } from './ui';
 
 interface Props {
@@ -71,7 +74,9 @@ export default function TerminalView({
   replay,
   note,
 }: Props) {
-  const { fontSize, scrollback } = useWorkspace().settings;
+  const { settings, searching } = useWorkspace();
+  const { fontSize, scrollback } = settings;
+  const [search, setSearch] = useState<SearchAddon | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitRef = useRef<(() => void) | null>(null);
@@ -107,12 +112,25 @@ export default function TerminalView({
       lineHeight: 1.35,
       letterSpacing: 0,
       scrollback: currentSettings().scrollback,
-      allowProposedApi: false,
+      // Search counts its matches through decorations, a proposed API.
+      allowProposedApi: true,
       disableStdin: readOnly,
       theme: terminalTheme,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
+    const searchAddon = new SearchAddon();
+    term.loadAddon(searchAddon);
+    setSearch(searchAddon);
+    // Ctrl+click, so that a click in a terminal never leaves the app by accident.
+    term.loadAddon(
+      new WebLinksAddon((event, url) => {
+        if (event.ctrlKey)
+          api.openUrl(url).catch((error) => {
+            workspace.notify(errorMessage(error), true);
+          });
+      }),
+    );
     term.open(container);
     terminalRef.current = term;
     let disposed = false,
@@ -222,7 +240,7 @@ export default function TerminalView({
       if (
         event.ctrlKey &&
         event.shiftKey &&
-        ['KeyT', 'KeyW', 'PageUp', 'PageDown'].includes(event.code)
+        ['KeyT', 'KeyW', 'KeyF', 'KeyP', 'PageUp', 'PageDown'].includes(event.code)
       )
         return false;
       return true;
@@ -238,6 +256,7 @@ export default function TerminalView({
       cancelAnimationFrame(fitFrame);
       terminalRef.current = null;
       fitRef.current = null;
+      setSearch(null);
       term.dispose();
     };
   }, [id, readOnly, copy, replay]);
@@ -325,6 +344,15 @@ export default function TerminalView({
       ) : null}
       <div className="terminal-well">
         <div className="terminal-content" ref={containerRef} />
+        {search && searching === id && !readOnly ? (
+          <SearchBar
+            search={search}
+            onClose={() => {
+              workspace.closeSearch();
+              terminalRef.current?.focus();
+            }}
+          />
+        ) : null}
       </div>
       {!readOnly ? (
         <footer className="panel-foot">

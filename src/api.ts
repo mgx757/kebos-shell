@@ -70,6 +70,7 @@ export const api = {
   openProjectLogFolder: (projectId: string) =>
     call<void>('open_project_log_folder', { projectId }),
   openDiagnosticsFolder: () => call<void>('open_diagnostics_folder'),
+  openUrl: (url: string) => call<void>('open_url', { url }),
 };
 
 /** One output frame: the sequence number of its newest chunk and raw bytes. */

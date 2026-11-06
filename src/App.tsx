@@ -21,6 +21,7 @@ import {
 import { desktop, errorMessage } from './api';
 import type { Layout, Page } from './types';
 import { workspace, useWorkspace } from './workspace';
+import CommandPalette from './components/CommandPalette';
 import NewSessionMenu from './components/NewSessionMenu';
 import ProjectsPage from './components/ProjectsPage';
 import SessionsPage from './components/SessionsPage';
@@ -46,6 +47,8 @@ export default function App() {
   const state = useWorkspace();
   const [menuOpen, setMenuOpen] = useState(false);
   const [quitOpen, setQuitOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const closePalette = useCallback(() => setPaletteOpen(false), []);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const toggleMenu = () => setMenuOpen((open) => !open);
   const sessions = state.sessions.filter((s) => !s.projectId);
@@ -86,6 +89,14 @@ export default function App() {
       if (event.code === 'KeyT') {
         event.preventDefault();
         void workspace.createSession(defaultShell);
+      }
+      if (event.code === 'KeyP') {
+        event.preventDefault();
+        setPaletteOpen(true);
+      }
+      if (event.code === 'KeyF') {
+        event.preventDefault();
+        workspace.openSearch();
       }
       if (event.code === 'KeyW' && activeId) {
         event.preventDefault();
@@ -144,6 +155,7 @@ export default function App() {
 
   return (
     <div className="application">
+      {paletteOpen ? <CommandPalette onClose={closePalette} /> : null}
       <header className="titlebar">
         <div className="brand" data-tauri-drag-region>
           <BrandMark size={26} />
