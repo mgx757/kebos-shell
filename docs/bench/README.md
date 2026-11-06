@@ -59,3 +59,33 @@ Same machine, same commands. v0.2.2 runs sessions on the kernel32 pseudo console
 - **Monitor.** With 10 projects running (each a PowerShell plus a `ping` child), sampling every 2 s takes 0.13% of the machine's CPU. Refreshing every process in the system at the same rate, as 0.2.1 did, takes 0.17%. The 0.4 target is under 2%. These are debug builds.
 - **Monitor in 0.4.0.** The bench now runs the monitor's real loop, a tick every second that takes a full sample every 2 s and the port check in between, with every project holding a listening port: 0.065–0.078% of the machine ([data](v0.4.0.json)).
 - In the UI flood the frontend now keeps up with the shell, and the engine pauses the shell when xterm falls more than 1 MiB behind. So the app process stays at about 40 MiB instead of queuing the whole flood in memory (502 MiB) and in WebView2 (2.6 GiB tree).
+
+## The 0.4.0 throughput drop was noise
+
+The recorded medians fell 8% from v0.3.0 to v0.4.0 (5.39 to 4.94 MiB/s). Those runs were made at different times, so the test binaries of both tags were built with the same toolchain and run in turn on the same machine, on an idle system with no orphans. Each did 10 runs, half with v0.3.0 first in each pair and half with v0.4.0 first.
+
+| Throughput bench, debug build, 10 runs | Median | Lowest | Highest |
+| --- | --- | --- | --- |
+| v0.3.0 | 4.78 MiB/s | 4.52 | 5.02 |
+| v0.4.0 | 4.87 MiB/s | 4.59 | 5.02 |
+
+- **No regression, so nothing to bisect.** The endpoints don't differ, and v0.4.0 has the higher median. The intermediate commits were not run.
+- **The code agrees.** `engine/output.rs` and `engine/process.rs` are unchanged between the tags, and this bench doesn't start the monitor, ports or alerts added in 0.4.0.
+- **Read small changes with care.** The same binary varies by about 10% between runs, and the first of a pair tends to run faster. A difference under 10% between two recorded files means nothing unless the builds are alternated like this. Figures from different days aren't comparable either: v0.3.0 measures 4.78 MiB/s here against its recorded 5.39.
+
+## 1.0 targets
+
+`npm run bench:targets` (`scripts/measure-startup.mjs`) measures an optimized build after ending orphaned console hosts with `scripts/end-orphan-consoles.ps1`. Build it first with `npx tauri build --no-bundle --features isolated-data`: that feature lets an optimized build use `OLUZA_SHELL_TEST_DATA_DIR`, so the run keeps away from the user's data and can sit beside their open copy. Shipped builds don't have it, and `npm run release` rebuilds without it. Every figure is the median of 3 runs ([data](v1.0-targets.json)), with no orphans on the machine.
+
+| Target | Limit | Result | Met |
+| --- | --- | --- | --- |
+| Start to first usable prompt | under 1.5 s | 1.19 s (1.11–1.37) | Yes |
+| App process working set after 60 s idle | under 150 MiB | 31.7 MiB | Yes |
+| 10 sessions flooding at once: longest UI frame gap | under 200 ms | 167 ms (worst run 184 ms) | Yes |
+| 10 sessions flooding at once: no session starves | every session finishes, none far behind | all finished; slowest 15.1 s, fastest 12.4 s | Yes |
+
+- **Start-up** runs from launching the executable until the prompt is drawn in the visible terminal. The WebView page starts at about 490 ms, and its DOM is ready at about 590 ms. The rest is mostly the session and shell starting. The first launch on a new WebView2 profile took 1.18 s. A 1.86 s launch was seen once, in a trial right after a build, so a cold disk cache can miss the limit.
+- **Whole tree after 60 s idle:** 473 MiB, with WebView2 and the first shell included. This has no limit.
+- **The flood** prints 10 MiB per session, 100 MiB in all. Each shell stamps a file after every MiB, so measuring adds no IPC load. The longest gap between two stamps of any session was 3.4 s (worst run 3.6 s), about twice the average of 1.4 s per MiB.
+- **The UI is slow during the flood, though within the limit.** The worst run came within 16 ms of the frame-gap limit, and the page drew about 180 frames in 15 s, or 12 per second.
+- **Conditions.** The WebView2 debugging port was open, as every run needs it. This PowerShell has no user profile, so a slow profile adds its own time to the start-up figure. No fix was needed, because no target was missed.

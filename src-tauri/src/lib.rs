@@ -387,13 +387,14 @@ pub fn run() {
 }
 
 /// The isolated data folder of a test run (`OLUZA_SHELL_TEST_DATA_DIR`), honoured
-/// by debug builds only.
+/// by debug builds, and by optimized builds made with the `isolated-data` feature
+/// to measure the release targets. Shipped builds never read it.
 fn test_data_dir() -> Option<PathBuf> {
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "isolated-data"))]
     {
         std::env::var_os("OLUZA_SHELL_TEST_DATA_DIR").map(PathBuf::from)
     }
-    #[cfg(not(debug_assertions))]
+    #[cfg(not(any(debug_assertions, feature = "isolated-data")))]
     {
         None
     }

@@ -1,85 +1,72 @@
-// Start-up and idle-memory baseline of the release build (npm run release first).
-// Start-up: from launching the executable to the first terminal showing its
-// PowerShell prompt. Memory: working set after 60 s idle, for the app process
-// alone and for the whole tree (WebView2 processes and the first shell included).
-// Usage: node scripts/measure-startup.mjs [idleSeconds]
+// The 1.0 targets, on an optimized build with its own data folder, so it never
+// touches the user's workspace and can run beside their open copy. Build it first:
+//   npx tauri build --no-bundle --features isolated-data
+// Each run measures, in one launch of the app:
+// - start-up: launching the executable until the first PowerShell prompt is drawn.
+//   One launch first creates the WebView2 profile (the first start after install,
+//   reported as coldStartMs); every run then starts on that profile, as a normal
+//   start does.
+// - memory: working set after the idle time, app process and whole tree
+// - flood: the sessions all print at once. Each shell stamps a file every MiB, so
+//   a session that stalls shows up without adding load to the app.
+// Usage: node scripts/measure-startup.mjs [--runs 3] [--idle 60] [--sessions 10]
+//          [--mib 10] [--out docs/bench/file.json]
 import { chromium } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { summarize } from './bench-stats.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const idleSeconds = Number(process.argv[2] ?? 60);
-const output = path.join(root, 'test-results', `baseline-${Date.now()}`);
-await mkdir(output, { recursive: true });
-const running = execFileSync(
-  'tasklist',
-  ['/FI', 'IMAGENAME eq oluza-shell.exe', '/FO', 'CSV', '/NH'],
-  { encoding: 'utf8' },
+const args = process.argv.slice(2);
+const option = (name, fallback) => {
+  const index = args.indexOf(`--${name}`);
+  return index >= 0 ? args[index + 1] : fallback;
+};
+const runs = Number(option('runs', '3'));
+const idleSeconds = Number(option('idle', '60'));
+const sessions = Number(option('sessions', '10'));
+const mib = Number(option('mib', '10'));
+const out = option('out', null);
+const basePort = 9339;
+const executable = path.join(
+  root,
+  'src-tauri',
+  'target',
+  'release',
+  'oluza-shell.exe',
 );
-if (running.toLowerCase().includes('"oluza-shell.exe"')) {
-  console.error('Close every OLUZA Shell window first.');
-  process.exit(1);
+const LIMITS = { startupMs: 1500, appIdleMiB: 150, frameGapMs: 200 };
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function waitFor(check, what, timeoutMs = 30000, everyMs = 25) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = await Promise.resolve()
+      .then(check)
+      .catch(() => null);
+    if (value) return value;
+    await sleep(everyMs);
+  }
+  throw new Error(`Timed out waiting for ${what}`);
 }
 
-const started = performance.now();
-const app = spawn(
-  path.join(root, 'src-tauri', 'target', 'release', 'oluza-shell.exe'),
-  [],
-  {
-    cwd: root,
-    windowsHide: true,
-    env: {
-      ...process.env,
-      WEBVIEW2_USER_DATA_FOLDER: path.join(output, 'webview'),
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9339',
-    },
-  },
-);
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-let browser;
-try {
-  for (let i = 0; i < 300; i++) {
-    try {
-      if ((await fetch('http://127.0.0.1:9339/json/version')).ok) break;
-    } catch {}
-    await sleep(50);
-  }
-  browser = await chromium.connectOverCDP('http://127.0.0.1:9339');
-  let page;
-  for (let i = 0; i < 300 && !page; i++) {
-    page = browser
-      .contexts()
-      .flatMap((c) => c.pages())
-      .find((p) => p.url().includes('tauri.localhost'));
-    if (!page) await sleep(50);
-  }
-  let usableMs;
-  for (let i = 0; i < 600; i++) {
-    const ready = await page
-      .evaluate(async () => {
-        const invoke = window.__TAURI_INTERNALS__.invoke;
-        const data = await invoke('bootstrap');
-        const first = data.sessions.find((s) => !s.projectId);
-        if (!first) return false;
-        // A raw frame: 8-byte sequence number, then the bytes.
-        const out = await invoke('get_output', { id: first.id });
-        const text = new TextDecoder().decode(new Uint8Array(out, 8));
-        return /PS [A-Z]:\\.*>/.test(text);
-      })
-      .catch(() => false);
-    if (ready) {
-      usableMs = Math.round(performance.now() - started);
-      break;
-    }
-    await sleep(25);
-  }
-  await browser.close();
-  browser = null;
-  await sleep(idleSeconds * 1000);
+const VISIBLE_ROWS = '.terminal-slot:not(.slot-hidden) .xterm-rows';
+const promptDrawn = (view) =>
+  view.evaluate(
+    (selector) =>
+      /PS [A-Z]:\\.*>/.test(
+        document.querySelector(selector)?.textContent ?? '',
+      ),
+    VISIBLE_ROWS,
+  );
+const invokeBootstrap = (view) =>
+  view.evaluate(() => window.__TAURI_INTERNALS__.invoke('bootstrap'));
+
+function memoryOf(pid) {
   const script = `
-$root = ${app.pid}
+$root = ${pid}
 $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, WorkingSetSize
 $tree = @($root); $i = 0
 while ($i -lt $tree.Count) { $tree += @($all | Where-Object { $_.ParentProcessId -eq $tree[$i] } | ForEach-Object { $_.ProcessId }); $i++ }
@@ -89,26 +76,273 @@ $members = $all | Where-Object { $tree -contains $_.ProcessId }
   tree = ($members | Measure-Object WorkingSetSize -Sum).Sum
   processes = @($members | ForEach-Object { "$($_.Name) $([math]::Round($_.WorkingSetSize / 1MB, 1)) MiB" })
 } | ConvertTo-Json -Compress`;
-  const memory = JSON.parse(
+  return JSON.parse(
     execFileSync('powershell.exe', ['-NoProfile', '-Command', script], {
       encoding: 'utf8',
     }),
   );
-  const report = {
-    date: new Date().toISOString(),
-    startupToFirstPromptMs: usableMs ?? null,
-    idleSeconds,
-    appWorkingSetMiB: +(memory.app / 2 ** 20).toFixed(1),
-    treeWorkingSetMiB: +(memory.tree / 2 ** 20).toFixed(1),
-    processes: memory.processes,
-    note: 'Measured with the WebView2 remote-debugging port open; one run.',
-  };
-  await writeFile(
-    path.join(output, 'baseline.json'),
-    JSON.stringify(report, null, 2),
+}
+
+const webview = (browser) =>
+  waitFor(
+    () =>
+      browser
+        .contexts()
+        .flatMap((c) => c.pages())
+        .find((p) => p.url().includes('tauri.localhost')),
+    'OLUZA webview',
   );
-  console.log(JSON.stringify(report, null, 2));
-} finally {
-  await browser?.close().catch(() => {});
-  if (app.exitCode === null) app.kill();
+
+/** Opens the extra sessions and waits until every shell is at its prompt. */
+async function openSessions(view) {
+  for (let count = 2; count <= sessions; count++) {
+    await view.keyboard.press('Control+Shift+T');
+    await waitFor(
+      async () => (await invokeBootstrap(view)).sessions.length >= count,
+      `session ${count}`,
+    );
+    await waitFor(() => promptDrawn(view), `prompt of session ${count}`);
+  }
+  return (await invokeBootstrap(view)).sessions.map((s) => s.id);
+}
+
+async function flood(view, ids, folder) {
+  await mkdir(folder, { recursive: true });
+  const blocks = Math.round((mib * 1024) / 64);
+  const stampFile = (index) => path.join(folder, `session-${index}.txt`);
+  const commands = ids.map((id, index) => ({
+    id,
+    data: `$p = '${stampFile(index)}'; $line = 'x' * 1022; $block = ($line + "\`r\`n") * 64; $out = [Console]::Out; for ($i = 0; $i -lt ${blocks}; $i++) { $out.Write($block); if ($i % 16 -eq 15) { [IO.File]::AppendAllText($p, "$([DateTimeOffset]::Now.ToUnixTimeMilliseconds())\`n") } }; [IO.File]::AppendAllText($p, "$([DateTimeOffset]::Now.ToUnixTimeMilliseconds())\`n"); $out.WriteLine('OLUZA_BENCH_' + 'DONE')\r`,
+  }));
+  const startedAt = await view.evaluate(async (commands) => {
+    const probe = (window.__oluzaBench = { maxGap: 0, frames: 0, stop: false });
+    let last = performance.now();
+    const frame = (now) => {
+      probe.maxGap = Math.max(probe.maxGap, now - last);
+      probe.frames++;
+      last = now;
+      if (!probe.stop) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    const wall = Date.now();
+    await Promise.all(
+      commands.map(({ id, data }) =>
+        window.__TAURI_INTERNALS__.invoke('write_terminal', { id, data }),
+      ),
+    );
+    return wall;
+  }, commands);
+  // One stamp per 16 blocks, and a last one after the final block.
+  const expected = Math.floor(blocks / 16) + 1;
+  const stamps = () =>
+    Promise.all(
+      ids.map((_, index) =>
+        readFile(stampFile(index), 'utf8')
+          .then((text) => text.trim().split(/\r?\n/).map(Number))
+          .catch(() => []),
+      ),
+    );
+  await waitFor(
+    async () => (await stamps()).every((s) => s.length >= expected),
+    'every shell to finish',
+    600000,
+    250,
+  );
+  // Only the end of each session's output is left to arrive now.
+  await waitFor(
+    () =>
+      view.evaluate(async (ids) => {
+        for (const id of ids) {
+          const output = await window.__TAURI_INTERNALS__.invoke('get_output', {
+            id,
+          });
+          const text = new TextDecoder().decode(new Uint8Array(output, 8));
+          if (!text.includes('OLUZA_BENCH_DONE')) return false;
+        }
+        return true;
+      }, ids),
+    'every end marker',
+    60000,
+    250,
+  );
+  const probe = await view.evaluate(() => {
+    window.__oluzaBench.stop = true;
+    return window.__oluzaBench;
+  });
+  const all = await stamps();
+  const finish = all.map((s) => s[s.length - 1] - startedAt);
+  const stall = all.map((s) =>
+    Math.max(...s.map((at, i) => at - (i ? s[i - 1] : startedAt))),
+  );
+  return {
+    floodSessions: ids.length,
+    floodMiBEach: mib,
+    floodFrameGapMs: probe.maxGap,
+    floodFrames: probe.frames,
+    fastestSessionMs: Math.min(...finish),
+    slowestSessionMs: Math.max(...finish),
+    longestSessionStallMs: Math.max(...stall),
+  };
+}
+
+async function once(run, profile, prime = false) {
+  const port = basePort + run;
+  const result = path.join(root, 'test-results', `targets-${Date.now()}`);
+  const data = path.join(result, 'appdata');
+  await mkdir(data, { recursive: true });
+  const started = performance.now();
+  const app = spawn(executable, [], {
+    cwd: root,
+    windowsHide: true,
+    stdio: 'ignore',
+    env: {
+      ...process.env,
+      APPDATA: data,
+      OLUZA_SHELL_TEST_DATA_DIR: data,
+      WEBVIEW2_USER_DATA_FOLDER: profile,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+    },
+  });
+  let browser;
+  try {
+    await waitFor(async () => {
+      if (app.exitCode !== null)
+        throw new Error('the app exited; was it built with isolated-data?');
+      return (await fetch(`http://127.0.0.1:${port}/json/version`)).ok;
+    }, 'WebView2 debug endpoint');
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    const endpointMs = performance.now() - started;
+    let view = await webview(browser);
+    await waitFor(() => promptDrawn(view), 'first prompt');
+    const startupMs = performance.now() - started;
+    const page = await view.evaluate(() => {
+      const [nav] = performance.getEntriesByType('navigation');
+      return {
+        pageAgeMs: performance.now(),
+        domReadyMs: nav.domContentLoadedEventEnd,
+      };
+    });
+    const timeline = {
+      endpointMs,
+      pageStartMs: startupMs - page.pageAgeMs,
+      domReadyMs: startupMs - page.pageAgeMs + page.domReadyMs,
+    };
+    if (!(await readdir(data)).length)
+      throw new Error(
+        'The app ignored its data folder. Build it with --features isolated-data.',
+      );
+    await browser.close();
+    browser = null;
+    if (prime) {
+      app.kill();
+      return startupMs;
+    }
+    await sleep(idleSeconds * 1000);
+    const memory = memoryOf(app.pid);
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    view = await webview(browser);
+    const ids = await openSessions(view);
+    await sleep(1000);
+    const flooded = await flood(view, ids, path.join(result, 'flood'));
+    const sample = {
+      bench: 'targets',
+      startupMs,
+      ...timeline,
+      idleSeconds,
+      appIdleMiB: memory.app / 2 ** 20,
+      treeIdleMiB: memory.tree / 2 ** 20,
+      processes: memory.processes,
+      ...flooded,
+    };
+    console.log(
+      `  run ${run}: ${JSON.stringify({ ...sample, processes: undefined })}`,
+    );
+    await view
+      .getByRole('button', { name: 'Close window', exact: true })
+      .click();
+    await view
+      .getByRole('dialog', { name: 'Close your workspace?' })
+      .getByRole('button', { name: 'Close workspace', exact: true })
+      .click({ timeout: 3000 })
+      .catch(() => {});
+    await waitFor(() => app.exitCode !== null, 'app exit', 20000).catch(
+      () => {},
+    );
+    return sample;
+  } finally {
+    await browser?.close().catch(() => {});
+    if (app.exitCode === null) app.kill();
+    // Let the old WebView2 go away before the next run starts.
+    await waitFor(
+      async () =>
+        !(await fetch(`http://127.0.0.1:${port}/json/version`).catch(
+          () => null,
+        )),
+      'old WebView2 to exit',
+      15000,
+      250,
+    ).catch(() => {});
+  }
+}
+
+const orphans = execFileSync(
+  'powershell.exe',
+  [
+    '-NoProfile',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-File',
+    path.join(root, 'scripts', 'end-orphan-consoles.ps1'),
+  ],
+  { encoding: 'utf8' },
+).trim();
+console.log(orphans);
+
+const profile = path.join(
+  root,
+  'test-results',
+  `targets-webview-${Date.now()}`,
+);
+const coldStartMs = await once(0, profile, true);
+await sleep(2000);
+const samples = [];
+for (let run = 1; run <= runs; run++) samples.push(await once(run, profile));
+const summary = summarize(samples);
+summary.coldStartMs = coldStartMs;
+summary.orphansEndedBefore = Number(orphans.match(/hosts: (\d+)/)?.[1] ?? 0);
+console.log(
+  JSON.stringify(
+    {
+      coldStartMs,
+      startupMs: summary.startupMs,
+      endpointMs: summary.endpointMs,
+      pageStartMs: summary.pageStartMs,
+      domReadyMs: summary.domReadyMs,
+      appIdleMiB: summary.appIdleMiB,
+      treeIdleMiB: summary.treeIdleMiB,
+      floodFrameGapMs: summary.floodFrameGapMs,
+      worstFrameGapMs: Math.max(...samples.map((s) => s.floodFrameGapMs)),
+      fastestSessionMs: summary.fastestSessionMs,
+      slowestSessionMs: summary.slowestSessionMs,
+      longestSessionStallMs: summary.longestSessionStallMs,
+      met: {
+        startup: summary.startupMs < LIMITS.startupMs,
+        idleMemory: summary.appIdleMiB < LIMITS.appIdleMiB,
+        floodFrameGap: summary.floodFrameGapMs < LIMITS.frameGapMs,
+      },
+    },
+    null,
+    2,
+  ),
+);
+if (out) {
+  const file = path.resolve(root, out);
+  await mkdir(path.dirname(file), { recursive: true });
+  const existing = await readFile(file, 'utf8')
+    .then(JSON.parse)
+    .catch(() => ({}));
+  await writeFile(
+    file,
+    `${JSON.stringify({ ...existing, targets: summary }, null, 2)}\n`,
+  );
 }

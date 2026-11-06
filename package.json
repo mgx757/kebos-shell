@@ -18,7 +18,8 @@
     "format": "prettier --write src scripts tests vite.config.ts package.json && cargo fmt --manifest-path src-tauri/Cargo.toml",
     "tauri": "tauri",
     "bench:core": "node scripts/bench-core.mjs",
-    "bench:ui": "node scripts/bench-ui.mjs"
+    "bench:ui": "node scripts/bench-ui.mjs",
+    "bench:targets": "node scripts/measure-startup.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.10.1",
