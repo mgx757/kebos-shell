@@ -2,7 +2,7 @@
 // Usage: node scripts/capture-screenshots.mjs [outDir] [suffix]
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -84,7 +84,37 @@ try {
   }
   await page.getByRole('group', { name: 'Environment' }).scrollIntoViewIfNeeded();
   await shot('project-environment');
+  await page.getByRole('group', { name: 'Alerts' }).scrollIntoViewIfNeeded();
+  await shot('project-alerts');
   await page.keyboard.press('Escape');
+
+  // A running project that listens: ports, the Ready badge and the sparkline.
+  await writeFile(
+    path.join(out, 'listen.cjs'),
+    "require('net').createServer().listen(0, '127.0.0.1'); setInterval(() => { for (let i = 0; i < 2e6; i++) Math.sqrt(i); }, 200);",
+  );
+  await page.evaluate(async (directory) => {
+    const { invoke } = await import('/node_modules/@tauri-apps/api/core.js');
+    await invoke('save_project', {
+      project: {
+        id: crypto.randomUUID(),
+        name: 'Dev server',
+        directory,
+        command: 'node listen.cjs',
+        shell: 'powershell',
+        restart: 'never',
+        env: [],
+        loadProfile: false,
+      },
+    });
+  }, out);
+  await page.reload();
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  const card = page.locator('.project-card').filter({ hasText: 'Dev server' });
+  await card.getByRole('button', { name: 'Start', exact: true }).click();
+  await card.getByText('Ready', { exact: true }).waitFor({ timeout: 20000 });
+  await sleep(12000);
+  await shot('project-running');
 
   await page.getByRole('button', { name: 'Settings & Security', exact: true }).click();
   await shot('settings');

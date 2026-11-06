@@ -349,7 +349,8 @@ mod tests {
         assert!(cheap.abs_diff(full) <= full / 10 + 5, "{cheap} vs {full}");
     }
 
-    /// The monitor's own CPU with 10 projects running (`npm run bench:core`).
+    /// The monitor's own CPU with 10 projects running (`npm run bench:core`),
+    /// including the 1 s port check.
     /// Also times the 0.2.1 refresh of every process at the same rate.
     #[cfg(windows)]
     #[test]
@@ -357,7 +358,7 @@ mod tests {
     fn bench_monitor_10_projects() {
         let engine = Engine::new(Arc::new(|_| {}));
         let root = std::env::temp_dir().to_string_lossy().into_owned();
-        let command = "Start-Process -WindowStyle Hidden ping -ArgumentList '-n','300','127.0.0.1'; Start-Sleep 300";
+        let command = "$l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $l.Start(); Start-Process -WindowStyle Hidden ping -ArgumentList '-n','300','127.0.0.1'; Start-Sleep 300";
         for index in 0..10 {
             engine
                 .spawn(
@@ -371,22 +372,39 @@ mod tests {
         }
         thread::sleep(Duration::from_secs(3));
         let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
-        let measure = |work: &mut dyn FnMut()| {
+        let measure = |ticks: u32, every: Duration, work: &mut dyn FnMut()| {
             let (wall, cpu) = (Instant::now(), crate::job::current_thread_cpu());
-            for _ in 0..10 {
+            for _ in 0..ticks {
                 work();
-                thread::sleep(VISIBLE_INTERVAL);
+                thread::sleep(every);
             }
             let used = crate::job::current_thread_cpu() - cpu;
             used.as_secs_f64() / wall.elapsed().as_secs_f64() * 100.0 / cpus as f64
         };
+        // The monitor's own loop: a tick every PORT_INTERVAL runs a full sample
+        // when one is due and the port check otherwise, so this includes both.
         let mut sampler = Sampler::new();
-        sampler.sample(&engine);
+        let snapshot = Mutex::new(sampler.sample(&engine));
         let mut projects = 0;
-        let new = measure(&mut || projects = sampler.sample(&engine).projects.len());
+        let new = measure(20, PORT_INTERVAL, &mut || {
+            if sampler.due() {
+                let data = sampler.sample(&engine);
+                projects = data.projects.len();
+                *snapshot.lock() = data;
+            } else if let Some(data) = sampler.refresh_ports(&engine, &snapshot) {
+                *snapshot.lock() = data;
+            }
+        });
         assert_eq!(projects, 10);
+        let with_ports = snapshot
+            .lock()
+            .projects
+            .iter()
+            .filter(|p| !p.ports.is_empty())
+            .count();
+        assert_eq!(with_ports, 10, "every project should hold a port");
         let mut system = System::new();
-        let old = measure(&mut || {
+        let old = measure(10, VISIBLE_INTERVAL, &mut || {
             system.refresh_cpu_usage();
             system.refresh_memory();
             system.refresh_processes_specifics(
@@ -401,6 +419,7 @@ mod tests {
                 "bench": "monitor",
                 "projects": 10,
                 "intervalMs": VISIBLE_INTERVAL.as_millis() as u64,
+                "portCheckMs": PORT_INTERVAL.as_millis() as u64,
                 "cpuPercentOfMachine": new,
                 "allProcessesCpuPercentOfMachine": old,
                 "cpus": cpus,

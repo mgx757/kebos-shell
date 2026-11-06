@@ -559,13 +559,17 @@ try {
   };
   const firstTab = await page.getByRole('tab').first().textContent();
   await renameTab(firstTab, 'Named one');
-  await page.getByRole('button', { name: 'New session menu', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'New session menu', exact: true })
+    .click();
   // The menu stays open while a layout is picked.
   await page.getByRole('button', { name: 'Split 2', exact: true }).click();
   await page
     .getByRole('button', { name: /Command Prompt Windows command processor/ })
     .click();
-  await page.getByRole('button', { name: 'Create session', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Create session', exact: true })
+    .click();
   await page.getByRole('tab', { name: /Command Prompt/ }).waitFor();
   await renameTab('Command Prompt', 'Named two');
   const named = (await ipc(page, 'bootstrap')).sessions.find(
@@ -583,17 +587,18 @@ try {
   // Tabs move with the keyboard and by dragging.
   const tabOrder = async () =>
     (await ipc(page, 'bootstrap')).sessions &&
-    page.getByRole('tab').evaluateAll((tabs) =>
-      tabs.map((tab) => tab.querySelector('.tab-name')?.textContent),
-    );
+    page
+      .getByRole('tab')
+      .evaluateAll((tabs) =>
+        tabs.map((tab) => tab.querySelector('.tab-name')?.textContent),
+      );
   await page.getByRole('tab', { name: /^Named two/ }).click();
   await page.keyboard.press('Control+Shift+PageUp');
   await waitFor(
     async () => (await tabOrder())[0] === 'Named two',
     'Ctrl+Shift+PageUp moves the tab',
   );
-  const box = async (name) =>
-    page.getByRole('tab', { name }).boundingBox();
+  const box = async (name) => page.getByRole('tab', { name }).boundingBox();
   const from = await box(/^Named two/);
   const to = await box(/^Named one/);
   await page.mouse.move(from.x + 20, from.y + from.height / 2);
@@ -648,8 +653,7 @@ try {
   await page.getByRole('button', { name: 'Next match', exact: true }).click();
   await page.getByRole('button', { name: 'Match case', exact: true }).click();
   await waitFor(
-    async () =>
-      Number((await count.textContent()).split(' of ')[1]) < anyCase,
+    async () => Number((await count.textContent()).split(' of ')[1]) < anyCase,
     'Match case narrows the matches',
   );
   await page.screenshot({ path: path.join(result, 'search.png') });
@@ -662,7 +666,9 @@ try {
   await page.getByLabel('Search terminal', { exact: true }).waitFor({
     state: 'detached',
   });
-  checks.push('Ctrl+Shift+F finds a printed marker, counts and narrows by case');
+  checks.push(
+    'Ctrl+Shift+F finds a printed marker, counts and narrows by case',
+  );
 
   // The palette is enough to start and stop a project: no mouse from here on.
   const paletteProject = {
@@ -701,6 +707,46 @@ try {
   );
   await ipc(page, 'remove_project', { id: paletteProject.id });
   checks.push('Command palette starts and stops a project from the keyboard');
+
+  // A project that listens shows its port and turns Ready.
+  await writeFile(
+    path.join(fixture, 'listen.cjs'),
+    `const s = require('net').createServer().listen(0, '127.0.0.1', () => { require('fs').writeFileSync('listen.port', String(s.address().port)); console.log('OLUZA_LISTENING'); });`,
+  );
+  const listener = {
+    ...paletteProject,
+    id: crypto.randomUUID(),
+    name: 'Listening project',
+    command: 'node listen.cjs',
+  };
+  await ipc(page, 'save_project', { project: listener });
+  await page.reload();
+  await page.getByRole('tab').first().waitFor();
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  const card = page
+    .locator('.project-card')
+    .filter({ hasText: 'Listening project' });
+  await card.getByRole('button', { name: 'Start', exact: true }).click();
+  await waitFor(
+    async () => (await card.getByText('Ready', { exact: true }).count()) > 0,
+    'a listening project turns Ready',
+    20000,
+  );
+  const listenPort = (
+    await readFile(path.join(fixture, 'listen.port'), 'utf8')
+  ).trim();
+  await card.getByText(`localhost:${listenPort}`, { exact: true }).waitFor();
+  await page.screenshot({ path: path.join(result, 'ports-ready.png') });
+  await card.getByRole('button', { name: 'Stop', exact: true }).click();
+  await waitFor(
+    async () =>
+      !(await ipc(page, 'bootstrap')).sessions.some(
+        (s) => s.projectId === listener.id && s.status === 'running',
+      ),
+    'the listening project stopped',
+  );
+  await ipc(page, 'remove_project', { id: listener.id });
+  checks.push('A project with a TcpListener shows its port and turns Ready');
 
   // Links leave the app only as http or https.
   for (const url of ['file:///C:/Windows/System32/calc.exe', 'ms-settings:']) {
