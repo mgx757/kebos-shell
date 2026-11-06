@@ -28,7 +28,11 @@ The Windows executable is written to `src-tauri/target/release/oluza-shell.exe`.
 
 ## Features
 
-- Independent Windows PowerShell 5.1 and CMD sessions on the Windows pseudo console, driven directly from kernel32 (since 0.2.2; see [Pseudo console](#pseudo-console)).
+- Independent sessions on the Windows pseudo console, driven directly from kernel32 (see [Pseudo console](#pseudo-console)): Windows PowerShell 5.1, CMD and, when installed, PowerShell 7, Git Bash and WSL distributions. Shells are detected from the registry and file system without starting anything; a missing one shows "Not installed". WSL sessions are ended on a best-effort basis (`wsl-best-effort`) and show no CPU or memory.
+- Versioned `settings.json` with a Terminal section: font size, scrollback, default shell, default directory, PowerShell profile switch and restore sessions.
+- Per-project environment variables, with optional secrets kept in Windows Credential Manager. `projects.json`, logs and IPC never hold a secret value, and saved logs mask secret values of 6 or more characters.
+- Sessions follow their folder (OSC 9;9), rename on double-click, reorder by dragging or Ctrl+Shift+PageUp/PageDown, and come back after a restart with their tabs, names, shells, folders and panels. Administrator sessions are never saved and projects never start by themselves.
+- Terminal search (Ctrl+Shift+F), Ctrl+click links (http and https only) and a command palette (Ctrl+Shift+P).
 - Session tabs, individual close, and single/two/four-pane layouts. Use the **+ menu** for all layout choices. Panel selectors can assign existing sessions; selecting a session already in another panel swaps assignments.
 - Interactive input, ANSI color, scrolling, copy/paste, and resize. xterm instances remain mounted across navigation and tab changes; background processes keep running.
 - A Sessions directory with process IDs, shell, actual permission status, and open/close controls.
@@ -53,6 +57,9 @@ The initial workspace opens one real PowerShell session in the current user's ho
 | Ctrl+Shift+C | Copy selected terminal text                       |
 | Ctrl+Shift+V | Paste into the terminal                           |
 | Ctrl+C       | Pass interrupt to the foreground terminal process |
+| Ctrl+Shift+F | Search the focused terminal                       |
+| Ctrl+Shift+P | Open the command palette                          |
+| Ctrl+Shift+PageUp/PageDown | Move the active tab left or right   |
 
 ## Permissions and lifecycle boundaries
 
@@ -131,9 +138,9 @@ After `npm run release`, `npm run test:release` checks the packaged executable w
 
 ## Releases
 
-The latest release is 0.2.2: the app's own pseudo-console layer, so processes start inside their job and no third-party console host is used; raw-byte output channels with flow control; and a lighter resource monitor. There are no user-facing features. Printing 100 MiB in a visible terminal takes 53% less time (23.0 s instead of 48.9 s), the longest frame gap is 19 ms instead of 54 ms, and the app process peaks at 40 MiB instead of 502 MiB. See [the v0.2.2 verification record](docs/verification-v0.2.2.md) and [the benchmarks](docs/bench/README.md).
+The latest release is 0.3.0: more shells (PowerShell 7, Git Bash, WSL), settings, per-project environment variables and secrets, restored sessions with folder tracking, terminal search and a command palette. Engine throughput is within 5% of 0.2.2. See [the v0.3.0 verification record](docs/verification-v0.3.0.md) and [the benchmarks](docs/bench/README.md).
 
-Older records: [the v0.2.1 verification record](docs/verification-v0.2.1.md), [the v0.2.0 verification record](docs/verification-v0.2.0.md), [the v0.1.2 verification record](docs/verification-v0.1.2.md), [the v0.1.1 verification record](docs/verification-v0.1.1.md) and [the original v0.1.0 verification record](docs/verification.md) for the checks completed on this machine. Distribution files are collected in `release/`.
+Older records: [the v0.2.2 verification record](docs/verification-v0.2.2.md), [the v0.2.1 verification record](docs/verification-v0.2.1.md), [the v0.2.0 verification record](docs/verification-v0.2.0.md), [the v0.1.2 verification record](docs/verification-v0.1.2.md), [the v0.1.1 verification record](docs/verification-v0.1.1.md) and [the original v0.1.0 verification record](docs/verification.md) for the checks completed on this machine. Distribution files are collected in `release/`.
 
 ## Source map
 
