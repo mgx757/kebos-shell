@@ -80,11 +80,9 @@ async function launch() {
     'OLUZA webview',
   );
   page.on('pageerror', (error) => failures.push(String(error)));
-  await page
-    .getByRole('tab', { name: /PowerShell/ })
-    .first()
-    .waitFor();
-  await page.waitForSelector('.xterm-screen');
+  // Restored tabs have any name, and a hidden one can be first in the document.
+  await page.getByRole('tab').first().waitFor();
+  await page.waitForSelector('.terminal-slot:not(.slot-hidden) .xterm-screen');
   return page;
 }
 async function ipc(page, command, args = {}) {
@@ -102,7 +100,11 @@ async function getText(page, id) {
   return page.evaluate(async (id) => {
     const { invoke } = await import('/node_modules/@tauri-apps/api/core.js');
     const frame = await invoke('get_output', { id });
-    return new TextDecoder().decode(new Uint8Array(frame, 8));
+    // The prompt's folder report can land between the CR and LF before it; it
+    // draws nothing, so the text is compared as a terminal would show it.
+    return new TextDecoder()
+      .decode(new Uint8Array(frame, 8))
+      .replace(/\x1b\]9;9;[^\x07\x1b]*(\x07|\x1b\\)/g, '');
   }, id);
 }
 async function closeGracefully(page) {
@@ -478,6 +480,10 @@ try {
   checks.push(
     'Restricted permission rejected; Administrator UAC availability and security status rendered',
   );
+  const tabsBefore = (await ipc(page, 'bootstrap')).sessions
+    .filter((s) => !s.projectId && s.status === 'running')
+    .map((s) => s.name)
+    .sort();
   await closeGracefully(page);
   page = await launch();
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
@@ -486,7 +492,14 @@ try {
     .waitFor();
   data = await ipc(page, 'bootstrap');
   assert(data.projects.some((p) => p.id === project.id));
-  assert.equal(data.sessions.filter((s) => !s.projectId).length, 1);
+  // The same tabs came back; projects never start by themselves.
+  assert.deepEqual(
+    data.sessions
+      .filter((s) => !s.projectId)
+      .map((s) => s.name)
+      .sort(),
+    tabsBefore,
+  );
   assert(!data.sessions.some((s) => s.projectId));
   await page
     .getByRole('button', { name: 'Edit Smoke project', exact: true })
@@ -518,6 +531,98 @@ try {
   );
   checks.push(
     'Graceful app cleanup, restart persistence, edit, remove without deleting files',
+  );
+  // Sessions that come back: two named sessions in a split, in their folders.
+  await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+  for (let open = await page.getByRole('tab').count(); open > 0; open--) {
+    await page
+      .getByRole('tab')
+      .first()
+      .getByRole('button', { name: /^Close .* tab$/ })
+      .click();
+    await waitFor(
+      async () => (await page.getByRole('tab').count()) === open - 1,
+      'the closed tab disappears',
+    );
+  }
+  await page
+    .getByRole('button', { name: 'New PowerShell session', exact: true })
+    .click();
+  await page.getByRole('tab').first().waitFor();
+  await page.waitForSelector('.terminal-slot:not(.slot-hidden) .xterm-screen');
+  const renameTab = async (from, to) => {
+    await page.getByRole('tab', { name: from }).first().dblclick();
+    const input = page.getByLabel(/^Rename /);
+    await input.fill(to);
+    await input.press('Enter');
+    await page.getByRole('tab', { name: new RegExp(`^${to}`) }).waitFor();
+  };
+  const firstTab = await page.getByRole('tab').first().textContent();
+  await renameTab(firstTab, 'Named one');
+  await page.getByRole('button', { name: 'New session menu', exact: true }).click();
+  // The menu stays open while a layout is picked.
+  await page.getByRole('button', { name: 'Split 2', exact: true }).click();
+  await page
+    .getByRole('button', { name: /Command Prompt Windows command processor/ })
+    .click();
+  await page.getByRole('button', { name: 'Create session', exact: true }).click();
+  await page.getByRole('tab', { name: /Command Prompt/ }).waitFor();
+  await renameTab('Command Prompt', 'Named two');
+  const named = (await ipc(page, 'bootstrap')).sessions.find(
+    (s) => s.name === 'Named two',
+  );
+  await ipc(page, 'write_terminal', { id: named.id, data: 'cd ..\r' });
+  const moved = path.dirname(named.directory);
+  await waitFor(
+    async () =>
+      (await ipc(page, 'bootstrap')).sessions.find((s) => s.id === named.id)
+        .cwd === moved,
+    'cwd reported through OSC 9;9',
+  );
+  await page.locator('.panel-path', { hasText: moved }).first().waitFor();
+  // Tabs move with the keyboard and by dragging.
+  const tabOrder = async () =>
+    (await ipc(page, 'bootstrap')).sessions &&
+    page.getByRole('tab').evaluateAll((tabs) =>
+      tabs.map((tab) => tab.querySelector('.tab-name')?.textContent),
+    );
+  await page.getByRole('tab', { name: /^Named two/ }).click();
+  await page.keyboard.press('Control+Shift+PageUp');
+  await waitFor(
+    async () => (await tabOrder())[0] === 'Named two',
+    'Ctrl+Shift+PageUp moves the tab',
+  );
+  const box = async (name) =>
+    page.getByRole('tab', { name }).boundingBox();
+  const from = await box(/^Named two/);
+  const to = await box(/^Named one/);
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await waitFor(
+    async () => (await tabOrder())[0] === 'Named one',
+    'dragging moves the tab',
+  );
+  await closeGracefully(page);
+  page = await launch();
+  await page.getByRole('tab', { name: /^Named one/ }).waitFor();
+  await page.getByRole('tab', { name: /^Named two/ }).waitFor();
+  assert.deepEqual(await tabOrder(), ['Named one', 'Named two']);
+  data = await ipc(page, 'bootstrap');
+  assert.equal(data.sessions.length, 2);
+  assert.equal(
+    data.sessions.find((s) => s.name === 'Named two').directory,
+    moved,
+  );
+  await waitFor(
+    async () =>
+      (await page.locator('.terminal-slot:not(.slot-hidden)').count()) === 2,
+    'the split layout came back',
+  );
+  await page.screenshot({ path: path.join(result, 'restored-split.png') });
+  checks.push(
+    'Rename, reorder by keyboard and drag, cwd tracking; two named sessions come back in a split after a restart',
   );
   assert.deepEqual(
     failures,

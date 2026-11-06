@@ -6,6 +6,7 @@ import type {
   Page,
   Project,
   Resources,
+  RestoredLayout,
   Session,
   Settings,
   Shell,
@@ -66,9 +67,27 @@ let toastTimeout: ReturnType<typeof setTimeout> | undefined;
 /** Saves run one at a time, so the last change made is the one that sticks. */
 let settingsChain: Promise<unknown> = Promise.resolve();
 let scanned = false;
+/** Set once the start-up tabs exist, so nothing saves over the last layout. */
+let reporting = false;
+let reported = '';
+/** Tells the back end when the tabs or panels change; it does the saving. */
+function reportArrangement() {
+  if (!reporting) return;
+  const arrangement = {
+    tabs: state.sessions.filter((s) => !s.projectId).map((s) => s.id),
+    panes: state.panes,
+    layout: state.layout,
+    focusedPane: state.focusedPane,
+  };
+  const text = JSON.stringify(arrangement);
+  if (text === reported) return;
+  reported = text;
+  void api.updateSessionLayout(arrangement).catch(() => {});
+}
 function update(patch: Partial<WorkspaceState>) {
   state = { ...state, ...patch };
   listeners.forEach((fn) => fn());
+  reportArrangement();
 }
 function message(error: unknown) {
   return errorMessage(error);
@@ -79,6 +98,46 @@ function upsertSession(session: Session) {
     ? state.sessions.filter((s) => s.projectId !== session.projectId)
     : state.sessions.filter((s) => s.id !== session.id);
   update({ sessions: [...sessions, latest] });
+}
+
+/**
+ * A panel left empty next to tabs that are in hidden panels (or lost theirs to a
+ * tab that couldn't start) would greet the user with nothing to look at.
+ */
+function visiblePanes({ panes, layout, sessions }: RestoredLayout) {
+  const filled = [...panes];
+  for (let pane = 0; pane < layout; pane++) {
+    if (filled[pane]) continue;
+    const shown = filled.slice(0, layout);
+    const spare = sessions.find((s) => !shown.includes(s.id));
+    if (!spare) break;
+    const hidden = filled.indexOf(spare.id);
+    if (hidden >= 0) filled[hidden] = null;
+    filled[pane] = spare.id;
+  }
+  return filled;
+}
+
+/** Brings the saved tabs back and says, once, what could not come back. */
+async function restoreSessions() {
+  const restored = await api.restoreSessions();
+  if (restored.sessions.length)
+    update({
+      sessions: [...state.sessions, ...restored.sessions],
+      panes: visiblePanes(restored),
+      layout: restored.layout,
+      focusedPane: restored.focusedPane,
+    });
+  const notes = [];
+  if (restored.administratorSessions)
+    notes.push(
+      `${restored.administratorSessions} administrator ${restored.administratorSessions === 1 ? 'session was' : 'sessions were'} not restored.`,
+    );
+  if (restored.failed)
+    notes.push(
+      `${restored.failed} ${restored.failed === 1 ? 'session' : 'sessions'} could not be started.`,
+    );
+  if (notes.length) workspace.notify(notes.join(' '));
 }
 
 export const workspace = {
@@ -138,8 +197,13 @@ export const workspace = {
         workspace.notify(data.info.storageError, true);
       else if (data.info.settingsError)
         workspace.notify(data.info.settingsError, true);
-      if (!sessions.some((s) => !s.projectId))
-        await workspace.createSession(settings.defaultShell);
+      if (!sessions.some((s) => !s.projectId)) {
+        if (settings.restoreSessions) await restoreSessions();
+        if (!state.sessions.some((s) => !s.projectId))
+          await workspace.createSession(settings.defaultShell);
+      }
+      reporting = true;
+      reportArrangement();
     } catch (error) {
       update({ ready: true, fatalError: message(error) });
     }
@@ -197,6 +261,34 @@ export const workspace = {
     } finally {
       update({ creating: false });
     }
+  },
+  async renameSession(id: string, name: string) {
+    try {
+      const session = await api.renameSession(id, name);
+      update({
+        sessions: state.sessions.map((s) => (s.id === id ? session : s)),
+      });
+    } catch (error) {
+      workspace.notify(message(error), true);
+    }
+  },
+  /** Puts a tab where another one is. */
+  moveSessionTo(id: string, target: string) {
+    if (id === target) return;
+    const sessions = state.sessions.filter((s) => s.id !== id);
+    const moved = state.sessions.find((s) => s.id === id);
+    const to = state.sessions.findIndex((s) => s.id === target);
+    if (!moved || to < 0) return;
+    // Removing the tab shifts everything after it, so this lands past the target
+    // when moving right and before it when moving left.
+    sessions.splice(to, 0, moved);
+    update({ sessions });
+  },
+  /** Moves a tab one place, past any project sessions, which have no tab. */
+  moveSession(id: string, step: -1 | 1) {
+    const tabs = state.sessions.filter((s) => !s.projectId);
+    const neighbour = tabs[tabs.findIndex((s) => s.id === id) + step];
+    if (neighbour) workspace.moveSessionTo(id, neighbour.id);
   },
   async closeSession(id: string) {
     try {

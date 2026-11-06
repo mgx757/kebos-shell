@@ -1652,6 +1652,18 @@ kbd {
   color: var(--amber);
 }
 
+.tab-rename {
+  width: 110px;
+  min-width: 0;
+  padding: 0 4px;
+  border: 1px solid var(--amber-line);
+  border-radius: 4px;
+  background: var(--ink-0);
+  color: var(--paper);
+  font-size: 12.5px;
+  outline: none;
+}
+
 /* Stripe meter --------------------------------------------------------------- */
 .stripe-meter {
   display: inline-flex;

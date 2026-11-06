@@ -22,6 +22,7 @@ mod pty;
 mod restart;
 mod secrets;
 mod security;
+mod session_layout;
 mod settings;
 mod shell_detect;
 mod storage;
@@ -76,6 +77,29 @@ async fn save_settings(state: AppHandleState<'_>, settings: Settings) -> AppResu
 #[tauri::command]
 async fn refresh_shells(state: AppHandleState<'_>) -> AppResult<Vec<shell_detect::ShellEntry>> {
     blocking("refresh_shells", state, |s| Ok(s.engine.shells().refresh())).await
+}
+
+#[tauri::command]
+async fn rename_session(
+    state: AppHandleState<'_>,
+    id: String,
+    name: String,
+) -> AppResult<SessionInfo> {
+    blocking("rename_session", state, move |s| {
+        s.rename_session(&id, &name)
+    })
+    .await
+}
+
+/// The tabs and panels changed. Saved a second later, with what they show then.
+#[tauri::command]
+fn update_session_layout(state: AppHandleState<'_>, layout: session_layout::Arrangement) {
+    state.update_session_layout(layout);
+}
+
+#[tauri::command]
+async fn restore_sessions(state: AppHandleState<'_>) -> AppResult<session_layout::RestoredLayout> {
+    blocking("restore_sessions", state, |s| s.restore_sessions()).await
 }
 
 #[tauri::command]
@@ -294,6 +318,9 @@ pub fn run() {
             get_settings,
             save_settings,
             refresh_shells,
+            rename_session,
+            update_session_layout,
+            restore_sessions,
             create_session,
             close_session,
             write_terminal,
@@ -321,6 +348,7 @@ pub fn run() {
     app.run(|app, event| {
         if matches!(event, tauri::RunEvent::Exit) {
             if let Some(state) = app.try_state::<Arc<AppState>>() {
+                state.save_layout_on_exit();
                 state.engine.shutdown();
             }
         }

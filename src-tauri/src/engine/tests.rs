@@ -1078,3 +1078,139 @@ fn wsl_project_variables_reach_the_distribution() {
     assert_eq!(shared.len(), 1);
     assert_eq!(shared[0].1, "EXISTING/p:API_KEY:OLUZA_SESSION");
 }
+
+fn cwd_of(engine: &Engine, id: &str) -> Option<String> {
+    engine
+        .list()
+        .into_iter()
+        .find(|s| s.id == id)
+        .and_then(|s| s.cwd)
+}
+
+fn wait_cwd(engine: &Engine, id: &str, expected: &str) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let seen = cwd_of(engine, id);
+        if seen.as_deref() == Some(expected) {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "cwd stayed {seen:?}, wanted {expected:?}"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Every shell that reports its folder does so at its first prompt and after a
+/// `cd`, on the real pseudo console. The folder has a space and non-ASCII text.
+fn cwd_is_tracked(shell: Shell, change: &str) {
+    let engine = Engine::new(Arc::new(|_| {}));
+    if !installed(&engine, &shell) {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("oluza cwd {}", uuid::Uuid::new_v4()));
+    let inner = root.join("deeper 项目");
+    std::fs::create_dir_all(&inner).unwrap();
+    let start = root.to_string_lossy().into_owned();
+    let session = engine.spawn(shell, &start, None, None, None).unwrap();
+    wait_cwd(&engine, &session.id, &start);
+    // Past the interval, so this report is not simply the one that waits.
+    thread::sleep(Duration::from_millis(600));
+    engine.write(&session.id, change).unwrap();
+    wait_cwd(&engine, &session.id, &inner.to_string_lossy());
+    engine.shutdown();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn powershell_reports_its_folder() {
+    cwd_is_tracked(Shell::Powershell, "cd 'deeper 项目'\r");
+}
+
+#[test]
+fn pwsh_reports_its_folder() {
+    cwd_is_tracked(Shell::Pwsh, "cd 'deeper 项目'\r");
+}
+
+#[test]
+fn cmd_reports_its_folder() {
+    cwd_is_tracked(Shell::Cmd, "cd \"deeper 项目\"\r");
+}
+
+#[test]
+fn git_bash_reports_its_folder() {
+    cwd_is_tracked(Shell::GitBash, "cd 'deeper 项目'\r");
+}
+
+/// Reports closer together than the interval still end on the last one.
+#[test]
+fn the_last_folder_of_a_burst_is_applied_without_further_output() {
+    let changes = Arc::new(AtomicUsize::new(0));
+    let counted = changes.clone();
+    let engine = Engine::new(Arc::new(move |event| {
+        if let EngineEvent::Changed(session) = event {
+            if session.cwd.is_some() {
+                counted.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    }));
+    let root = std::env::temp_dir().to_string_lossy().into_owned();
+    let session = engine.spawn(Shell::Cmd, &root, None, None, None).unwrap();
+    wait_cwd(&engine, &session.id, root.trim_end_matches('\\'));
+    thread::sleep(Duration::from_millis(600));
+    changes.store(0, Ordering::SeqCst);
+    let burst: String = (0..20)
+        .map(|n| format!("echo \x1b]9;9;C:\\burst{n}\x07\r"))
+        .collect::<Vec<_>>()
+        .concat();
+    let process = engine.process(&session.id).unwrap();
+    let sink = engine.sink.clone();
+    for line in burst.split('\r') {
+        process.publish(&sink, line.as_bytes());
+    }
+    wait_cwd(&engine, &session.id, r"C:\burst19");
+    assert!(
+        changes.load(Ordering::SeqCst) <= 3,
+        "{} changes for 20 reports",
+        changes.load(Ordering::SeqCst)
+    );
+    engine.shutdown();
+}
+
+#[test]
+fn sessions_can_be_renamed_within_the_limits() {
+    let names = Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let seen = names.clone();
+    let engine = Engine::new(Arc::new(move |event| {
+        if let EngineEvent::Changed(session) = event {
+            seen.lock().push(session.name);
+        }
+    }));
+    let root = std::env::temp_dir().to_string_lossy().into_owned();
+    let session = engine.spawn(Shell::Cmd, &root, None, None, None).unwrap();
+    assert_eq!(
+        engine.rename(&session.id, "  Build 项目  ").unwrap().name,
+        "Build 项目"
+    );
+    assert_eq!(engine.list()[0].name, "Build 项目");
+    assert_eq!(names.lock().last().unwrap(), "Build 项目");
+    assert_eq!(
+        engine
+            .rename(&session.id, &"项".repeat(60))
+            .unwrap()
+            .name
+            .chars()
+            .count(),
+        60
+    );
+    for name in [String::new(), "   ".into(), "x".repeat(61), "a\nb".into()] {
+        let error = engine.rename(&session.id, &name).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidInput, "{name:?}");
+    }
+    assert_eq!(
+        engine.rename("no-such-session", "x").unwrap_err().code,
+        ErrorCode::NotFound
+    );
+    engine.shutdown();
+}

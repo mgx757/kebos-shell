@@ -222,7 +222,7 @@ export default function TerminalView({
       if (
         event.ctrlKey &&
         event.shiftKey &&
-        ['KeyT', 'KeyW'].includes(event.code)
+        ['KeyT', 'KeyW', 'PageUp', 'PageDown'].includes(event.code)
       )
         return false;
       return true;
@@ -328,9 +328,9 @@ export default function TerminalView({
       </div>
       {!readOnly ? (
         <footer className="panel-foot">
-          <span className="panel-path" title={session.directory}>
+          <span className="panel-path" title={session.cwd ?? session.directory}>
             <FolderOpen size={12} />
-            {session.directory}
+            {session.cwd ?? session.directory}
           </span>
           <span className="panel-meta">
             <span>{session.pid ? `PID ${session.pid}` : 'Process exited'}</span>

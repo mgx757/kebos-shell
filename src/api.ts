@@ -7,7 +7,9 @@ import type {
   ProjectLogContents,
   ProjectLogRun,
   Resources,
+  RestoredLayout,
   Session,
+  SessionArrangement,
   Settings,
   Shell,
   ShellEntry,
@@ -46,6 +48,11 @@ export const api = {
       directory: null,
     }),
   closeSession: (id: string) => call<void>('close_session', { id }),
+  renameSession: (id: string, name: string) =>
+    call<Session>('rename_session', { id, name }),
+  updateSessionLayout: (layout: SessionArrangement) =>
+    call<void>('update_session_layout', { layout }),
+  restoreSessions: () => call<RestoredLayout>('restore_sessions'),
   write: (id: string, data: string) =>
     call<void>('write_terminal', { id, data }),
   resize: (id: string, cols: number, rows: number) =>

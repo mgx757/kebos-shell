@@ -1,7 +1,7 @@
 //! Application state and the work behind each Tauri command. Nothing here uses
 //! Tauri types, so every command's error paths can be tested directly.
 use crate::{
-    engine::{Engine, EventSink, FrameSink, LaunchOptions},
+    engine::{Engine, EngineEvent, EventSink, FrameSink, LaunchOptions},
     error::{AppError, AppResult, ErrorCode},
     logs::{LogContents, LogStore, RunLogInfo},
     models::{
@@ -10,6 +10,7 @@ use crate::{
     },
     restart::{Host, Policy, Supervisor},
     secrets, security,
+    session_layout::{Arrangement, LayoutFile, RestoredLayout},
     settings::{Settings, SettingsStore},
     storage::{self, ProjectStore},
 };
@@ -24,6 +25,7 @@ pub struct AppState {
     pub engine: Arc<Engine>,
     store: Mutex<ProjectStore>,
     settings: Mutex<SettingsStore>,
+    layout: Arc<LayoutFile>,
     logs: Arc<LogStore>,
     supervisor: Arc<Supervisor>,
     pub resources: Arc<Mutex<ResourceSnapshot>>,
@@ -51,7 +53,17 @@ impl AppState {
         // previous app instance that died.
         let logs = Arc::new(LogStore::new(data.join("logs")));
         logs.recover_and_prune();
+        let layout = LayoutFile::new(data.join("session-layout.json"));
+        // A new name or folder is part of what a saved tab holds. Output isn't.
+        let changes = layout.clone();
+        let sink: EventSink = Arc::new(move |event| {
+            if matches!(event, EngineEvent::Changed(_)) {
+                changes.touch();
+            }
+            sink(event);
+        });
         let engine = Engine::with_logs(sink, logs.clone());
+        layout.attach(Arc::downgrade(&engine));
         let store = ProjectStore::open(data.join("projects.json"))?;
         let settings = SettingsStore::open(data.join("settings.json"));
         let supervisor = Supervisor::install(&engine, policy);
@@ -59,6 +71,7 @@ impl AppState {
             engine,
             store: Mutex::new(store),
             settings: Mutex::new(settings),
+            layout,
             logs,
             supervisor: supervisor.clone(),
             resources: Arc::new(Mutex::new(ResourceSnapshot::default())),
@@ -104,7 +117,96 @@ impl AppState {
     }
 
     pub fn save_settings(&self, settings: Settings) -> AppResult<Settings> {
-        self.settings.lock().save(settings)
+        let saved = self.settings.lock().save(settings)?;
+        if !saved.restore_sessions {
+            self.layout.discard();
+        }
+        Ok(saved)
+    }
+
+    pub fn rename_session(&self, id: &str, name: &str) -> AppResult<SessionInfo> {
+        if self
+            .engine
+            .list()
+            .iter()
+            .any(|s| s.id == id && s.project_id.is_some())
+        {
+            return Err(AppError::invalid(
+                "A project's session takes its name from the project.",
+            ));
+        }
+        self.engine.rename(id, name)
+    }
+
+    /// The tabs and panels as the frontend has them now.
+    pub fn update_session_layout(&self, arrangement: Arrangement) {
+        if self.get_settings().restore_sessions {
+            self.layout.set_arrangement(arrangement);
+            self.layout.touch();
+        }
+    }
+
+    /// The last write. Runs while the sessions are still open.
+    pub fn save_layout_on_exit(&self) {
+        self.layout.write(&self.engine.list());
+        self.layout.freeze();
+    }
+
+    /// Recreates the saved tabs, each in its folder (home if that is gone). Only
+    /// shells come back: projects never start by themselves, and administrator
+    /// sessions are only counted.
+    pub fn restore_sessions(&self) -> AppResult<RestoredLayout> {
+        let settings = self.get_settings();
+        let empty = RestoredLayout {
+            panes: vec![None; 4],
+            layout: 1,
+            ..RestoredLayout::default()
+        };
+        if !settings.restore_sessions || !self.engine.list().is_empty() {
+            return Ok(empty);
+        }
+        let Some(saved) = self.layout.read() else {
+            return Ok(empty);
+        };
+        let options = LaunchOptions {
+            load_profile: settings.load_powershell_profile,
+            ..LaunchOptions::default()
+        };
+        let mut restored = RestoredLayout {
+            administrator_sessions: saved.administrator_sessions,
+            ..empty
+        };
+        let mut ids = Vec::with_capacity(saved.tabs.len());
+        for tab in saved.tabs {
+            let directory = if Path::new(&tab.cwd).is_dir() {
+                tab.cwd
+            } else {
+                self.home.clone()
+            };
+            let name = Some(tab.name);
+            match self
+                .engine
+                .spawn_with(tab.shell, &directory, None, None, name, &options)
+            {
+                Ok(session) => {
+                    ids.push(Some(session.id.clone()));
+                    restored.sessions.push(session);
+                }
+                Err(error) => {
+                    tracing::warn!(code = error.code.as_str(), "a saved tab was not restored");
+                    ids.push(None);
+                    restored.failed += 1;
+                }
+            }
+        }
+        restored.panes = saved
+            .panes
+            .iter()
+            .map(|pane| pane.and_then(|index| ids.get(index).cloned().flatten()))
+            .collect();
+        restored.layout = saved.layout;
+        restored.focused_pane = saved.focused_pane;
+        Ok(restored)
     }
 
     /// Where a new session starts: the default folder if it exists, or home.

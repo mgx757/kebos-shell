@@ -55,7 +55,11 @@ async function outputText(id) {
   return page.evaluate(async (id) => {
     const { invoke } = await import('/node_modules/@tauri-apps/api/core.js');
     const frame = await invoke('get_output', { id });
-    return new TextDecoder().decode(new Uint8Array(frame, 8));
+    // The prompt's folder report can land between the CR and LF before it; it
+    // draws nothing, so the text is compared as a terminal would show it.
+    return new TextDecoder()
+      .decode(new Uint8Array(frame, 8))
+      .replace(/\x1b\]9;9;[^\x07\x1b]*(\x07|\x1b\\)/g, '');
   }, id);
 }
 try {

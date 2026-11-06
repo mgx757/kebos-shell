@@ -1,4 +1,5 @@
 use super::{
+    cwd::CwdParser,
     output::{OutputBuffer, OutputStream},
     shells::{linux_sweep, shell_command, Launch},
     Engine, EngineEvent, EventSink, ExitEvent, LaunchOptions,
@@ -66,6 +67,7 @@ pub(super) struct Process {
     stop_requested: AtomicBool,
     /// A WSL session's Linux processes have been ended.
     swept: AtomicBool,
+    cwd: Mutex<CwdState>,
     log: Option<RunLog>,
     /// How long the shell ran before it joined its job, for diagnostics and benches.
     pub(super) outside_job: Option<Duration>,
@@ -77,6 +79,18 @@ pub(super) struct Process {
     /// Declared last so it is dropped last: closing it kills whatever is left.
     #[cfg(windows)]
     pub(super) job: Option<crate::job::Job>,
+}
+
+/// `SessionInfo::cwd` changes at most this often, however busy the prompt.
+const CWD_INTERVAL: Duration = Duration::from_millis(500);
+
+#[derive(Default)]
+struct CwdState {
+    parser: CwdParser,
+    /// When `SessionInfo::cwd` last changed.
+    applied: Option<std::time::Instant>,
+    /// Waiting for the interval to pass. The newest report wins.
+    waiting: Option<String>,
 }
 
 /// Where a session's shell runs.
@@ -188,6 +202,7 @@ impl Process {
             stopping: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
             swept: AtomicBool::new(false),
+            cwd: Mutex::default(),
             log,
             outside_job: pty.outside_job,
             start: pty.start,
@@ -211,6 +226,7 @@ impl Process {
             stopping: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
             swept: AtomicBool::new(false),
+            cwd: Mutex::default(),
             log: None,
             outside_job: None,
             start: StartPath::Uncontained,
@@ -236,11 +252,57 @@ impl Process {
         }
     }
 
+    /// Applies a reported folder now, or from a short-lived thread once the
+    /// interval has passed, so the last report is never left waiting for output.
+    fn report_cwd(self: &Arc<Self>, sink: &EventSink, bytes: &[u8]) {
+        let mut state = self.cwd.lock();
+        let Some(path) = state.parser.feed(bytes) else {
+            return;
+        };
+        let since = state.applied.map(|at| at.elapsed());
+        if since.is_none_or(|since| since >= CWD_INTERVAL) {
+            state.applied = Some(std::time::Instant::now());
+            drop(state);
+            self.apply_cwd(sink, path);
+            return;
+        }
+        let scheduled = state.waiting.replace(path).is_some();
+        drop(state);
+        if scheduled {
+            return;
+        }
+        let delay = CWD_INTERVAL.saturating_sub(since.unwrap_or_default());
+        let (process, sink) = (Arc::downgrade(self), sink.clone());
+        let _ = threads::spawn("oluza-cwd-report", move || {
+            thread::sleep(delay);
+            let Some(process) = process.upgrade() else {
+                return;
+            };
+            let waiting = {
+                let mut state = process.cwd.lock();
+                state.applied = Some(std::time::Instant::now());
+                state.waiting.take()
+            };
+            if let Some(path) = waiting {
+                process.apply_cwd(&sink, path);
+            }
+        });
+    }
+
+    fn apply_cwd(&self, sink: &EventSink, path: String) {
+        let mut info = self.info.lock();
+        if info.cwd.as_deref() != Some(&path) {
+            info.cwd = Some(path);
+            sink(EngineEvent::Changed(info.clone()));
+        }
+    }
+
     /// Stores output and forwards it to the UI.
-    pub(super) fn publish(&self, sink: &EventSink, bytes: &[u8]) {
+    pub(super) fn publish(self: &Arc<Self>, sink: &EventSink, bytes: &[u8]) {
         if let Some(log) = &self.log {
             log.write(bytes);
         }
+        self.report_cwd(sink, bytes);
         let mut output = self.output.lock();
         let chunk = output.push(bytes);
         self.stream.push(chunk.seq, bytes);
@@ -252,7 +314,7 @@ impl Process {
     }
 
     /// A dim one-line status message, like the error lines written for elevated hosts.
-    pub(super) fn note(&self, sink: &EventSink, text: &str) {
+    pub(super) fn note(self: &Arc<Self>, sink: &EventSink, text: &str) {
         self.publish(
             sink,
             format!("\r\n\x1b[2m[OLUZA: {text}]\x1b[0m\r\n").as_bytes(),
@@ -261,7 +323,7 @@ impl Process {
 
     /// One of the session's helper threads panicked. End the session's processes
     /// and show it as exited; nothing restarts it, and other sessions are untouched.
-    pub(super) fn fail(&self, sink: &EventSink, what: &str) {
+    pub(super) fn fail(self: &Arc<Self>, sink: &EventSink, what: &str) {
         tracing::error!(
             session = self.id,
             what,
@@ -320,7 +382,7 @@ impl Process {
         }
     }
 
-    pub(super) fn stop(&self, sink: &EventSink) -> AppResult<()> {
+    pub(super) fn stop(self: &Arc<Self>, sink: &EventSink) -> AppResult<()> {
         if self.info.lock().status != SessionStatus::Running {
             return Ok(());
         }
@@ -371,7 +433,7 @@ impl Process {
         let _ = name;
     }
 
-    fn stop_tree(&self, local: &Local, sink: &EventSink) -> AppResult<()> {
+    fn stop_tree(self: &Arc<Self>, local: &Local, sink: &EventSink) -> AppResult<()> {
         #[cfg(windows)]
         {
             if let Some(job) = &self.job {

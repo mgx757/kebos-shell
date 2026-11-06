@@ -13,7 +13,6 @@ import {
   Plus,
   Rows3,
   Settings,
-  Shield,
   ShieldCheck,
   Square,
   SquareTerminal,
@@ -25,6 +24,7 @@ import { workspace, useWorkspace } from './workspace';
 import NewSessionMenu from './components/NewSessionMenu';
 import ProjectsPage from './components/ProjectsPage';
 import SessionsPage from './components/SessionsPage';
+import SessionTab from './components/SessionTab';
 import SettingsPage from './components/SettingsPage';
 import TerminalView from './components/TerminalView';
 import {
@@ -91,6 +91,13 @@ export default function App() {
         event.preventDefault();
         void workspace.closeSession(activeId);
       }
+      if (
+        activeId &&
+        (event.code === 'PageUp' || event.code === 'PageDown')
+      ) {
+        event.preventDefault();
+        workspace.moveSession(activeId, event.code === 'PageUp' ? -1 : 1);
+      }
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
@@ -145,52 +152,17 @@ export default function App() {
           </span>
         </div>
         <div className="top-tabs" role="tablist" aria-label="Terminal sessions">
-          {sessions.map((session) => {
-            const selected = session.id === activeId && onTerminal;
-            const inView = state.panes
-              .slice(0, state.layout)
-              .includes(session.id);
-            return (
-              <div
-                role="tab"
-                tabIndex={0}
-                aria-selected={selected}
-                key={session.id}
-                className={`top-tab ${selected ? 'active' : ''} ${inView && !selected && onTerminal ? 'in-view' : ''} ${session.permission !== 'user' ? 'elevated' : ''}`}
-                onClick={() => workspace.selectSession(session.id)}
-                onKeyDown={(event) => {
-                  if (
-                    event.target === event.currentTarget &&
-                    (event.key === 'Enter' || event.key === ' ')
-                  ) {
-                    event.preventDefault();
-                    workspace.selectSession(session.id);
-                  }
-                }}
-              >
-                <ShellIcon small shell={session.shell} />
-                <span className="tab-name">{session.name}</span>
-                {session.permission !== 'user' ? (
-                  <Shield size={12} className="tab-shield" aria-hidden="true" />
-                ) : null}
-                <i
-                  className={`tab-status ${session.status === 'running' ? 'on' : ''}`}
-                  aria-hidden="true"
-                />
-                <button
-                  type="button"
-                  aria-label={`Close ${session.name} tab`}
-                  title="Close session"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void workspace.closeSession(session.id);
-                  }}
-                >
-                  <X size={12} />
-                </button>
-              </div>
-            );
-          })}
+          {sessions.map((session) => (
+            <SessionTab
+              key={session.id}
+              session={session}
+              selected={session.id === activeId && onTerminal}
+              inView={
+                onTerminal &&
+                state.panes.slice(0, state.layout).includes(session.id)
+              }
+            />
+          ))}
         </div>
         <div className="session-add">
           <button

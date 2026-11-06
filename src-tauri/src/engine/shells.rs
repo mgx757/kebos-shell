@@ -76,6 +76,14 @@ fn shared_with_wsl(env: &[(String, String)]) -> String {
     names.join(":")
 }
 
+/// Makes the prompt report its folder (OSC 9;9). Wrapping keeps whatever prompt
+/// the profile set; only file system locations are reported.
+const POWER_SHELL_PROMPT: &str = "$global:oluzaPrompt = $function:prompt; function global:prompt { $location = $executionContext.SessionState.Path.CurrentFileSystemLocation; if ($location.Provider.Name -eq 'FileSystem') { [Console]::Write([char]27 + ']9;9;' + $location.ProviderPath + [char]7) }; & $global:oluzaPrompt }";
+/// In front of cmd.exe's prompt. `$P` is the folder.
+const CMD_PROMPT: &str = r"$E]9;9;$P$E\";
+/// Git Bash reports POSIX paths, which only it can translate.
+const BASH_PROMPT_COMMAND: &str = r#"printf '\033]9;9;%s\007' "$(cygpath -w "$PWD")""#;
+
 fn power_shell_args(command: Option<&str>, options: &LaunchOptions) -> Vec<String> {
     let mut args: Vec<String> = vec!["-NoLogo".into()];
     if !options.load_profile {
@@ -88,7 +96,7 @@ fn power_shell_args(command: Option<&str>, options: &LaunchOptions) -> Vec<Strin
         args.extend([
             "-NoExit".into(),
             "-Command".into(),
-            "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding".into(),
+            format!("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding; {POWER_SHELL_PROMPT}"),
         ]);
     }
     args
@@ -127,6 +135,10 @@ pub(super) fn shell_command(
             let mut bash = plain(program, args);
             // Without it the login profile changes to the home folder.
             bash.env.push(("CHERE_INVOKING".into(), "1".into()));
+            if command.is_none() {
+                bash.env
+                    .push(("PROMPT_COMMAND".into(), BASH_PROMPT_COMMAND.into()));
+            }
             bash
         }
         (Shell::Wsl(name), _) => {
@@ -156,7 +168,13 @@ pub(super) fn shell_command(
             if let Some(command) = command {
                 args.extend(["/s".into(), "/c".into(), command.into()]);
             }
-            plain(system_executable("cmd.exe"), args)
+            let mut cmd = plain(system_executable("cmd.exe"), args);
+            if command.is_none() {
+                let prompt = std::env::var("PROMPT").unwrap_or_else(|_| "$P$G".into());
+                cmd.env
+                    .push(("PROMPT".into(), format!("{CMD_PROMPT}{prompt}")));
+            }
+            cmd
         }
         // `program` returns a path for these two whenever it returns anything.
         (Shell::Pwsh | Shell::GitBash, None) => {

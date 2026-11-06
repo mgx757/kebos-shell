@@ -33,6 +33,27 @@ export interface Session {
   restartState: RestartState;
   /** When a waiting restart fires, in milliseconds since the Unix epoch. */
   restartAt: number | null;
+  /** The folder the shell last reported; absent until it reports one. */
+  cwd?: string;
+}
+
+/** The tabs and panels, as `update_session_layout` receives them. */
+export interface SessionArrangement {
+  tabs: string[];
+  panes: (string | null)[];
+  layout: Layout;
+  focusedPane: number;
+}
+
+export interface RestoredLayout {
+  sessions: Session[];
+  panes: (string | null)[];
+  layout: Layout;
+  focusedPane: number;
+  /** Open when the app last closed, and never brought back. */
+  administratorSessions: number;
+  /** Saved tabs that could not be started. */
+  failed: number;
 }
 
 export interface Project {

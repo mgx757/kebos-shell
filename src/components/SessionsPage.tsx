@@ -63,8 +63,8 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
                           <ShellIcon shell={session.shell} />
                           <div>
                             <strong>{session.name}</strong>
-                            <span title={session.directory}>
-                              {session.directory}
+                            <span title={session.cwd ?? session.directory}>
+                              {session.cwd ?? session.directory}
                             </span>
                           </div>
                         </div>

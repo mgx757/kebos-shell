@@ -449,3 +449,123 @@ fn a_secret_without_a_stored_value_is_refused_whatever_the_frontend_claims() {
     }];
     assert_eq!(code(f.state.save_project(project)), ErrorCode::InvalidInput);
 }
+
+fn arrangement(tabs: &[&SessionInfo], panes: [Option<&SessionInfo>; 4], layout: u8) -> Arrangement {
+    Arrangement {
+        tabs: tabs.iter().map(|s| s.id.clone()).collect(),
+        panes: panes.map(|p| p.map(|s| s.id.clone())),
+        layout,
+        focused_pane: 1,
+    }
+}
+
+#[test]
+fn tabs_come_back_named_in_their_folders_and_panels_after_a_restart() {
+    let f = fixture();
+    let data = f.root.join("data");
+    let (kept, gone) = (f.root.join("kept folder"), f.root.join("gone"));
+    fs::create_dir_all(&kept).unwrap();
+    fs::create_dir_all(&gone).unwrap();
+    let s = &f.state;
+    let spawn = |directory: &Path| {
+        s.create_session(Shell::Cmd, "user", Some(directory.to_string_lossy().into()))
+            .unwrap()
+    };
+    let (first, second) = (spawn(&kept), spawn(&gone));
+    s.rename_session(&first.id, "Server").unwrap();
+    s.rename_session(&second.id, "Tests").unwrap();
+    let project = f.saved("ping -n 30 127.0.0.1", Shell::Cmd, Restart::Never);
+    s.update_session_layout(arrangement(
+        &[&second, &first],
+        [Some(&first), Some(&second), None, None],
+        2,
+    ));
+    s.save_layout_on_exit();
+    s.engine.shutdown();
+    fs::remove_dir_all(&gone).unwrap();
+
+    let state = AppState::open(&data, f.root.to_string_lossy().into(), Arc::new(|_| {})).unwrap();
+    let restored = state.restore_sessions().unwrap();
+    let names: Vec<_> = restored.sessions.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["Tests", "Server"]);
+    // Home, because its folder went away.
+    assert_eq!(restored.sessions[0].directory, f.root.to_string_lossy());
+    assert_eq!(restored.sessions[1].directory, kept.to_string_lossy());
+    assert_eq!(restored.layout, 2);
+    assert_eq!(restored.focused_pane, 1);
+    assert_eq!(restored.panes[0].as_ref(), Some(&restored.sessions[1].id));
+    assert_eq!(restored.panes[1].as_ref(), Some(&restored.sessions[0].id));
+    assert_eq!((restored.failed, restored.administrator_sessions), (0, 0));
+    // Nothing but the saved shells started.
+    assert_eq!(state.engine.list().len(), 2);
+    assert!(state.sessions_of(&project.id).is_empty());
+    // A second call, as after a reload of the window, starts nothing.
+    assert!(state.restore_sessions().unwrap().sessions.is_empty());
+    state.engine.shutdown();
+}
+
+#[test]
+fn administrator_sessions_are_counted_and_a_missing_shell_is_skipped() {
+    let f = fixture();
+    let path = f.root.join("data/session-layout.json");
+    fs::write(
+        &path,
+        r#"{"schemaVersion":1,"tabs":[{"name":"Gone","shell":"wsl:OluzaNoSuchDistribution","cwd":"C:\\"},{"name":"Here","shell":"cmd","cwd":"C:\\"}],"panes":[0,1,null,null],"layout":2,"focusedPane":0,"administratorSessions":2}"#,
+    )
+    .unwrap();
+    let restored = f.state.restore_sessions().unwrap();
+    assert_eq!(restored.sessions.len(), 1);
+    assert_eq!(restored.failed, 1);
+    assert_eq!(restored.administrator_sessions, 2);
+    assert_eq!(restored.panes[0], None);
+    assert_eq!(restored.panes[1].as_ref(), Some(&restored.sessions[0].id));
+}
+
+#[test]
+fn turning_restore_off_drops_the_saved_layout_and_stops_saving() {
+    let f = fixture();
+    let s = &f.state;
+    let path = f.root.join("data/session-layout.json");
+    let session = s.create_session(Shell::Cmd, "user", None).unwrap();
+    let report = || arrangement(&[&session], [Some(&session), None, None, None], 1);
+    s.update_session_layout(report());
+    s.save_layout_on_exit();
+    assert!(path.exists());
+    let mut settings = s.get_settings();
+    settings.restore_sessions = false;
+    s.save_settings(settings).unwrap();
+    assert!(!path.exists());
+    s.update_session_layout(report());
+    s.save_layout_on_exit();
+    assert!(!path.exists());
+    assert!(s.restore_sessions().unwrap().sessions.is_empty());
+}
+
+/// Closing the sessions on exit fires changes; the file keeps what was open.
+#[test]
+fn closing_sessions_on_exit_does_not_empty_the_saved_layout() {
+    let f = fixture();
+    let s = &f.state;
+    let session = s.create_session(Shell::Cmd, "user", None).unwrap();
+    s.update_session_layout(arrangement(
+        &[&session],
+        [Some(&session), None, None, None],
+        1,
+    ));
+    s.save_layout_on_exit();
+    s.engine.shutdown();
+    thread::sleep(Duration::from_millis(1300));
+    let text = fs::read_to_string(f.root.join("data/session-layout.json")).unwrap();
+    assert!(text.contains(&session.name), "{text}");
+}
+
+#[test]
+fn a_project_session_cannot_be_renamed() {
+    let f = fixture();
+    let project = f.saved("ping -n 30 127.0.0.1", Shell::Cmd, Restart::Never);
+    let session = f.state.start_project(&project.id).unwrap();
+    assert_eq!(
+        code(f.state.rename_session(&session.id, "Other")),
+        ErrorCode::InvalidInput
+    );
+}

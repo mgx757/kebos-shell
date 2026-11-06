@@ -191,6 +191,9 @@ pub struct SessionInfo {
     /// When a waiting restart fires, in milliseconds since the Unix epoch.
     #[serde(default)]
     pub restart_at: Option<u64>,
+    /// The folder the shell last reported. Absent until it reports one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -315,6 +318,7 @@ mod tests {
             restart_count: 0,
             restart_state,
             restart_at: None,
+            cwd: None,
         }
     }
 

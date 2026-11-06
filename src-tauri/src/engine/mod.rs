@@ -4,6 +4,7 @@
 #[cfg(test)]
 #[cfg(windows)]
 mod bench;
+mod cwd;
 mod output;
 mod process;
 mod shells;
@@ -307,6 +308,7 @@ impl Engine {
             restart_count: 0,
             restart_state: RestartState::Idle,
             restart_at: None,
+            cwd: None,
         };
         // Only project runs are saved to disk; interactive sessions have no project.
         let (log, log_error) = match (&self.logs, &info.project_id, command) {
@@ -412,6 +414,7 @@ impl Engine {
                 restart_count: 0,
                 restart_state: RestartState::Idle,
                 restart_at: None,
+                cwd: None,
             };
             let process = Arc::new(Process::remote(info));
             let target = process.clone();
@@ -583,6 +586,21 @@ impl Engine {
     #[cfg(test)]
     pub(crate) fn output_paused(&self, id: &str) -> bool {
         self.process(id).is_ok_and(|p| p.stream.paused())
+    }
+
+    /// Shown in its tab. Saved in the session layout, not with the session.
+    pub fn rename(&self, id: &str, name: &str) -> AppResult<SessionInfo> {
+        let name = name.trim();
+        if !(1..=60).contains(&name.chars().count()) || name.chars().any(char::is_control) {
+            return Err(AppError::invalid(
+                "Enter a session name between 1 and 60 characters.",
+            ));
+        }
+        let process = self.process(id)?;
+        let mut info = process.info.lock();
+        info.name = name.into();
+        (self.sink)(EngineEvent::Changed(info.clone()));
+        Ok(info.clone())
     }
 
     pub fn stop(&self, id: &str) -> AppResult<()> {
