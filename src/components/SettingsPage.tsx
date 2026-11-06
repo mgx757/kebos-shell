@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { api, desktop, errorMessage } from '../api';
 import type { Settings, Shell } from '../types';
-import { shellLabel } from '../types';
+import { shellChoices } from '../types';
 import { useWorkspace, workspace } from '../workspace';
 import { Badge, BrandMark, Switch } from './ui';
 
@@ -63,7 +63,7 @@ function NumberSetting({
 }
 
 function TerminalSettings() {
-  const { settings } = useWorkspace();
+  const { settings, shells } = useWorkspace();
   const [error, setError] = useState<string | null>(null);
   const [directory, setDirectory] = useState(settings.defaultDirectory);
   function save(patch: Partial<Settings>) {
@@ -136,9 +136,9 @@ function TerminalSettings() {
               save({ defaultShell: event.target.value as Shell })
             }
           >
-            {(['powershell', 'cmd'] as Shell[]).map((shell) => (
-              <option key={shell} value={shell}>
-                {shellLabel(shell)}
+            {shellChoices(shells, settings.defaultShell).map((shell) => (
+              <option key={shell.id} value={shell.id} disabled={!shell.available}>
+                {shell.available ? shell.label : `${shell.label} (Not installed)`}
               </option>
             ))}
           </select>

@@ -11,15 +11,16 @@ import {
 import { desktop } from '../api';
 import { workspace, useWorkspace } from '../workspace';
 import type { Layout, Permission, Shell } from '../types';
-import { shellLabel } from '../types';
+import { shellDetail, shellLabel } from '../types';
 import { Kbd, ShellIcon } from './ui';
 
 export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
-  const { layout, creating, info, settings } = useWorkspace();
+  const { layout, creating, info, settings, shells } = useWorkspace();
   const [shell, setShell] = useState<Shell>(settings.defaultShell);
   const [permission, setPermission] = useState<Permission>('user');
   const [menuLeft, setMenuLeft] = useState(80);
   const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => workspace.refreshShells(), []);
   useEffect(() => {
     const position = () => {
       const anchor = ref.current?.parentElement?.getBoundingClientRect();
@@ -57,14 +58,6 @@ export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
     { value: 2, label: 'Split 2', icon: Columns2 },
     { value: 4, label: 'Split 4', icon: Grid2X2 },
   ];
-  const shells: { value: Shell; title: string; detail: string }[] = [
-    {
-      value: 'powershell',
-      title: 'PowerShell',
-      detail: 'Windows PowerShell 5.1',
-    },
-    { value: 'cmd', title: 'Command Prompt', detail: 'Windows command processor' },
-  ];
   return (
     <div
       className="session-menu"
@@ -78,15 +71,18 @@ export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
         <div className="shell-cards">
           {shells.map((item) => (
             <button
-              key={item.value}
-              className={`shell-card ${shell === item.value ? 'chosen' : ''}`}
-              aria-pressed={shell === item.value}
-              onClick={() => setShell(item.value)}
+              key={item.id}
+              className={`shell-card ${shell === item.id ? 'chosen' : ''}`}
+              aria-pressed={shell === item.id}
+              disabled={!item.available}
+              onClick={() => setShell(item.id)}
             >
-              <ShellIcon cmd={item.value === 'cmd'} />
-              <strong>{item.title}</strong>
-              <small>{item.detail}</small>
-              {shell === item.value ? (
+              <ShellIcon shell={item.id} />
+              <strong>{item.label}</strong>
+              <small>
+                {item.available ? shellDetail(item.id) : 'Not installed'}
+              </small>
+              {shell === item.id ? (
                 <span className="card-check">
                   <Check size={12} strokeWidth={3} />
                 </span>

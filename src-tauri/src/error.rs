@@ -25,6 +25,8 @@ pub enum ErrorCode {
     ShuttingDown,
     /// A stop of the same session is already in progress.
     Busy,
+    /// The shell a session or project asks for is not on this machine.
+    ShellUnavailable,
     /// Any other operating-system failure.
     Io,
 }
@@ -49,6 +51,7 @@ impl ErrorCode {
             Self::Storage => "storage",
             Self::ShuttingDown => "shutting_down",
             Self::Busy => "busy",
+            Self::ShellUnavailable => "shell_unavailable",
             Self::Io => "io",
         }
     }
@@ -127,6 +130,7 @@ mod tests {
             (ErrorCode::Storage, "storage"),
             (ErrorCode::ShuttingDown, "shutting_down"),
             (ErrorCode::Busy, "busy"),
+            (ErrorCode::ShellUnavailable, "shell_unavailable"),
             (ErrorCode::Io, "io"),
         ] {
             assert_eq!(serde_json::to_value(code).unwrap(), text);

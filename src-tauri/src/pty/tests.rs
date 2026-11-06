@@ -34,7 +34,9 @@ fn quoted_arguments_read_back_unchanged_through_command_line_to_argv() {
     let command = ShellCommand {
         program: r"C:\Program Files\Some Tool\tool.exe".into(),
         args: AWKWARD.iter().map(|a| a.to_string()).collect(),
-        label: "Tool",
+        verbatim: None,
+        env: vec![],
+        label: "Tool".into(),
     };
     let parsed = win::parse_command_line(&command_line(&command));
     assert_eq!(parsed[0], r"C:\Program Files\Some Tool\tool.exe");
@@ -51,7 +53,9 @@ fn cmd_slash_c_text_is_wrapped_once_and_never_escaped() {
             "/c".into(),
             r#"echo "a b" & echo x^&y"#.into(),
         ],
-        label: "Command Prompt",
+        verbatim: None,
+        env: vec![],
+        label: "Command Prompt".into(),
     };
     assert_eq!(
         command_line(&command),

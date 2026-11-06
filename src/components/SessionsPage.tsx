@@ -1,6 +1,6 @@
 import { ArrowUpRight, Plus, X } from 'lucide-react';
 import { desktop } from '../api';
-import { shellLabel } from '../types';
+import { containmentLabel, shellLabel } from '../types';
 import { workspace, useWorkspace } from '../workspace';
 import { Badge, BrandMark, IconButton, ShellIcon } from './ui';
 
@@ -60,7 +60,7 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
                     <tr key={session.id}>
                       <td>
                         <div className="session-cell">
-                          <ShellIcon cmd={session.shell === 'cmd'} />
+                          <ShellIcon shell={session.shell} />
                           <div>
                             <strong>{session.name}</strong>
                             <span title={session.directory}>
@@ -76,7 +76,7 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
                         <span className="cell-sub">
                           {session.pid ? `PID ${session.pid}` : 'No process'}
                           {session.pid && session.containment !== 'job'
-                            ? ' · Best-effort cleanup'
+                            ? ` · ${containmentLabel(session.containment)}`
                             : ''}
                         </span>
                       </td>

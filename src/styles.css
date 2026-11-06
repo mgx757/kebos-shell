@@ -1572,6 +1572,16 @@ kbd {
   color: var(--paper);
   box-shadow: inset 0 -2px 0 var(--amber);
 }
+.segmented button small {
+  font-size: 11.5px;
+  color: var(--paper-4);
+}
+.segmented button:disabled {
+  cursor: not-allowed;
+}
+.project-form .segmented {
+  flex-wrap: wrap;
+}
 .segmented.compact {
   background: transparent;
 }
@@ -1733,7 +1743,11 @@ kbd {
   line-height: 1.35;
   color: var(--paper-3);
 }
-.shell-card:hover {
+.shell-card:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.shell-card:hover:not(:disabled) {
   border-color: var(--line-2);
 }
 .shell-card.chosen {

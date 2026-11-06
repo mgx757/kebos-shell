@@ -397,7 +397,16 @@ impl PtyBackend for WinPty {
         let mut launch = Launch {
             application: wide(&command.program),
             command_line: wide(command_line(command)),
-            environment: environment_block(std::env::vars_os(), &SHELL_ENVIRONMENT),
+            environment: {
+                // The app's own variables win: a session can't turn them off.
+                let mut extra: Vec<(&str, &str)> = command
+                    .env
+                    .iter()
+                    .map(|(name, value)| (name.as_str(), value.as_str()))
+                    .collect();
+                extra.extend(SHELL_ENVIRONMENT);
+                environment_block(std::env::vars_os(), &extra)
+            },
             directory: wide(directory),
         };
         let started = match Job::new() {

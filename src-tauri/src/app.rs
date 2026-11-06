@@ -95,6 +95,7 @@ impl AppState {
             projects: store.projects.clone(),
             sessions: self.engine.list(),
             resources: self.resources.lock().clone(),
+            shells: self.engine.shells().entries(),
         }
     }
 

@@ -10,6 +10,7 @@ import type {
   Session,
   Settings,
   Shell,
+  ShellEntry,
   Permission,
 } from './types';
 import { toAppError } from './errors';
@@ -34,6 +35,7 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
 
 export const api = {
   bootstrap: () => call<Bootstrap>('bootstrap'),
+  refreshShells: () => call<ShellEntry[]>('refresh_shells'),
   getSettings: () => call<Settings>('get_settings'),
   saveSettings: (settings: Settings) =>
     call<Settings>('save_settings', { settings }),
@@ -109,10 +111,12 @@ export async function attachOutput(
 export async function connectEvents(
   onSession: (session: Session) => void,
   onResources: (resources: Resources) => void,
+  onShells: (shells: ShellEntry[]) => void,
 ) {
   const subscriptions = await Promise.allSettled([
     listen<Session>('session-changed', ({ payload }) => onSession(payload)),
     listen<Resources>('resources', ({ payload }) => onResources(payload)),
+    listen<ShellEntry[]>('shells-changed', ({ payload }) => onShells(payload)),
   ]);
   // The back end samples resources every 2 s while the window is visible and
   // every 10 s while it is hidden or minimized.

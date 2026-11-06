@@ -1,6 +1,11 @@
 use super::process::taskkill;
+use super::shells::{self, Launch};
 use super::*;
-use crate::models::{Containment, SessionStatus};
+use crate::{
+    error::ErrorCode,
+    models::{Containment, SessionStatus},
+    shell_detect::{Detected, Probe},
+};
 use std::{sync::mpsc, thread};
 
 fn test_shell(shell: Shell) {
@@ -671,12 +676,329 @@ fn a_detached_session_is_never_throttled() {
     engine.shutdown();
 }
 
+fn launch_for<'a>(detected: &'a Detected) -> Launch<'a> {
+    Launch {
+        directory: Path::new(r"C:\work dir"),
+        session: "session-id",
+        detected,
+    }
+}
+
+/// A machine with every shell, for the tests that only look at command lines.
+fn every_shell() -> Detected {
+    struct Everything;
+    impl Probe for Everything {
+        fn env(&self, name: &str) -> Option<std::ffi::OsString> {
+            (name == "ProgramFiles").then(|| r"C:\PF".into())
+        }
+        fn machine_program_files(&self) -> Option<std::path::PathBuf> {
+            None
+        }
+        fn is_file(&self, _: &Path) -> bool {
+            true
+        }
+        fn subfolders(&self, path: &Path) -> Vec<std::path::PathBuf> {
+            vec![path.join("7")]
+        }
+        fn git_install_path(&self) -> Option<std::path::PathBuf> {
+            Some(r"C:\Program Files\Git".into())
+        }
+        fn wsl_distributions(&self) -> Vec<String> {
+            vec!["Ubuntu".into()]
+        }
+    }
+    Detected::scan(&Everything, false)
+}
+
+fn command_for(
+    shell: &Shell,
+    command: Option<&str>,
+    load_profile: bool,
+) -> crate::pty::ShellCommand {
+    let detected = every_shell();
+    shells::shell_command(
+        shell,
+        command,
+        &LaunchOptions { load_profile },
+        &launch_for(&detected),
+    )
+    .unwrap()
+}
+
 /// The profile switch is exactly the -NoProfile flag, in both directions.
 #[test]
-fn powershell_loads_a_profile_only_when_asked() {
-    let flags = |load_profile| {
-        super::shells::shell_command(Shell::Powershell, None, &LaunchOptions { load_profile }).args
+fn powershell_and_pwsh_load_a_profile_only_when_asked() {
+    for shell in [Shell::Powershell, Shell::Pwsh] {
+        let flag = |load| {
+            command_for(&shell, None, load)
+                .args
+                .contains(&"-NoProfile".to_string())
+        };
+        assert!(flag(false));
+        assert!(!flag(true));
+    }
+}
+
+#[test]
+fn pwsh_uses_the_same_arguments_as_powershell() {
+    for command in [None, Some("Write-Output hi")] {
+        assert_eq!(
+            command_for(&Shell::Pwsh, command, false).args,
+            command_for(&Shell::Powershell, command, false).args
+        );
+    }
+    assert_eq!(
+        command_for(&Shell::Pwsh, None, false).program,
+        Path::new(r"C:\PF\PowerShell\7\pwsh.exe")
+    );
+}
+
+#[test]
+fn git_bash_starts_where_it_was_asked_to_and_quotes_its_command() {
+    let interactive = command_for(&Shell::GitBash, None, false);
+    assert_eq!(
+        interactive.program,
+        Path::new(r"C:\Program Files\Git\bin\bash.exe")
+    );
+    assert_eq!(interactive.args, ["--login", "-i"]);
+    assert!(interactive
+        .env
+        .contains(&("CHERE_INVOKING".into(), "1".into())));
+    let text = r#"echo "a b" $HOME 'c' && ls \"#;
+    let project = command_for(&Shell::GitBash, Some(text), false);
+    let parsed = crate::pty::parse_command_line_for_test(&crate::pty::command_line(&project));
+    assert_eq!(&parsed[1..], ["--login", "-c", text]);
+}
+
+#[test]
+fn wsl_names_its_distribution_and_quotes_for_posix_after_the_separator() {
+    let wsl = Shell::Wsl("Ubuntu".into());
+    let interactive = command_for(&wsl, None, false);
+    assert!(interactive.program.ends_with("wsl.exe"));
+    assert_eq!(interactive.args, ["-d", "Ubuntu", "--cd", r"C:\work dir"]);
+    assert_eq!(interactive.verbatim, None);
+    assert_eq!(
+        crate::pty::command_line(&interactive)
+            .rsplit_once(".exe ")
+            .unwrap()
+            .1,
+        r#"-d Ubuntu --cd "C:\work dir""#
+    );
+    let project = command_for(&wsl, Some(r#"echo "$HOME" 'it''s'"#), false);
+    assert_eq!(
+        project.verbatim.as_deref(),
+        Some(r#"-- bash -lc 'echo "$HOME" '\''it'\'''\''s'\'''"#)
+    );
+    assert!(project
+        .env
+        .contains(&("OLUZA_SESSION".into(), "session-id".into())));
+    let shared = &project.env.iter().find(|(n, _)| n == "WSLENV").unwrap().1;
+    assert!(
+        shared.split(':').any(|name| name == "OLUZA_SESSION"),
+        "{shared}"
+    );
+}
+
+#[test]
+fn a_missing_shell_is_a_shell_unavailable_error_with_its_name() {
+    let engine = Engine::new(Arc::new(|_| {}));
+    let root = std::env::temp_dir().to_string_lossy().into_owned();
+    let shell = Shell::Wsl("OluzaNoSuchDistribution".into());
+    let error = engine.spawn(shell, &root, None, None, None).unwrap_err();
+    assert_eq!(error.code, ErrorCode::ShellUnavailable);
+    assert_eq!(error.message, "OluzaNoSuchDistribution is not installed.");
+    assert!(engine.list().is_empty());
+}
+
+/// The only distribution these tests may start. Never iterate the installed
+/// list here: on the test machine it holds podman-machine-default, too.
+const WSL_TEST_DISTRIBUTION: &str = "Ubuntu";
+
+/// Whether the shell can be tested here; a skip is printed for the record.
+fn installed(engine: &Engine, shell: &Shell) -> bool {
+    let found = engine.shells().current().program(shell).is_some();
+    if !found {
+        println!("SKIPPED: {} is not installed", shell.id());
+    }
+    found
+}
+
+fn wait_output(engine: &Engine, id: &str, text: &str, seconds: u64) -> String {
+    let deadline = std::time::Instant::now() + Duration::from_secs(seconds);
+    loop {
+        let seen = output_text(engine, id);
+        if seen.contains(text) {
+            return seen;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "never saw {text:?} in {seen:?}"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn wait_exited(engine: &Engine, id: &str, seconds: u64) -> Option<u32> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(seconds);
+    loop {
+        if let Some(session) = engine
+            .list()
+            .into_iter()
+            .find(|s| s.id == id && s.status == SessionStatus::Exited)
+        {
+            return session.exit_code;
+        }
+        assert!(std::time::Instant::now() < deadline, "session never exited");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A folder with a space, an interactive line and a project run with an exit code.
+fn round_trip(shell: Shell, project: &str, expected: &[&str]) {
+    let engine = Engine::new(Arc::new(|_| {}));
+    if !installed(&engine, &shell) {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("oluza round {}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let directory = root.to_string_lossy().into_owned();
+    let session = engine
+        .spawn(shell.clone(), &directory, None, None, None)
+        .unwrap();
+    assert_eq!(session.name, format!("{} 01", shell.label()));
+    engine.write(&session.id, "echo ROUND_$((40+2))\r").unwrap();
+    wait_output(&engine, &session.id, "ROUND_42", 60);
+    engine.close(&session.id).unwrap();
+
+    let run = engine
+        .spawn(shell, &directory, Some(project), Some("round".into()), None)
+        .unwrap();
+    assert_eq!(wait_exited(&engine, &run.id, 60), Some(3));
+    let seen = wait_output(&engine, &run.id, expected[0], 10);
+    for text in expected {
+        assert!(seen.contains(text), "{text:?} not in {seen:?}");
+    }
+    engine.shutdown();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn pwsh_round_trip() {
+    let engine = Engine::new(Arc::new(|_| {}));
+    if !installed(&engine, &Shell::Pwsh) {
+        return;
+    }
+    let root = std::env::temp_dir().to_string_lossy().into_owned();
+    let session = engine.spawn(Shell::Pwsh, &root, None, None, None).unwrap();
+    engine.write(&session.id, "echo ROUND_$(40+2)\r").unwrap();
+    wait_output(&engine, &session.id, "ROUND_42", 30);
+    engine.shutdown();
+}
+
+#[test]
+fn git_bash_round_trip() {
+    round_trip(
+        Shell::GitBash,
+        r#"echo "SUM=$((40+2))"; echo '$HOME "q" a&b|c'; pwd; exit 3"#,
+        &["SUM=42", r#"$HOME "q" a&b|c"#, "oluza round"],
+    );
+}
+
+#[test]
+fn wsl_round_trip() {
+    round_trip(
+        Shell::Wsl(WSL_TEST_DISTRIBUTION.into()),
+        r#"echo "SUM=$((40+2))"; echo '$HOME "q" a&b|c'; pwd; exit 3"#,
+        &["SUM=42", r#"$HOME "q" a&b|c"#, "oluza round"],
+    );
+}
+
+/// What is running in the distribution, from a process outside the session.
+fn linux_processes(distribution: &str) -> String {
+    use std::{
+        io::Write,
+        os::windows::process::CommandExt,
+        process::{Command, Stdio},
     };
-    assert!(flags(false).iter().any(|a| a == "-NoProfile"));
-    assert!(!flags(true).iter().any(|a| a == "-NoProfile"));
+    let mut child = Command::new(shells::system_executable("wsl.exe"))
+        .args(["-d", distribution, "--exec", "sh", "-s"])
+        .creation_flags(0x08000000)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"ps -eo args\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// Stop ends what ending wsl.exe would leave behind: a plain background job, one
+/// in its own session, and one that ignores TERM and needs the KILL after 3 s.
+#[test]
+fn stopping_a_wsl_project_ends_its_linux_processes() {
+    let shell = Shell::Wsl(WSL_TEST_DISTRIBUTION.into());
+    let engine = Engine::new(Arc::new(|_| {}));
+    if !installed(&engine, &shell) {
+        return;
+    }
+    let token = 3000 + (uuid::Uuid::new_v4().as_u128() % 5000) as u32;
+    let sleeps: Vec<String> = (0..3).map(|n| format!("sleep {}", token + n)).collect();
+    let command = format!(
+        "{} &\nsetsid {} &\n(trap '' TERM HUP; {}) &\necho READY\nwait",
+        sleeps[0], sleeps[1], sleeps[2]
+    );
+    let root = std::env::temp_dir().to_string_lossy().into_owned();
+    let session = engine
+        .spawn(shell, &root, Some(&command), Some("wsl-stop".into()), None)
+        .unwrap();
+    assert_eq!(session.containment, Containment::WslBestEffort);
+    wait_output(&engine, &session.id, "READY", 60);
+    thread::sleep(Duration::from_millis(500));
+    let before = linux_processes(WSL_TEST_DISTRIBUTION);
+    for sleep in &sleeps {
+        assert!(before.contains(sleep), "{sleep} not running: {before}");
+    }
+    let started = std::time::Instant::now();
+    engine.stop(&session.id).unwrap();
+    let took = started.elapsed();
+    println!("wsl stop took {took:?}");
+    assert!(
+        took >= Duration::from_millis(2500),
+        "no wait for the KILL: {took:?}"
+    );
+    let after = linux_processes(WSL_TEST_DISTRIBUTION);
+    for sleep in &sleeps {
+        assert!(!after.contains(sleep), "{sleep} survived Stop: {after}");
+    }
+    engine.shutdown();
+}
+
+/// An interactive shell ignores TERM, so it has to go with its terminal, not wait
+/// for the KILL; `sleep &` is what the shell leaves behind.
+#[test]
+fn closing_an_interactive_wsl_session_ends_a_background_sleep() {
+    let shell = Shell::Wsl(WSL_TEST_DISTRIBUTION.into());
+    let engine = Engine::new(Arc::new(|_| {}));
+    if !installed(&engine, &shell) {
+        return;
+    }
+    let token = 8000 + (uuid::Uuid::new_v4().as_u128() % 900) as u32;
+    let root = std::env::temp_dir().to_string_lossy().into_owned();
+    let session = engine.spawn(shell, &root, None, None, None).unwrap();
+    engine
+        .write(&session.id, &format!("sleep {token} &\recho BG_$((1+1))\r"))
+        .unwrap();
+    wait_output(&engine, &session.id, "BG_2", 60);
+    let started = std::time::Instant::now();
+    engine.close(&session.id).unwrap();
+    println!("wsl close took {:?}", started.elapsed());
+    let after = linux_processes(WSL_TEST_DISTRIBUTION);
+    assert!(!after.contains(&format!("sleep {token}")), "{after}");
+    engine.shutdown();
 }

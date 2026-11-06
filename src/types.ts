@@ -1,11 +1,17 @@
-export type Shell = 'powershell' | 'cmd';
+/** A shell id (`Shell` in src-tauri/src/models.rs). */
+export type Shell =
+  | 'powershell'
+  | 'cmd'
+  | 'pwsh'
+  | 'git-bash'
+  | `wsl:${string}`;
 export type Restart = 'never' | 'on-failure';
 /** A permission mode the UI can request (`create_session`). */
 export type Permission = 'user' | 'administrator';
 // The unions below mirror the Rust enums in src-tauri/src/models.rs exactly.
 export type SessionPermission = Permission | 'inherited-administrator';
 export type SessionStatus = 'starting' | 'running' | 'exited';
-export type Containment = 'job' | 'best-effort';
+export type Containment = 'job' | 'best-effort' | 'wsl-best-effort';
 export type RestartState = 'idle' | 'waiting' | 'gave-up';
 export type Page = 'terminal' | 'sessions' | 'projects' | 'settings';
 export type Layout = 1 | 2 | 4;
@@ -99,11 +105,18 @@ export const defaultSettings: Settings = {
   loadPowershellProfile: false,
   restoreSessions: true,
 };
+/** One shell the back end looked for. */
+export interface ShellEntry {
+  id: Shell;
+  label: string;
+  available: boolean;
+}
 export interface Bootstrap {
   info: AppInfo;
   projects: Project[];
   sessions: Session[];
   resources: Resources;
+  shells: ShellEntry[];
 }
 /** The result of `attach_output`; the output itself arrives as raw frames. */
 export interface AttachedOutput {
@@ -111,8 +124,37 @@ export interface AttachedOutput {
   truncated: boolean;
 }
 
-export const shellLabel = (shell: Shell) =>
-  shell === 'powershell' ? 'PowerShell' : 'Command Prompt';
+export const containmentLabel = (containment: Containment) =>
+  containment === 'wsl-best-effort'
+    ? 'WSL best-effort cleanup'
+    : 'Best-effort cleanup';
+export const containmentNote = (containment: Containment) =>
+  containment === 'wsl-best-effort'
+    ? 'Linux processes run outside Windows jobs. Stop and Close end them, but they can outlive a crash of this app.'
+    : 'This process tree could not be placed in a Windows Job Object; descendants are cleaned up on a best-effort basis.';
+export const isWsl = (shell: Shell) => shell.startsWith('wsl:');
+export const shellLabel = (shell: Shell) => {
+  if (shell === 'powershell') return 'PowerShell';
+  if (shell === 'cmd') return 'Command Prompt';
+  if (shell === 'pwsh') return 'PowerShell 7';
+  if (shell === 'git-bash') return 'Git Bash';
+  return shell.slice('wsl:'.length);
+};
+export const shellDetail = (shell: Shell) => {
+  if (shell === 'powershell') return 'Windows PowerShell 5.1';
+  if (shell === 'cmd') return 'Windows command processor';
+  if (shell === 'pwsh') return 'PowerShell for every platform';
+  if (shell === 'git-bash') return 'Bash from Git for Windows';
+  return 'WSL distribution';
+};
+/** What the prompt of a command looks like in this shell. */
+export const shellPrompt = (shell: Shell) =>
+  shell === 'powershell' || shell === 'pwsh' ? '>' : '$';
+/** Shells to choose from: the detected list, plus `keep` if it is not on it. */
+export const shellChoices = (shells: ShellEntry[], keep?: Shell) =>
+  !keep || shells.some((s) => s.id === keep)
+    ? shells
+    : [...shells, { id: keep, label: shellLabel(keep), available: false }];
 export const formatMemory = (bytes: number) => {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
   return bytes >= 1024 ** 3

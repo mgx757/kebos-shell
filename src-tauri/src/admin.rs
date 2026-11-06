@@ -419,7 +419,7 @@ pub fn run_if_requested() -> Option<i32> {
                 _ => return Err("Invalid parent handshake.".into()),
             };
             let (events_tx, mut events_rx) = mpsc::channel(64);
-            let engine = Engine::new(Arc::new(move |event| { let _ = events_tx.blocking_send(event); }));
+            let engine = Engine::elevated(Arc::new(move |event| { let _ = events_tx.blocking_send(event); }));
             let owned_engine = engine.clone();
             let session = tokio::task::spawn_blocking(move || owned_engine.spawn_with(shell, &directory, None, None, None, &options)).await.map_err(|e| e.to_string())?;
             let session = match session {

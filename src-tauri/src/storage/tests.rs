@@ -133,7 +133,7 @@ fn a_0_2_0_file_migrates_with_every_field_kept_and_a_backup() {
     assert_eq!(fs::read_to_string(store.backup_path(1)).unwrap(), original);
     // The file is now version 2 and every field of every project survived.
     let written: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-    assert_eq!(written["schemaVersion"], 2);
+    assert_eq!(written["schemaVersion"], SCHEMA_VERSION);
     let before: Value = serde_json::from_str(&original).unwrap();
     assert_eq!(written["projects"], before);
     assert_eq!(store.projects.len(), 2);

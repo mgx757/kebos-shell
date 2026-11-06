@@ -1,6 +1,11 @@
 use super::LaunchOptions;
-use crate::{models::Shell, pty::ShellCommand};
-use std::path::PathBuf;
+use crate::{
+    error::{AppError, AppResult, ErrorCode},
+    models::Shell,
+    pty::ShellCommand,
+    shell_detect::Detected,
+};
+use std::path::{Path, PathBuf};
 
 pub(super) fn system_executable(executable: &str) -> PathBuf {
     std::env::var_os("SystemRoot")
@@ -10,46 +15,139 @@ pub(super) fn system_executable(executable: &str) -> PathBuf {
         .join(executable)
 }
 
-/// The program and arguments for a shell, the same for every backend. How they
-/// become a command line is up to the backend (see `pty::command_line`).
+/// One string that a POSIX shell reads back unchanged.
+fn posix_quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+/// Everything a session's shell needs to know about where it runs.
+pub(super) struct Launch<'a> {
+    pub directory: &'a Path,
+    pub session: &'a str,
+    pub detected: &'a Detected,
+}
+
+/// The variable that marks a WSL session's Linux processes (see `linux_sweep`).
+const SESSION_MARKER: &str = "OLUZA_SESSION";
+
+/// Ends every Linux process of a session: `kill -TERM`, then `-KILL` after 3 s.
+/// Linux processes are outside Windows jobs, and a process group or session is
+/// not enough, since `setsid` leaves both. The marker variable is inherited by
+/// everything the session starts, whatever it does to its group. The script is
+/// sent to `sh` on standard input, so nothing in it passes through `wsl.exe`.
+pub(super) fn linux_sweep(session: &str) -> String {
+    format!(
+        r#"list() {{ grep -lzsx '{SESSION_MARKER}={session}' /proc/[0-9]*/environ | cut -d/ -f3; }}
+pids=$(list)
+[ -n "$pids" ] || exit 0
+kill -TERM $pids 2>/dev/null
+i=0
+while [ $i -lt 30 ]; do
+  sleep 0.1
+  pids=$(list)
+  [ -n "$pids" ] || exit 0
+  i=$((i + 1))
+done
+kill -KILL $pids 2>/dev/null
+exit 0
+"#
+    )
+}
+
+fn power_shell_args(command: Option<&str>, options: &LaunchOptions) -> Vec<String> {
+    let mut args: Vec<String> = vec!["-NoLogo".into()];
+    if !options.load_profile {
+        args.push("-NoProfile".into());
+    }
+    if let Some(command) = command {
+        args.push("-Command".into());
+        args.push(format!("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding; & {{ {command}\n }}; $oluzaCommandSucceeded = $?; if ($null -ne $LASTEXITCODE) {{ exit $LASTEXITCODE }}; if (-not $oluzaCommandSucceeded) {{ exit 1 }}"));
+    } else {
+        args.extend([
+            "-NoExit".into(),
+            "-Command".into(),
+            "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding".into(),
+        ]);
+    }
+    args
+}
+
+/// The program and arguments for a shell, or `shell_unavailable` if it is not on
+/// this machine. How they become a command line is up to `pty::command_line`.
 pub(super) fn shell_command(
-    shell: Shell,
+    shell: &Shell,
     command: Option<&str>,
     options: &LaunchOptions,
-) -> ShellCommand {
+    launch: &Launch,
+) -> AppResult<ShellCommand> {
     let label = shell.label();
-    match shell {
-        Shell::Powershell => {
-            let mut args: Vec<String> = vec!["-NoLogo".into()];
-            if !options.load_profile {
-                args.push("-NoProfile".into());
-            }
-            if let Some(command) = command {
-                args.push("-Command".into());
-                args.push(format!("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding; & {{ {command}\n }}; $oluzaCommandSucceeded = $?; if ($null -ne $LASTEXITCODE) {{ exit $LASTEXITCODE }}; if (-not $oluzaCommandSucceeded) {{ exit 1 }}"));
-            } else {
-                args.extend([
-                    "-NoExit".into(),
-                    "-Command".into(),
-                    "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding".into(),
-                ]);
+    let Some(detected) = launch.detected.program(shell) else {
+        return Err(AppError::new(
+            ErrorCode::ShellUnavailable,
+            format!("{label} is not installed."),
+        ));
+    };
+    let plain = |program: PathBuf, args: Vec<String>| ShellCommand {
+        program,
+        args,
+        verbatim: None,
+        env: vec![],
+        label: label.clone(),
+    };
+    Ok(match (shell, detected) {
+        (Shell::Pwsh, Some(program)) => plain(program, power_shell_args(command, options)),
+        (Shell::GitBash, Some(program)) => {
+            let mut args: Vec<String> = vec!["--login".into()];
+            match command {
+                Some(command) => args.extend(["-c".into(), command.into()]),
+                None => args.push("-i".into()),
             }
             ShellCommand {
-                program: system_executable(r"WindowsPowerShell\v1.0\powershell.exe"),
-                args,
-                label,
+                // Without it the login profile changes to the home folder.
+                env: vec![("CHERE_INVOKING".into(), "1".into())],
+                ..plain(program, args)
             }
         }
-        Shell::Cmd => {
+        (Shell::Wsl(name), _) => {
+            let args = vec![
+                "-d".into(),
+                name.clone(),
+                "--cd".into(),
+                launch.directory.to_string_lossy().into_owned(),
+            ];
+            let mut shared = std::env::var("WSLENV").unwrap_or_default();
+            if !shared.is_empty() && !shared.ends_with(':') {
+                shared.push(':');
+            }
+            shared.push_str(SESSION_MARKER);
+            ShellCommand {
+                // wsl.exe hands the raw text after `--` to a login shell, which
+                // would expand anything in double quotes before bash saw it.
+                verbatim: command.map(|command| format!("-- bash -lc {}", posix_quoted(command))),
+                env: vec![
+                    (SESSION_MARKER.into(), launch.session.into()),
+                    ("WSLENV".into(), shared),
+                ],
+                ..plain(system_executable("wsl.exe"), args)
+            }
+        }
+        (Shell::Powershell, _) => plain(
+            system_executable(r"WindowsPowerShell\v1.0\powershell.exe"),
+            power_shell_args(command, options),
+        ),
+        (Shell::Cmd, _) => {
             let mut args: Vec<String> = vec!["/d".into()];
             if let Some(command) = command {
                 args.extend(["/s".into(), "/c".into(), command.into()]);
             }
-            ShellCommand {
-                program: system_executable("cmd.exe"),
-                args,
-                label,
-            }
+            plain(system_executable("cmd.exe"), args)
         }
-    }
+        // `program` returns a path for these two whenever it returns anything.
+        (Shell::Pwsh | Shell::GitBash, None) => {
+            return Err(AppError::new(
+                ErrorCode::ShellUnavailable,
+                format!("{label} is not installed."),
+            ))
+        }
+    })
 }

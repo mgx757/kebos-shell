@@ -1,6 +1,6 @@
 use super::{
     output::{OutputBuffer, OutputStream},
-    shells::shell_command,
+    shells::{linux_sweep, shell_command, Launch},
     Engine, EngineEvent, EventSink, ExitEvent, LaunchOptions,
 };
 use crate::{
@@ -13,7 +13,6 @@ use crate::{
 use parking_lot::{Condvar, Mutex};
 use std::{
     io::{self, Read, Write},
-    path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Weak,
@@ -65,6 +64,8 @@ pub(super) struct Process {
     /// cleared, so an exit can be told apart from a failure without looking at the
     /// exit code a terminated process happens to report.
     stop_requested: AtomicBool,
+    /// A WSL session's Linux processes have been ended.
+    swept: AtomicBool,
     log: Option<RunLog>,
     /// How long the shell ran before it joined its job, for diagnostics and benches.
     pub(super) outside_job: Option<Duration>,
@@ -98,13 +99,14 @@ struct Local {
 /// Opens a pseudo console on the active backend and starts the shell in
 /// `directory`, contained in a job.
 pub(super) fn open(
-    shell: Shell,
-    directory: &Path,
+    shell: &Shell,
     command: Option<&str>,
     options: &LaunchOptions,
+    launch: &Launch,
 ) -> AppResult<Spawned> {
+    let directory = launch.directory;
     pty::active().spawn(
-        &shell_command(shell, command, options),
+        &shell_command(shell, command, options, launch)?,
         directory,
         Size {
             cols: 120,
@@ -185,6 +187,7 @@ impl Process {
             stream: Arc::default(),
             stopping: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
+            swept: AtomicBool::new(false),
             log,
             outside_job: pty.outside_job,
             start: pty.start,
@@ -207,6 +210,7 @@ impl Process {
             stream: Arc::default(),
             stopping: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
+            swept: AtomicBool::new(false),
             log: None,
             outside_job: None,
             start: StartPath::Uncontained,
@@ -333,10 +337,38 @@ impl Process {
                 Some(control) => control.stop().map_err(AppError::io),
                 None => Err(AppError::io("Terminal process handle is unavailable.")),
             },
-            Backend::Local(local) => self.stop_tree(local, sink),
+            Backend::Local(local) => {
+                let stopped = self.stop_tree(local, sink);
+                self.end_linux_processes();
+                stopped
+            }
         };
         self.stopping.store(false, Ordering::SeqCst);
         result
+    }
+
+    /// Linux processes are outside the session's job, and ending `wsl.exe` does not
+    /// end them. This runs after the job so that an interactive shell has already
+    /// gone with its terminal, and only background processes wait for the -KILL.
+    pub(super) fn end_linux_processes(&self) {
+        let Shell::Wsl(name) = self.info.lock().shell.clone() else {
+            return;
+        };
+        if !matches!(self.backend, Backend::Local(_)) || self.swept.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        #[cfg(windows)]
+        match run_in_distribution(&name, &linux_sweep(&self.id)) {
+            Ok(true) => tracing::info!(session = self.id, "linux processes ended"),
+            Ok(false) => tracing::warn!(session = self.id, "linux sweep did not finish"),
+            Err(error) => tracing::warn!(
+                session = self.id,
+                os_error = error.raw_os_error(),
+                "linux sweep could not start"
+            ),
+        }
+        #[cfg(not(windows))]
+        let _ = name;
     }
 
     fn stop_tree(&self, local: &Local, sink: &EventSink) -> AppResult<()> {
@@ -611,6 +643,36 @@ fn leftover_pids(job: &crate::job::Job) -> Vec<u32> {
         }
         thread::sleep(Duration::from_millis(25));
     }
+}
+
+/// Runs `script` with `sh` in a distribution. Returns whether it finished in time.
+#[cfg(windows)]
+fn run_in_distribution(name: &str, script: &str) -> io::Result<bool> {
+    use std::{
+        os::windows::process::CommandExt,
+        process::{Command, Stdio},
+    };
+    let mut child = Command::new(super::shells::system_executable("wsl.exe"))
+        .args(["-d", name, "--exec", "sh", "-s"])
+        .creation_flags(0x08000000)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(script.as_bytes())?;
+    }
+    // The script itself takes at most 3 s; a distribution may have to wake first.
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while std::time::Instant::now() < deadline {
+        if child.try_wait()?.is_some() {
+            return Ok(true);
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Ok(false)
 }
 
 #[cfg(windows)]

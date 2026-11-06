@@ -22,6 +22,7 @@ mod pty;
 mod restart;
 mod security;
 mod settings;
+mod shell_detect;
 mod storage;
 mod threads;
 
@@ -68,6 +69,12 @@ fn get_settings(state: AppHandleState<'_>) -> Settings {
 #[tauri::command]
 async fn save_settings(state: AppHandleState<'_>, settings: Settings) -> AppResult<Settings> {
     blocking("save_settings", state, move |s| s.save_settings(settings)).await
+}
+
+/// Looks for installed shells again (the new session menu does this when it opens).
+#[tauri::command]
+async fn refresh_shells(state: AppHandleState<'_>) -> AppResult<Vec<shell_detect::ShellEntry>> {
+    blocking("refresh_shells", state, |s| Ok(s.engine.shells().refresh())).await
 }
 
 #[tauri::command]
@@ -266,6 +273,12 @@ pub fn run() {
                 }),
             )
             .map_err(std::io::Error::other)?;
+            // Registry and file checks only, but start-up doesn't wait for them.
+            let handle = app.handle().clone();
+            let shells = state.engine.shells().clone();
+            threads::spawn("oluza-shell-detect", move || {
+                let _ = handle.emit_to("main", "shells-changed", shells.refresh());
+            })?;
             let handle = app.handle().clone();
             let monitor =
                 monitor::start(&state.engine, state.resources.clone(), move |snapshot| {
@@ -279,6 +292,7 @@ pub fn run() {
             bootstrap,
             get_settings,
             save_settings,
+            refresh_shells,
             create_session,
             close_session,
             write_terminal,

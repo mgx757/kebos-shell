@@ -9,6 +9,7 @@ import type {
   Session,
   Settings,
   Shell,
+  ShellEntry,
   Permission,
 } from './types';
 import { defaultSettings } from './types';
@@ -20,6 +21,7 @@ interface WorkspaceState {
   projects: Project[];
   sessions: Session[];
   settings: Settings;
+  shells: ShellEntry[];
   resources: Resources;
   page: Page;
   layout: Layout;
@@ -37,6 +39,10 @@ let state: WorkspaceState = {
   projects: [],
   sessions: [],
   settings: defaultSettings,
+  shells: [
+    { id: 'powershell', label: 'PowerShell', available: true },
+    { id: 'cmd', label: 'Command Prompt', available: true },
+  ],
   resources: {
     cpu: 0,
     usedMemory: 0,
@@ -59,6 +65,7 @@ let initialized = false;
 let toastTimeout: ReturnType<typeof setTimeout> | undefined;
 /** Saves run one at a time, so the last change made is the one that sticks. */
 let settingsChain: Promise<unknown> = Promise.resolve();
+let scanned = false;
 function update(patch: Partial<WorkspaceState>) {
   state = { ...state, ...patch };
   listeners.forEach((fn) => fn());
@@ -103,6 +110,10 @@ export const workspace = {
           }
         },
         (resources) => update({ resources }),
+        (shells) => {
+          scanned = true;
+          update({ shells });
+        },
       );
       const [data, settings] = await Promise.all([
         api.bootstrap(),
@@ -111,6 +122,8 @@ export const workspace = {
       const sessions = data.sessions.map((s) => latestSessions.get(s.id) ?? s);
       update({
         ...data,
+        // The scan may have finished, and its event arrived, before this reply.
+        shells: scanned ? state.shells : data.shells,
         settings,
         sessions,
         ready: true,
@@ -130,6 +143,14 @@ export const workspace = {
     } catch (error) {
       update({ ready: true, fatalError: message(error) });
     }
+  },
+  /** Looks for shells again, quietly: the list on screen stays valid if it fails. */
+  refreshShells() {
+    if (!desktop) return;
+    api
+      .refreshShells()
+      .then((shells) => update({ shells }))
+      .catch(() => {});
   },
   navigate(page: Page) {
     update({ page });

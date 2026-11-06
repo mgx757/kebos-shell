@@ -30,8 +30,12 @@ pub struct Size {
 pub struct ShellCommand {
     pub program: PathBuf,
     pub args: Vec<String>,
+    /// Added to the command line exactly as written, after the quoted arguments.
+    pub verbatim: Option<String>,
+    /// Variables for this shell, after the inherited ones.
+    pub env: Vec<(String, String)>,
     /// The shell's name in error messages ("PowerShell", "Command Prompt").
-    pub label: &'static str,
+    pub label: String,
 }
 
 /// Variables added to (or replacing) the parent's environment for every shell.
@@ -175,6 +179,10 @@ pub fn command_line(command: &ShellCommand) -> String {
         }
         append_quoted(arg, &mut line);
     }
+    if let Some(verbatim) = &command.verbatim {
+        line.push(' ');
+        line.push_str(verbatim);
+    }
     line
 }
 
@@ -219,4 +227,10 @@ pub fn environment_block(
     }
     block.push(0);
     block
+}
+
+/// How `CommandLineToArgvW` reads a command line, for tests of other modules.
+#[cfg(all(test, windows))]
+pub fn parse_command_line_for_test(line: &str) -> Vec<String> {
+    win::parse_command_line(line)
 }

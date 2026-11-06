@@ -21,6 +21,7 @@ use crate::models::{
     AttachedOutput, Containment, OutputEvent, Permission, RestartState, SessionInfo, SessionStatus,
     Shell,
 };
+use crate::shell_detect::ShellTable;
 use parking_lot::Mutex;
 use process::Process;
 use std::{
@@ -74,6 +75,7 @@ pub struct Engine {
     /// Where project runs are saved. Interactive sessions are never saved.
     logs: Option<Arc<LogStore>>,
     exit_hook: Mutex<Option<ExitHook>>,
+    shells: Arc<ShellTable>,
 }
 
 /// A session's process ended on its own or because it was stopped.
@@ -137,15 +139,27 @@ impl Engine {
 }
 
 impl Engine {
+    #[cfg(any(test, not(windows)))]
     pub fn new(sink: EventSink) -> Arc<Self> {
-        Self::build(sink, None)
+        Self::build(sink, None, Arc::new(ShellTable::system(false)))
+    }
+
+    /// The engine of the elevated host: see `Detected::scan` for why it differs.
+    #[cfg(windows)]
+    pub fn elevated(sink: EventSink) -> Arc<Self> {
+        Self::build(sink, None, Arc::new(ShellTable::system(true)))
     }
 
     pub fn with_logs(sink: EventSink, logs: Arc<LogStore>) -> Arc<Self> {
-        Self::build(sink, Some(logs))
+        Self::build(sink, Some(logs), Arc::new(ShellTable::system(false)))
     }
 
-    fn build(sink: EventSink, logs: Option<Arc<LogStore>>) -> Arc<Self> {
+    /// The shells this engine can start.
+    pub fn shells(&self) -> &Arc<ShellTable> {
+        &self.shells
+    }
+
+    fn build(sink: EventSink, logs: Option<Arc<LogStore>>, shells: Arc<ShellTable>) -> Arc<Self> {
         Arc::new(Self {
             processes: Mutex::new(HashMap::new()),
             counter: AtomicUsize::new(0),
@@ -154,6 +168,7 @@ impl Engine {
             sink,
             logs,
             exit_hook: Mutex::new(None),
+            shells,
         })
     }
 
@@ -250,12 +265,22 @@ impl Engine {
                 "The limit of 32 running processes has been reached. Close a session first.",
             ));
         }
-        let pty = process::open(shell, path, command, options)?;
+        let id = uuid::Uuid::new_v4().to_string();
+        let pty = process::open(
+            &shell,
+            command,
+            options,
+            &shells::Launch {
+                directory: path,
+                session: &id,
+                detected: &self.shells.current(),
+            },
+        )?;
         let sequence = self.counter.fetch_add(1, Ordering::Relaxed) + 1;
         let info = SessionInfo {
-            id: uuid::Uuid::new_v4().to_string(),
+            id,
             name: name.unwrap_or_else(|| format!("{} {sequence:02}", shell.label())),
-            shell,
+            shell: shell.clone(),
             directory: directory.into(),
             permission: if crate::security::is_elevated() {
                 Permission::InheritedAdministrator
@@ -267,7 +292,9 @@ impl Engine {
             project_id,
             started_at: now(),
             exit_code: None,
-            containment: if process::contained(&pty) {
+            containment: if shell.is_wsl() {
+                Containment::WslBestEffort
+            } else if process::contained(&pty) {
                 Containment::Job
             } else {
                 Containment::BestEffort
@@ -279,7 +306,13 @@ impl Engine {
         // Only project runs are saved to disk; interactive sessions have no project.
         let (log, log_error) = match (&self.logs, &info.project_id, command) {
             (Some(logs), Some(project_id), Some(command)) => {
-                match logs.start_run(project_id, &info.id, info.started_at, command, shell) {
+                match logs.start_run(
+                    project_id,
+                    &info.id,
+                    info.started_at,
+                    command,
+                    shell.clone(),
+                ) {
                     Ok(log) => (Some(log), None),
                     Err(error) => (None, Some(error)),
                 }
@@ -361,7 +394,7 @@ impl Engine {
             let info = SessionInfo {
                 id: uuid::Uuid::new_v4().to_string(),
                 name: format!("{} {sequence:02} · Admin", shell.label()),
-                shell,
+                shell: shell.clone(),
                 directory: directory.into(),
                 permission: Permission::Administrator,
                 status: SessionStatus::Starting,
@@ -552,6 +585,8 @@ impl Engine {
 
     pub fn close(&self, id: &str) -> AppResult<()> {
         self.stop(id)?;
+        // A shell that exited on its own can leave Linux processes running.
+        self.process(id)?.end_linux_processes();
         let removed = self.processes.lock().remove(id);
         if removed.is_some() {
             tracing::info!(session = id, "session closed");

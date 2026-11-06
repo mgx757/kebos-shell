@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { api, desktop, errorMessage } from '../api';
-import { formatMemory, shellLabel } from '../types';
+import { formatMemory, shellChoices, shellLabel, shellPrompt } from '../types';
 import type { Project, ProjectLogRun, Restart, Session, Shell } from '../types';
 import { workspace, useWorkspace } from '../workspace';
 import { Badge, IconButton, Modal, ShellIcon, StripeMeter } from './ui';
@@ -33,6 +33,7 @@ function ProjectDialog({
   project: Project | null;
   onClose: () => void;
 }) {
+  const { shells } = useWorkspace();
   const [name, setName] = useState(project?.name ?? '');
   const [directory, setDirectory] = useState(project?.directory ?? '');
   const [command, setCommand] = useState(project?.command ?? '');
@@ -124,7 +125,7 @@ function ProjectDialog({
         <div className="form-field">
           <label htmlFor="project-command">Launch command</label>
           <div className="command-input">
-            <span aria-hidden="true">{shell === 'powershell' ? '>' : '$'}</span>
+            <span aria-hidden="true">{shellPrompt(shell)}</span>
             <textarea
               id="project-command"
               aria-describedby="command-help"
@@ -144,18 +145,19 @@ function ProjectDialog({
         <fieldset>
           <legend>Shell</legend>
           <div className="segmented">
-            {(['powershell', 'cmd'] as Shell[]).map((value) => (
+            {shellChoices(shells, project?.shell).map((item) => (
               <button
                 type="button"
-                key={value}
-                className={shell === value ? 'selected' : ''}
-                disabled={saving}
-                onClick={() => setShell(value)}
-                aria-pressed={shell === value}
+                key={item.id}
+                className={shell === item.id ? 'selected' : ''}
+                disabled={saving || !item.available}
+                onClick={() => setShell(item.id)}
+                aria-pressed={shell === item.id}
               >
-                <ShellIcon small cmd={value === 'cmd'} />
-                {shellLabel(value)}
-                {shell === value ? <Check size={14} /> : null}
+                <ShellIcon small shell={item.id} />
+                {item.label}
+                {item.available ? null : <small>Not installed</small>}
+                {shell === item.id ? <Check size={14} /> : null}
               </button>
             ))}
           </div>
@@ -391,7 +393,7 @@ function LogsDialog({
     >
       <div className="log-toolbar">
         <span>
-          <ShellIcon small cmd={project.shell === 'cmd'} />
+          <ShellIcon small shell={project.shell} />
           {shellLabel(project.shell)}
           {session || past.length ? (
             <select
@@ -677,7 +679,7 @@ export default function ProjectsPage() {
                   </header>
                   <div className="project-command">
                     <span className="command-prefix">
-                      {project.shell === 'powershell' ? '>' : '$'}
+                      {shellPrompt(project.shell)}
                     </span>
                     <code title={project.command}>{project.command}</code>
                     <IconButton

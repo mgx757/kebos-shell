@@ -7,6 +7,7 @@ import { api, attachOutput, errorMessage } from '../api';
 import type { OutputAttachment } from '../api';
 import { currentSettings, useWorkspace, workspace } from '../workspace';
 import type { Session } from '../types';
+import { containmentLabel, containmentNote } from '../types';
 
 /** Acknowledge written output about this often (flow control, see api.ts). */
 const ACK_EVERY_BYTES = 256 * 1024;
@@ -277,7 +278,7 @@ export default function TerminalView({
       {!readOnly ? (
         <header className="panel-bar">
           <div className="panel-session">
-            <ShellIcon small cmd={session.shell === 'cmd'} />
+            <ShellIcon small shell={session.shell} />
             <select
               aria-label={`Session in panel ${pane + 1}`}
               value={id}
@@ -334,8 +335,8 @@ export default function TerminalView({
           <span className="panel-meta">
             <span>{session.pid ? `PID ${session.pid}` : 'Process exited'}</span>
             {session.pid && session.containment !== 'job' ? (
-              <span title="This process tree could not be placed in a Windows Job Object; descendants are cleaned up on a best-effort basis.">
-                Best-effort cleanup
+              <span title={containmentNote(session.containment)}>
+                {containmentLabel(session.containment)}
               </span>
             ) : null}
             <span>{permissionLabel(session.permission)}</span>

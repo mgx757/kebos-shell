@@ -1,7 +1,8 @@
 //! `projects.json`: the user's project definitions.
 //!
 //! Version 1 (0.2.0 and older) is a bare array of projects. Version 2 wraps it as
-//! `{ "schemaVersion": 2, "projects": [...] }`. An older file is upgraded on load
+//! `{ "schemaVersion": 2, "projects": [...] }`. Version 3 (0.3.0) adds shell ids
+//! beyond the two that existed. An older file is upgraded on load
 //! after a copy is kept as `projects.v<N>.bak.json`; each release that changes the
 //! shape adds one step to [`migrate`]. A file from a newer app is preserved and
 //! never written, like a corrupt one.
@@ -18,7 +19,7 @@ use std::{
 };
 
 /// The `projects.json` schema this version reads and writes.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -31,6 +32,8 @@ struct ProjectsFile {
 fn migrate(from: u32, value: Value) -> Result<Value, String> {
     match from {
         1 => Ok(json!({ "schemaVersion": 2, "projects": value })),
+        // "powershell" and "cmd" are valid shell ids, so only the number changes.
+        2 => Ok(json!({ "schemaVersion": 3, "projects": value["projects"] })),
         _ => Err(format!("no upgrade from schema version {from}")),
     }
 }

@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { Shell } from '../types';
+import { isWsl } from '../types';
 
 export function IconButton({
   label,
@@ -115,17 +117,23 @@ export function Modal({
 export function ShellIcon({
   small = false,
   cmd = false,
+  shell,
 }: {
   small?: boolean;
   cmd?: boolean;
+  shell?: Shell;
 }) {
+  const unix = shell === 'git-bash' || (shell ? isWsl(shell) : false);
+  const prompt = cmd || shell === 'cmd';
   return (
     <span
-      className={`shell-icon ${cmd ? 'shell-cmd' : 'shell-ps'} ${small ? 'shell-small' : ''}`}
+      className={`shell-icon ${prompt || unix ? 'shell-cmd' : 'shell-ps'} ${small ? 'shell-small' : ''}`}
       aria-hidden="true"
     >
-      {cmd ? (
+      {prompt ? (
         <span>C:\</span>
+      ) : unix ? (
+        <span>$_</span>
       ) : (
         <svg width="16" height="16" viewBox="0 0 20 20" fill="none">
           <path

@@ -1,18 +1,73 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
+/// A shell, stored and sent as its id: `powershell`, `cmd`, `pwsh`, `git-bash`
+/// or `wsl:<distribution>`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Shell {
     Powershell,
     Cmd,
+    Pwsh,
+    GitBash,
+    Wsl(String),
 }
 
 impl Shell {
-    pub fn label(self) -> &'static str {
+    pub fn label(&self) -> String {
         match self {
-            Self::Powershell => "PowerShell",
-            Self::Cmd => "Command Prompt",
+            Self::Powershell => "PowerShell".into(),
+            Self::Cmd => "Command Prompt".into(),
+            Self::Pwsh => "PowerShell 7".into(),
+            Self::GitBash => "Git Bash".into(),
+            Self::Wsl(name) => name.clone(),
         }
+    }
+
+    pub fn id(&self) -> String {
+        match self {
+            Self::Powershell => "powershell".into(),
+            Self::Cmd => "cmd".into(),
+            Self::Pwsh => "pwsh".into(),
+            Self::GitBash => "git-bash".into(),
+            Self::Wsl(name) => format!("wsl:{name}"),
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Self> {
+        match id {
+            "powershell" => Some(Self::Powershell),
+            "cmd" => Some(Self::Cmd),
+            "pwsh" => Some(Self::Pwsh),
+            "git-bash" => Some(Self::GitBash),
+            _ => id
+                .strip_prefix("wsl:")
+                .filter(|name| Self::valid_distribution(name))
+                .map(|name| Self::Wsl(name.into())),
+        }
+    }
+
+    /// A name that is safe on a command line and in the session's label.
+    pub fn valid_distribution(name: &str) -> bool {
+        (1..=64).contains(&name.len())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    }
+
+    pub fn is_wsl(&self) -> bool {
+        matches!(self, Self::Wsl(_))
+    }
+}
+
+impl Serialize for Shell {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.id())
+    }
+}
+
+impl<'de> Deserialize<'de> for Shell {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let id = String::deserialize(deserializer)?;
+        Self::parse(&id).ok_or_else(|| serde::de::Error::custom("unknown shell id"))
     }
 }
 
@@ -65,6 +120,9 @@ pub enum Containment {
     Job,
     #[default]
     BestEffort,
+    /// `wsl.exe` is in a job, but Linux processes never are: Stop ends them, and
+    /// they can outlive a crash of the app.
+    WslBestEffort,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -172,11 +230,37 @@ pub struct Bootstrap {
     pub projects: Vec<Project>,
     pub sessions: Vec<SessionInfo>,
     pub resources: ResourceSnapshot,
+    pub shells: Vec<crate::shell_detect::ShellEntry>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_ids_round_trip_and_the_two_old_values_keep_working() {
+        for (shell, id) in [
+            (Shell::Powershell, "powershell"),
+            (Shell::Cmd, "cmd"),
+            (Shell::Pwsh, "pwsh"),
+            (Shell::GitBash, "git-bash"),
+            (Shell::Wsl("Ubuntu-22.04".into()), "wsl:Ubuntu-22.04"),
+        ] {
+            let json = format!("\"{id}\"");
+            assert_eq!(serde_json::to_string(&shell).unwrap(), json);
+            assert_eq!(serde_json::from_str::<Shell>(&json).unwrap(), shell);
+        }
+        for id in [
+            "bash",
+            "wsl:",
+            "wsl:has space",
+            "wsl:a\"b",
+            "wsl:a;b",
+            "PowerShell",
+        ] {
+            assert_eq!(Shell::parse(id), None, "{id}");
+        }
+    }
 
     fn session(
         permission: Permission,

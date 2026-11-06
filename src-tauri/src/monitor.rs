@@ -123,7 +123,10 @@ impl Sampler {
         let running: Vec<_> = engine
             .list()
             .into_iter()
-            .filter(|s| s.status == SessionStatus::Running && s.project_id.is_some())
+            // Linux processes can't be measured from Windows: the UI shows "—".
+            .filter(|s| {
+                s.status == SessionStatus::Running && s.project_id.is_some() && !s.shell.is_wsl()
+            })
             .map(|s| {
                 let tree = engine.tree_usage(&s.id);
                 (s, tree)

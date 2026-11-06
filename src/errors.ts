@@ -10,6 +10,7 @@ export type ErrorCode =
   | 'storage'
   | 'shutting_down'
   | 'busy'
+  | 'shell_unavailable'
   | 'io';
 
 /** A rejected command, carrying the back end's error code. */

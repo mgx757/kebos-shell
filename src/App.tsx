@@ -168,7 +168,7 @@ export default function App() {
                   }
                 }}
               >
-                <ShellIcon small cmd={session.shell === 'cmd'} />
+                <ShellIcon small shell={session.shell} />
                 <span className="tab-name">{session.name}</span>
                 {session.permission !== 'user' ? (
                   <Shield size={12} className="tab-shield" aria-hidden="true" />
