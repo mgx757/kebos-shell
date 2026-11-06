@@ -180,13 +180,13 @@ The CSP and capability changes are confirmed by reading the code and the built b
 
 ## Dependency audit
 
-Run 2026-11-06.
+Run 2026-11-07. The npm result is from 2026-11-06.
 
 - **npm:** `npm audit --omit=dev` found 0 vulnerabilities.
-- **Rust:** `cargo-audit` **has not been run.** Downloading its prebuilt binary was blocked in the session that did this review, so `src-tauri/Cargo.lock` (526 registry packages) was compared by script against the text of [advisory-db](https://github.com/rustsec/advisory-db) at `309392b`. That found no vulnerabilities and the 5 informational advisories below. Run the real tool before release:
+- **Rust:** `cargo-audit` 0.22.2, the prebuilt release checked against its GitHub SHA-256, scanned `src-tauri/Cargo.lock` (527 crates) against 1422 advisories at [advisory-db](https://github.com/rustsec/advisory-db) `309392b`. It found no vulnerabilities and the 5 informational advisories below. It also reported `async-executor` 1.14.0 as yanked, which the script used in the first pass of this review could not see; `cargo update` moved it to 1.14.1. That crate is only in the Linux build too. To repeat the check:
 
   ```
-  D:\dev\tools\cargo-audit.exe audit --file src-tauri\Cargo.lock
+  D:\dev\tools\cargo-audit.exe audit --db D:\dev\tools\advisory-db --file src-tauri\Cargo.lock
   ```
 
 | Advisory | Crate | Kind | Decision |
