@@ -719,7 +719,10 @@ fn command_for(
     shells::shell_command(
         shell,
         command,
-        &LaunchOptions { load_profile },
+        &LaunchOptions {
+            load_profile,
+            ..LaunchOptions::default()
+        },
         &launch_for(&detected),
     )
     .unwrap()
@@ -1001,4 +1004,77 @@ fn closing_an_interactive_wsl_session_ends_a_background_sleep() {
     let after = linux_processes(WSL_TEST_DISTRIBUTION);
     assert!(!after.contains(&format!("sleep {token}")), "{after}");
     engine.shutdown();
+}
+
+/// The app's own variables win over a project's, however they got there.
+#[test]
+fn a_project_cannot_override_the_shell_environment() {
+    let engine = Engine::new(Arc::new(|_| {}));
+    let root = std::env::temp_dir().to_string_lossy().into_owned();
+    let options = LaunchOptions {
+        env: vec![
+            ("term".into(), "dumb".into()),
+            ("OLUZA_SHELL".into(), "0".into()),
+            ("OLUZA_TEST_VAR".into(), "it works".into()),
+        ],
+        ..LaunchOptions::default()
+    };
+    let session = engine
+        .spawn_with(
+            Shell::Cmd,
+            &root,
+            Some("echo [%TERM%] [%OLUZA_SHELL%] [%OLUZA_TEST_VAR%]"),
+            Some("env".into()),
+            None,
+            &options,
+        )
+        .unwrap();
+    wait_exited(&engine, &session.id, 20);
+    wait_output(&engine, &session.id, "[xterm-256color] [1] [it works]", 10);
+    engine.shutdown();
+}
+
+/// Project variables reach Linux through WSLENV, next to what was already shared.
+#[test]
+fn wsl_project_variables_reach_the_distribution() {
+    let shell = Shell::Wsl(WSL_TEST_DISTRIBUTION.into());
+    let engine = Engine::new(Arc::new(|_| {}));
+    if !installed(&engine, &shell) {
+        return;
+    }
+    let options = LaunchOptions {
+        env: vec![("OLUZA_TEST_VAR".into(), "from windows".into())],
+        ..LaunchOptions::default()
+    };
+    let root = std::env::temp_dir().to_string_lossy().into_owned();
+    let session = engine
+        .spawn_with(
+            shell.clone(),
+            &root,
+            Some(r#"echo "GOT=[$OLUZA_TEST_VAR]""#),
+            Some("wslenv".into()),
+            None,
+            &options,
+        )
+        .unwrap();
+    wait_exited(&engine, &session.id, 60);
+    wait_output(&engine, &session.id, "GOT=[from windows]", 10);
+    engine.shutdown();
+    let detected = every_shell();
+    let merged = shells::shell_command(
+        &shell,
+        None,
+        &LaunchOptions {
+            env: vec![
+                ("WSLENV".into(), "EXISTING/p".into()),
+                ("API_KEY".into(), "x".into()),
+            ],
+            ..LaunchOptions::default()
+        },
+        &launch_for(&detected),
+    )
+    .unwrap();
+    let shared: Vec<_> = merged.env.iter().filter(|(n, _)| n == "WSLENV").collect();
+    assert_eq!(shared.len(), 1);
+    assert_eq!(shared[0].1, "EXISTING/p:API_KEY:OLUZA_SESSION");
 }

@@ -54,6 +54,28 @@ exit 0
     )
 }
 
+/// The value of `WSLENV`: what was already shared, a project's own value of it,
+/// then the name of every project variable and the session marker. Only names on
+/// this list cross from Windows into a distribution.
+fn shared_with_wsl(env: &[(String, String)]) -> String {
+    let own = |(name, value): &(String, String)| {
+        name.eq_ignore_ascii_case("WSLENV").then(|| value.clone())
+    };
+    let existing = env
+        .iter()
+        .find_map(own)
+        .or_else(|| std::env::var("WSLENV").ok())
+        .unwrap_or_default();
+    let mut names: Vec<&str> = existing.split(':').filter(|n| !n.is_empty()).collect();
+    names.extend(
+        env.iter()
+            .map(|(name, _)| name.as_str())
+            .filter(|name| !name.eq_ignore_ascii_case("WSLENV")),
+    );
+    names.push(SESSION_MARKER);
+    names.join(":")
+}
+
 fn power_shell_args(command: Option<&str>, options: &LaunchOptions) -> Vec<String> {
     let mut args: Vec<String> = vec!["-NoLogo".into()];
     if !options.load_profile {
@@ -91,7 +113,7 @@ pub(super) fn shell_command(
         program,
         args,
         verbatim: None,
-        env: vec![],
+        env: options.env.clone(),
         label: label.clone(),
     };
     Ok(match (shell, detected) {
@@ -102,11 +124,10 @@ pub(super) fn shell_command(
                 Some(command) => args.extend(["-c".into(), command.into()]),
                 None => args.push("-i".into()),
             }
-            ShellCommand {
-                // Without it the login profile changes to the home folder.
-                env: vec![("CHERE_INVOKING".into(), "1".into())],
-                ..plain(program, args)
-            }
+            let mut bash = plain(program, args);
+            // Without it the login profile changes to the home folder.
+            bash.env.push(("CHERE_INVOKING".into(), "1".into()));
+            bash
         }
         (Shell::Wsl(name), _) => {
             let args = vec![
@@ -115,21 +136,16 @@ pub(super) fn shell_command(
                 "--cd".into(),
                 launch.directory.to_string_lossy().into_owned(),
             ];
-            let mut shared = std::env::var("WSLENV").unwrap_or_default();
-            if !shared.is_empty() && !shared.ends_with(':') {
-                shared.push(':');
-            }
-            shared.push_str(SESSION_MARKER);
-            ShellCommand {
-                // wsl.exe hands the raw text after `--` to a login shell, which
-                // would expand anything in double quotes before bash saw it.
-                verbatim: command.map(|command| format!("-- bash -lc {}", posix_quoted(command))),
-                env: vec![
-                    (SESSION_MARKER.into(), launch.session.into()),
-                    ("WSLENV".into(), shared),
-                ],
-                ..plain(system_executable("wsl.exe"), args)
-            }
+            let mut wsl = plain(system_executable("wsl.exe"), args);
+            // wsl.exe hands the raw text after `--` to a login shell, which would
+            // expand anything in double quotes before bash saw it.
+            wsl.verbatim = command.map(|command| format!("-- bash -lc {}", posix_quoted(command)));
+            let shared = shared_with_wsl(&wsl.env);
+            wsl.env
+                .retain(|(name, _)| !name.eq_ignore_ascii_case("WSLENV"));
+            wsl.env.push((SESSION_MARKER.into(), launch.session.into()));
+            wsl.env.push(("WSLENV".into(), shared));
+            wsl
         }
         (Shell::Powershell, _) => plain(
             system_executable(r"WindowsPowerShell\v1.0\powershell.exe"),

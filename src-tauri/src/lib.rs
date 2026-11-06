@@ -20,6 +20,7 @@ mod models;
 mod monitor;
 mod pty;
 mod restart;
+mod secrets;
 mod security;
 mod settings;
 mod shell_detect;

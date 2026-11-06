@@ -1,5 +1,5 @@
 use super::*;
-use crate::models::{Restart, Shell};
+use crate::models::{EnvVar, Restart, Shell};
 
 #[test]
 fn a_0_1_2_projects_file_loads_with_restart_defaulting_to_never() {
@@ -62,6 +62,8 @@ fn projects_survive_reopen_and_remove_never_deletes_directory() {
         command: "echo hello".into(),
         shell: Shell::Cmd,
         restart: Restart::Never,
+        env: vec![],
+        load_profile: false,
     };
     let mut store = ProjectStore::open(file.clone()).unwrap();
     store.save(project.clone()).unwrap();
@@ -131,11 +133,23 @@ fn a_0_2_0_file_migrates_with_every_field_kept_and_a_backup() {
     assert_eq!(store.load_error, None);
     // The backup holds the original bytes.
     assert_eq!(fs::read_to_string(store.backup_path(1)).unwrap(), original);
-    // The file is now version 2 and every field of every project survived.
+    // The file is now the current version and every field of every project
+    // survived, next to exactly the fields later schemas add.
     let written: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(written["schemaVersion"], SCHEMA_VERSION);
     let before: Value = serde_json::from_str(&original).unwrap();
-    assert_eq!(written["projects"], before);
+    for (old, new) in before
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(written["projects"].as_array().unwrap())
+    {
+        let mut expected = old.clone();
+        expected["env"] = serde_json::json!([]);
+        expected["loadProfile"] = serde_json::json!(false);
+        assert_eq!(new, &expected);
+    }
+    assert_eq!(written["projects"].as_array().unwrap().len(), 2);
     assert_eq!(store.projects.len(), 2);
     assert_eq!(store.projects[0].name, "Web — 项目");
     assert_eq!(store.projects[0].restart, Restart::OnFailure);
@@ -159,6 +173,8 @@ fn a_version_2_file_loads_without_being_rewritten() {
         command: "npm start".into(),
         shell: Shell::Powershell,
         restart: Restart::Never,
+        env: vec![],
+        load_profile: false,
     };
     ProjectStore::open(file.clone())
         .unwrap()
@@ -195,10 +211,142 @@ fn a_file_from_a_newer_version_is_preserved_and_blocks_writes() {
         command: "exit 0".into(),
         shell: Shell::Cmd,
         restart: Restart::Never,
+        env: vec![],
+        load_profile: false,
     };
     let refused = store.save(project).unwrap_err();
     assert_eq!(refused.code, crate::error::ErrorCode::Storage);
     assert_eq!(fs::read_to_string(&file).unwrap(), future);
     assert!(!store.backup_path(99).exists() && !store.backup_path(1).exists());
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn file_from_0_2_2(root: &Path, id: &str) -> String {
+    format!(
+        r#"{{
+  "schemaVersion": 2,
+  "projects": [
+    {{
+      "id": "{id}",
+      "name": "Saved by 0.2.2",
+      "directory": {directory},
+      "command": "npm run dev",
+      "shell": "cmd",
+      "restart": "on-failure"
+    }}
+  ]
+}}"#,
+        directory = serde_json::to_string(&root.to_string_lossy()).unwrap()
+    )
+}
+
+#[test]
+fn a_0_2_2_file_migrates_to_schema_3_with_a_backup() {
+    let root = temp_root("migrate-3");
+    let file = root.join("projects.json");
+    let id = uuid::Uuid::new_v4().to_string();
+    let original = file_from_0_2_2(&root, &id);
+    fs::write(&file, &original).unwrap();
+    let store = ProjectStore::open(file.clone()).unwrap();
+    assert_eq!(store.load_error, None);
+    assert_eq!(fs::read_to_string(store.backup_path(2)).unwrap(), original);
+    let written: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(written["schemaVersion"], 3);
+    let project = &written["projects"][0];
+    assert_eq!(project["env"], serde_json::json!([]));
+    assert_eq!(project["loadProfile"], false);
+    // Everything 0.2.2 wrote is still there, unchanged.
+    let before: Value = serde_json::from_str(&original).unwrap();
+    for (field, value) in before["projects"][0].as_object().unwrap() {
+        assert_eq!(&project[field], value, "{field}");
+    }
+    assert_eq!(store.projects[0].shell, Shell::Cmd);
+    assert_eq!(store.projects[0].restart, Restart::OnFailure);
+    // Loading the result changes nothing and adds no backup of itself.
+    let again = ProjectStore::open(file).unwrap();
+    assert_eq!(again.load_error, None);
+    assert!(!again.backup_path(3).exists());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_file_holding_a_secret_value_is_refused_without_quoting_it() {
+    let root = temp_root("secret-in-file");
+    let file = root.join("projects.json");
+    let id = uuid::Uuid::new_v4();
+    let directory = serde_json::to_string(&root.to_string_lossy()).unwrap();
+    fs::write(
+        &file,
+        format!(
+            r#"{{"schemaVersion":3,"projects":[{{"id":"{id}","name":"x","directory":{directory},"command":"x","shell":"cmd","env":[{{"name":"KEY","value":"do-not-quote","secret":true}}]}}]}}"#
+        ),
+    )
+    .unwrap();
+    let error = ProjectStore::open(file).unwrap().load_error.unwrap();
+    assert!(error.contains("value of a secret"), "{error}");
+    assert!(!error.contains("do-not-quote"), "{error}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn variable_names_counts_and_sizes_are_validated() {
+    let root = temp_root("env-rules");
+    let project = |env: Vec<EnvVar>| Project {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: "x".into(),
+        directory: root.to_string_lossy().into(),
+        command: "x".into(),
+        shell: Shell::Cmd,
+        restart: Restart::Never,
+        env,
+        load_profile: false,
+    };
+    let plain = |name: &str, value: &str| EnvVar {
+        name: name.into(),
+        value: Some(value.into()),
+        ..EnvVar::default()
+    };
+    for (name, valid) in [
+        ("A", true),
+        ("_a1", true),
+        ("lower_Case_9", true),
+        ("", false),
+        ("1A", false),
+        ("A-B", false),
+        ("A B", false),
+        ("A=B", false),
+        ("اسم", false),
+        // The app's own variables, in any case.
+        ("TERM", false),
+        ("term", false),
+        ("COLORTERM", false),
+        ("OLUZA_SHELL", false),
+        ("oluza_session", false),
+    ] {
+        let result = validate_project(&project(vec![plain(name, "v")]));
+        assert_eq!(result.is_ok(), valid, "{name:?}");
+    }
+    let twice = project(vec![plain("Path_X", "1"), plain("PATH_x", "2")]);
+    assert!(validate_project(&twice).is_err());
+    let at_limit = (0..100).map(|i| plain(&format!("V{i}"), "")).collect();
+    assert!(validate_project(&project(at_limit)).is_ok());
+    let over = (0..101).map(|i| plain(&format!("V{i}"), "")).collect();
+    assert!(validate_project(&project(over)).is_err());
+    let largest = "x".repeat(32 * 1024);
+    assert!(validate_project(&project(vec![plain("A", &largest)])).is_ok());
+    let oversized = "x".repeat(32 * 1024 + 1);
+    assert!(validate_project(&project(vec![plain("A", &oversized)])).is_err());
+    assert!(validate_project(&project(vec![plain("A", "a\0b")])).is_err());
+    let unset = EnvVar {
+        name: "KEY".into(),
+        secret: true,
+        ..EnvVar::default()
+    };
+    assert!(validate_project(&project(vec![unset.clone()])).is_err());
+    let set = EnvVar {
+        is_set: true,
+        ..unset
+    };
+    assert!(validate_project(&project(vec![set])).is_ok());
     fs::remove_dir_all(root).unwrap();
 }

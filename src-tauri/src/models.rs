@@ -91,6 +91,38 @@ pub struct Project {
     /// Absent from projects.json files written before 0.2.0.
     #[serde(default)]
     pub restart: Restart,
+    /// Added to the inherited environment at start. Absent before schema 3.
+    #[serde(default)]
+    pub env: Vec<EnvVar>,
+    /// Run the PowerShell profile (PowerShell and PowerShell 7 only).
+    #[serde(default)]
+    pub load_profile: bool,
+}
+
+/// One project variable. A secret's value travels only from the UI to the back
+/// end: `projects.json` and every response hold `isSet` and no `value`.
+#[derive(Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EnvVar {
+    pub name: String,
+    /// A secret sent without a value keeps the one already stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    #[serde(default)]
+    pub secret: bool,
+    #[serde(default)]
+    pub is_set: bool,
+}
+
+/// By hand, so a value can't reach a log or a panic through `{:?}`.
+impl std::fmt::Debug for EnvVar {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EnvVar")
+            .field("name", &self.name)
+            .field("secret", &self.secret)
+            .field("is_set", &self.is_set)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]

@@ -39,6 +39,8 @@ impl Fixture {
             command: command.into(),
             shell: Shell::Powershell,
             restart: Restart::Never,
+            env: vec![],
+            load_profile: false,
         }
     }
 }
@@ -336,4 +338,114 @@ fn new_sessions_start_in_the_default_folder_and_fall_back_to_home() {
     assert_eq!(session.directory, home);
     state.engine.shutdown();
     let _ = std::fs::remove_dir_all(root);
+}
+
+/// What each place that could hold a secret holds, against the real Credential
+/// Manager. The project id is new, and removing the project cleans up.
+#[test]
+fn a_secret_stays_out_of_the_file_and_ipc_and_is_masked_in_saved_logs() {
+    if crate::secrets::unavailable_here() {
+        return;
+    }
+    const VALUE: &str = "oluza-test-secret-value-7f3a";
+    let f = fixture();
+    let s = &f.state;
+    let mut project = f.project(
+        "Write-Output \"LIVE=$env:OLUZA_TEST_KEY\"; Write-Output \"PLAIN=$env:OLUZA_TEST_PLAIN\"",
+    );
+    project.env = vec![
+        EnvVar {
+            name: "OLUZA_TEST_KEY".into(),
+            value: Some(VALUE.into()),
+            secret: true,
+            is_set: false,
+        },
+        EnvVar {
+            name: "OLUZA_TEST_PLAIN".into(),
+            value: Some("visible".into()),
+            ..EnvVar::default()
+        },
+    ];
+    let id = project.id.clone();
+    let returned = s.save_project(project).unwrap();
+    let json = serde_json::to_string(&returned).unwrap();
+    assert!(!json.contains(VALUE), "{json}");
+    assert_eq!(returned[0].env[0].value, None);
+    assert!(returned[0].env[0].is_set);
+    assert_eq!(returned[0].env[1].value.as_deref(), Some("visible"));
+    let file = fs::read_to_string(f.root.join("data/projects.json")).unwrap();
+    assert!(!file.contains(VALUE), "{file}");
+    assert!(file.contains("visible"));
+    assert!(!format!("{:?}", returned[0]).contains(VALUE));
+    assert!(!serde_json::to_string(&s.bootstrap().projects)
+        .unwrap()
+        .contains(VALUE));
+
+    // The shell gets the value; the terminal shows it; the saved log doesn't.
+    let session = s.start_project(&id).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while s
+        .engine
+        .list()
+        .iter()
+        .any(|x| x.id == session.id && x.status == SessionStatus::Running)
+    {
+        assert!(std::time::Instant::now() < deadline, "the run never ended");
+        thread::sleep(Duration::from_millis(50));
+    }
+    let frame = s.get_output(&session.id).unwrap();
+    let live = String::from_utf8_lossy(&frame[8..]).into_owned();
+    assert!(live.contains(&format!("LIVE={VALUE}")), "{live}");
+    assert!(live.contains("PLAIN=visible"), "{live}");
+    let log_id = loop {
+        let runs = s.list_project_logs(&id).unwrap();
+        if let Some(run) = runs.iter().find(|r| r.meta.ended_at.is_some()) {
+            break run.log_id.clone();
+        }
+        assert!(std::time::Instant::now() < deadline, "the log never ended");
+        thread::sleep(Duration::from_millis(50));
+    };
+    let log = s.read_project_log(&id, &log_id).unwrap().text;
+    assert!(log.contains("LIVE=••••••"), "{log}");
+    assert!(!log.contains(VALUE), "{log}");
+
+    // Saving without a value keeps the secret, and Credential Manager's copy.
+    let mut edited = s.bootstrap().projects[0].clone();
+    edited.name = "Renamed".into();
+    s.save_project(edited.clone()).unwrap();
+    assert_eq!(
+        crate::secrets::load(&id, "OLUZA_TEST_KEY")
+            .unwrap()
+            .as_deref(),
+        Some(VALUE)
+    );
+    // Removing the variable deletes the credential.
+    edited.env.remove(0);
+    s.save_project(edited).unwrap();
+    assert_eq!(crate::secrets::load(&id, "OLUZA_TEST_KEY").unwrap(), None);
+
+    // Removing the project deletes the rest.
+    let mut again = s.bootstrap().projects[0].clone();
+    again.env.push(EnvVar {
+        name: "OLUZA_TEST_OTHER".into(),
+        value: Some("another-value".into()),
+        secret: true,
+        is_set: false,
+    });
+    s.save_project(again).unwrap();
+    s.remove_project(&id).unwrap();
+    assert_eq!(crate::secrets::load(&id, "OLUZA_TEST_OTHER").unwrap(), None);
+}
+
+#[test]
+fn a_secret_without_a_stored_value_is_refused_whatever_the_frontend_claims() {
+    let f = fixture();
+    let mut project = f.project("echo x");
+    project.env = vec![EnvVar {
+        name: "NEW_KEY".into(),
+        value: None,
+        secret: true,
+        is_set: true,
+    }];
+    assert_eq!(code(f.state.save_project(project)), ErrorCode::InvalidInput);
 }

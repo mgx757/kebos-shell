@@ -2122,6 +2122,47 @@ kbd {
 .project-form .segmented button {
   flex: 1;
 }
+.env-list {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.env-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.project-form .env-row input {
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.env-stored {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 35px;
+  padding-inline: 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--paper-2);
+  font-size: 13px;
+}
+.link-button {
+  color: var(--paper);
+  font-size: 12.5px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.env-add {
+  justify-self: start;
+}
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
 .inline-error {
   margin-top: 4px;
   padding: 10px 12px;

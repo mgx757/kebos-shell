@@ -188,6 +188,7 @@ impl LogStore {
         started_at: u64,
         command: &str,
         shell: Shell,
+        secrets: &[String],
     ) -> AppResult<RunLog> {
         let dir = self.project_dir(project_id)?;
         let log_id = format!("{}-{session_id}", utc_stamp(started_at));
@@ -217,6 +218,7 @@ impl LogStore {
             producer: Mutex::new(Producer {
                 tx: Some(tx),
                 dropped: 0,
+                redactor: Redactor::new(secrets),
             }),
             ending: Mutex::new((None, 0)),
         });
@@ -417,6 +419,7 @@ enum Message {
 struct Producer {
     tx: Option<SyncSender<Message>>,
     dropped: u64,
+    redactor: Redactor,
 }
 
 struct Shared {
@@ -431,11 +434,12 @@ pub struct RunLog {
     shared: Arc<Shared>,
 }
 
-impl RunLog {
-    /// Never blocks: when the queue is full the bytes are counted, not stored.
-    pub fn write(&self, bytes: &[u8]) {
-        let mut producer = self.shared.producer.lock();
-        let Producer { tx, dropped } = &mut *producer;
+impl Producer {
+    fn send(&mut self, bytes: Vec<u8>) {
+        if bytes.is_empty() {
+            return;
+        }
+        let Self { tx, dropped, .. } = self;
         let Some(tx) = tx.as_ref() else {
             return;
         };
@@ -446,15 +450,99 @@ impl RunLog {
             }
             *dropped = 0;
         }
-        if tx.try_send(Message::Data(bytes.to_vec())).is_err() {
-            *dropped += bytes.len() as u64;
+        let length = bytes.len() as u64;
+        if tx.try_send(Message::Data(bytes)).is_err() {
+            *dropped += length;
         }
+    }
+}
+
+/// What a secret's value is replaced with in saved logs.
+const MASK: &str = "••••••";
+/// Shorter values would match ordinary text and tell a reader their length.
+const MIN_SECRET_CHARS: usize = 6;
+
+/// Replaces exact secret values in a stream of chunks, including a value split
+/// between two chunks: bytes that could be the start of one wait for the next.
+#[derive(Default)]
+pub(crate) struct Redactor {
+    secrets: Vec<Vec<u8>>,
+    /// Whether a byte starts some secret, so most bytes cost one lookup.
+    first: Vec<bool>,
+    held: Vec<u8>,
+}
+
+impl Redactor {
+    pub(crate) fn new(secrets: &[String]) -> Self {
+        let mut secrets: Vec<Vec<u8>> = secrets
+            .iter()
+            .filter(|s| s.chars().count() >= MIN_SECRET_CHARS)
+            .map(|s| s.clone().into_bytes())
+            .collect();
+        // Longest first, so a value that contains another is masked whole.
+        secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+        let mut first = vec![false; 256];
+        for secret in &secrets {
+            first[usize::from(secret[0])] = true;
+        }
+        Self {
+            secrets,
+            first,
+            held: vec![],
+        }
+    }
+
+    pub(crate) fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
+        if self.secrets.is_empty() {
+            return bytes.to_vec();
+        }
+        let mut input = std::mem::take(&mut self.held);
+        input.extend_from_slice(bytes);
+        let mut output = Vec::with_capacity(input.len());
+        let mut at = 0;
+        while at < input.len() {
+            if !self.first[usize::from(input[at])] {
+                output.push(input[at]);
+                at += 1;
+                continue;
+            }
+            let rest = &input[at..];
+            if let Some(secret) = self.secrets.iter().find(|s| rest.starts_with(s)) {
+                output.extend_from_slice(MASK.as_bytes());
+                at += secret.len();
+            } else if self.secrets.iter().any(|s| s.starts_with(rest)) {
+                self.held = rest.to_vec();
+                break;
+            } else {
+                output.push(input[at]);
+                at += 1;
+            }
+        }
+        output
+    }
+
+    /// What was held for a value that never finished: not a secret after all.
+    pub(crate) fn finish(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.held)
+    }
+}
+
+impl RunLog {
+    /// Never blocks: when the queue is full the bytes are counted, not stored.
+    pub fn write(&self, bytes: &[u8]) {
+        let mut producer = self.shared.producer.lock();
+        // Before the queue: a chunk that is dropped still moves the redactor on,
+        // so the rest of a secret can't reach the file on its own.
+        let bytes = producer.redactor.feed(bytes);
+        producer.send(bytes);
     }
 
     /// Ends the run. Closing the sender is the signal; the writer writes the
     /// final metadata and applies retention on its own thread.
     pub fn finish(&self, exit_code: Option<u32>) {
         let mut producer = self.shared.producer.lock();
+        let held = producer.redactor.finish();
+        producer.send(held);
         if let Some(tx) = producer.tx.take() {
             *self.shared.ending.lock() = (exit_code, producer.dropped);
             producer.dropped = 0;

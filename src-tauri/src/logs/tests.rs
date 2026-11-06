@@ -11,7 +11,7 @@ fn project() -> String {
 fn start(store: &LogStore, project: &str, at: u64) -> (RunLog, String) {
     let session = uuid::Uuid::new_v4().to_string();
     let run = store
-        .start_run(project, &session, at, "npm run dev", Shell::Powershell)
+        .start_run(project, &session, at, "npm run dev", Shell::Powershell, &[])
         .unwrap();
     (run, format!("{}-{session}", utc_stamp(at)))
 }
@@ -315,4 +315,86 @@ fn run_metadata_has_a_schema_version_and_old_files_read_as_1() {
     assert_eq!(old.meta.schema_version, 1);
     assert_eq!(old.meta.command, "npm test");
     fs::remove_dir_all(&store.root).unwrap();
+}
+
+fn redacted_by_chunks(secrets: &[&str], chunks: &[&str]) -> String {
+    let secrets: Vec<String> = secrets.iter().map(|s| s.to_string()).collect();
+    let mut redactor = Redactor::new(&secrets);
+    let mut output: Vec<u8> = chunks
+        .iter()
+        .flat_map(|c| redactor.feed(c.as_bytes()))
+        .collect();
+    output.extend(redactor.finish());
+    String::from_utf8(output).unwrap()
+}
+
+#[test]
+fn exact_secret_values_are_masked_at_any_chunk_boundary() {
+    let text = "token=hunter2-long; again hunter2-long.";
+    let expected = "token=••••••; again ••••••.";
+    assert_eq!(redacted_by_chunks(&["hunter2-long"], &[text]), expected);
+    // Split at every byte position, then one byte at a time.
+    for split in 1..text.len() {
+        let (a, b) = text.split_at(split);
+        assert_eq!(redacted_by_chunks(&["hunter2-long"], &[a, b]), expected);
+    }
+    let bytes: Vec<String> = text.chars().map(String::from).collect();
+    let chunks: Vec<&str> = bytes.iter().map(String::as_str).collect();
+    assert_eq!(redacted_by_chunks(&["hunter2-long"], &chunks), expected);
+}
+
+#[test]
+fn only_exact_values_of_six_characters_or_more_are_masked() {
+    // Five characters: too short, and would match ordinary words.
+    assert_eq!(redacted_by_chunks(&["abcde"], &["abcde"]), "abcde");
+    assert_eq!(redacted_by_chunks(&["abcdef"], &["abcdef"]), "••••••");
+    // Six characters, more bytes: counted in characters.
+    assert_eq!(
+        redacted_by_chunks(&["项目项目项目"], &["x项目项目项目y"]),
+        "x••••••y"
+    );
+    // A near miss comes through unchanged, and in order.
+    assert_eq!(
+        redacted_by_chunks(&["abcdefgh"], &["abcdefg", "X abcdef"]),
+        "abcdefgX abcdef"
+    );
+    // A false start inside a real one.
+    assert_eq!(
+        redacted_by_chunks(&["aaab12"], &["aa", "aaab12"]),
+        "aa••••••"
+    );
+}
+
+#[test]
+fn a_value_that_contains_another_is_masked_whole() {
+    assert_eq!(
+        redacted_by_chunks(&["secret", "secret-longer"], &["<secret-longer> <secret>"]),
+        "<••••••> <••••••>"
+    );
+}
+
+#[test]
+fn a_run_log_saves_the_mask_and_the_terminal_text_around_it() {
+    let root = test_root();
+    let store = LogStore::new(root.clone());
+    let project = uuid::Uuid::new_v4().to_string();
+    let session = uuid::Uuid::new_v4().to_string();
+    let run = store
+        .start_run(
+            &project,
+            &session,
+            1_700_000_000,
+            "run",
+            Shell::Cmd,
+            &["super-secret".to_string()],
+        )
+        .unwrap();
+    run.write(b"before super-");
+    run.write(b"secret after");
+    run.finish(Some(0));
+    let log_id = format!("{}-{session}", utc_stamp(1_700_000_000));
+    wait_ended(&store, &project, &log_id);
+    let log = store.read(&project, &log_id).unwrap().text;
+    assert_eq!(log, "before •••••• after");
+    fs::remove_dir_all(root).unwrap();
 }

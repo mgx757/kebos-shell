@@ -415,7 +415,7 @@ pub fn run_if_requested() -> Option<i32> {
             if unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle() as _, &mut server_pid) } == 0 || server_pid != parent_pid || unsafe { WaitForSingleObject(raw(&parent), 0) } != 258 { return Err("The elevation pipe does not belong to the live parent process.".into()); }
             send(&mut pipe, &Response::Hello { nonce: args[2].clone(), version: env!("CARGO_PKG_VERSION").into() }).await?;
             let (shell, directory, options) = match tokio::time::timeout(TIMEOUT, receive::<Request>(&mut pipe)).await.map_err(|_| "Parent handshake timed out.")?? {
-                Request::Init { nonce, shell, directory, load_profile } if nonce == args[2] => (shell, directory, LaunchOptions { load_profile }),
+                Request::Init { nonce, shell, directory, load_profile } if nonce == args[2] => (shell, directory, LaunchOptions { load_profile, ..LaunchOptions::default() }),
                 _ => return Err("Invalid parent handshake.".into()),
             };
             let (events_tx, mut events_rx) = mpsc::channel(64);

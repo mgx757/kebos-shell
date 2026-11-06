@@ -113,6 +113,8 @@ fn the_log_never_contains_typed_input_project_commands_or_project_paths() {
         command: format!("echo {marker} & exit 3"),
         shell: Shell::Cmd,
         restart: Restart::Never,
+        env: vec![],
+        load_profile: false,
     };
     state.save_project(project.clone()).unwrap();
     let run = reported("start_project", state.start_project(&project.id)).unwrap();
@@ -139,5 +141,64 @@ fn the_log_never_contains_typed_input_project_commands_or_project_paths() {
         !text.contains(&marker),
         "the diagnostics log contains user data:\n{text}"
     );
+    let _ = fs::remove_dir_all(root);
+}
+
+/// A run of a project with a secret, a failing start and a failing save.
+#[cfg(windows)]
+#[test]
+fn the_log_never_contains_a_secret_value() {
+    use crate::{
+        app::AppState,
+        models::{EnvVar, Project, Restart, SessionStatus, Shell},
+    };
+    if crate::secrets::unavailable_here() {
+        return;
+    }
+    let dir = folder();
+    let value = format!("diagnostics-secret-{}", uuid::Uuid::new_v4());
+    let root = std::env::temp_dir().join(format!("oluza-diag-secret-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let state = AppState::open(
+        &root.join("data"),
+        root.to_string_lossy().into(),
+        std::sync::Arc::new(|_| {}),
+    )
+    .unwrap();
+    let project = Project {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: "Secret".into(),
+        directory: root.to_string_lossy().into(),
+        command: "echo %OLUZA_DIAG_KEY%".into(),
+        shell: Shell::Cmd,
+        restart: Restart::Never,
+        env: vec![EnvVar {
+            name: "OLUZA_DIAG_KEY".into(),
+            value: Some(value.clone()),
+            secret: true,
+            is_set: false,
+        }],
+        load_profile: false,
+    };
+    let id = project.id.clone();
+    state.save_project(project.clone()).unwrap();
+    let session = state.start_project(&id).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while state
+        .engine
+        .list()
+        .iter()
+        .any(|s| s.id == session.id && s.status == SessionStatus::Running)
+    {
+        assert!(std::time::Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(50));
+    }
+    let mut refused = project;
+    refused.env[0].name = "1 bad".into();
+    let error = crate::error::reported("save_project", state.save_project(refused));
+    assert!(!format!("{error:?}").contains(&value));
+    state.remove_project(&id).unwrap();
+    state.engine.shutdown();
+    assert!(!today(&dir).contains(&value));
     let _ = fs::remove_dir_all(root);
 }

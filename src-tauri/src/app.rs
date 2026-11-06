@@ -5,11 +5,11 @@ use crate::{
     error::{AppError, AppResult, ErrorCode},
     logs::{LogContents, LogStore, RunLogInfo},
     models::{
-        AppInfo, AttachedOutput, Bootstrap, Permission, Project, ResourceSnapshot, Restart,
+        AppInfo, AttachedOutput, Bootstrap, EnvVar, Permission, Project, ResourceSnapshot, Restart,
         SessionInfo, SessionStatus, Shell,
     },
     restart::{Host, Policy, Supervisor},
-    security,
+    secrets, security,
     settings::{Settings, SettingsStore},
     storage::{self, ProjectStore},
 };
@@ -127,6 +127,7 @@ impl AppState {
         let directory = directory.unwrap_or_else(|| self.new_session_directory(&settings));
         let options = LaunchOptions {
             load_profile: settings.load_powershell_profile,
+            ..LaunchOptions::default()
         };
         if security::check_permission(permission)? == Permission::Administrator {
             #[cfg(windows)]
@@ -201,7 +202,91 @@ impl AppState {
             ));
         }
         self.supervisor.cancel(&project.id);
-        self.store.lock().save(project)
+        self.save_with_secrets(project)
+    }
+
+    /// Moves secret values to Credential Manager, then saves what is left. The
+    /// caller holds the project's lock.
+    fn save_with_secrets(&self, mut project: Project) -> AppResult<Vec<Project>> {
+        let stored: Vec<String> = self
+            .store
+            .lock()
+            .projects
+            .iter()
+            .find(|p| p.id == project.id)
+            .map(|p| secret_names(&p.env))
+            .unwrap_or_default();
+        for variable in &mut project.env {
+            variable.name = variable.name.trim().into();
+            // What the frontend says about this is never trusted.
+            variable.is_set = variable.secret && stored.contains(&variable.name);
+            if !variable.secret {
+                variable.value.get_or_insert_default();
+            }
+        }
+        storage::validate_project(&project)?;
+        if let Some(error) = &self.store.lock().load_error {
+            return Err(AppError::storage(error.clone()));
+        }
+        let mut written = Vec::new();
+        for variable in project.env.iter_mut().filter(|v| v.secret) {
+            let value = variable.value.take().filter(|v| !v.is_empty());
+            if let Some(value) = value {
+                if let Err(error) = secrets::save(&project.id, &variable.name, &value) {
+                    self.forget(&project.id, &written, &stored);
+                    return Err(error);
+                }
+                written.push(variable.name.clone());
+                variable.is_set = true;
+            }
+        }
+        let id = project.id.clone();
+        let kept = secret_names(&project.env);
+        match self.store.lock().save(project) {
+            Ok(projects) => {
+                let gone: Vec<&String> = stored.iter().filter(|n| !kept.contains(n)).collect();
+                for name in gone {
+                    secrets::delete(&id, name);
+                }
+                Ok(projects)
+            }
+            Err(error) => {
+                self.forget(&id, &written, &stored);
+                Err(error)
+            }
+        }
+    }
+
+    /// Undoes a failed save: secrets it created go. One it replaced can't come
+    /// back, so the project keeps `isSet` and the newer value.
+    fn forget(&self, project: &str, written: &[String], stored: &[String]) {
+        for name in written.iter().filter(|name| !stored.contains(name)) {
+            secrets::delete(project, name);
+        }
+    }
+
+    /// The variables and options of a project's next run.
+    fn project_options(&self, project: &Project) -> AppResult<LaunchOptions> {
+        let mut options = LaunchOptions {
+            load_profile: project.load_profile,
+            ..LaunchOptions::default()
+        };
+        for variable in &project.env {
+            let value = if variable.secret {
+                let value = secrets::load(&project.id, &variable.name)?.ok_or_else(|| {
+                    AppError::storage(format!(
+                        "The secret {} is no longer in Credential Manager. Edit the project and replace it.",
+                        variable.name
+                    ))
+                })?;
+                options.secrets.push(value.clone());
+                value
+            } else {
+                variable.value.clone().unwrap_or_default()
+            };
+            options.env.push((variable.name.clone(), value));
+        }
+        Ok(options)
     }
 
     pub fn remove_project(&self, id: &str) -> AppResult<Vec<Project>> {
@@ -215,7 +300,18 @@ impl AppState {
             ));
         }
         self.supervisor.cancel(id);
+        let names = self
+            .store
+            .lock()
+            .projects
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| secret_names(&p.env))
+            .unwrap_or_default();
         let projects = self.store.lock().remove(id)?;
+        for name in names {
+            secrets::delete(id, &name);
+        }
         self.project_locks.lock().remove(id);
         for session in sessions {
             let _ = self.engine.close(&session.id);
@@ -270,13 +366,15 @@ impl AppState {
                 "This project is already running.",
             ));
         }
+        let options = self.project_options(&project)?;
         // Spawn before removing the previous run so failed launches preserve its logs.
-        let session = self.engine.spawn(
+        let session = self.engine.spawn_with(
             project.shell,
             &project.directory,
             Some(&project.command),
             Some(project.id),
             Some(project.name),
+            &options,
         )?;
         for previous in old {
             let _ = self.engine.close(&previous.id);
@@ -318,6 +416,13 @@ impl AppState {
         tracing::info!(project = id, "project restart requested");
         self.start_project_locked(id)
     }
+}
+
+fn secret_names(env: &[EnvVar]) -> Vec<String> {
+    env.iter()
+        .filter(|v| v.secret)
+        .map(|v| v.name.clone())
+        .collect()
 }
 
 /// Lets the restart supervisor start projects the same way the Start button does.

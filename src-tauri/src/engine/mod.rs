@@ -55,10 +55,14 @@ pub enum EngineEvent {
 pub type EventSink = Arc<dyn Fn(EngineEvent) + Send + Sync>;
 
 /// How a session's shell is started, beyond the shell and its folder.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default)]
 pub struct LaunchOptions {
     /// Load the user's PowerShell profile (PowerShell starts without it otherwise).
     pub load_profile: bool,
+    /// Added to the inherited environment, secrets included.
+    pub env: Vec<(String, String)>,
+    /// Values to mask in this session's saved log.
+    pub secrets: Vec<String>,
 }
 
 pub struct TreeUsage {
@@ -213,6 +217,7 @@ impl Engine {
         }
     }
 
+    #[cfg(test)]
     pub fn spawn(
         self: &Arc<Self>,
         shell: Shell,
@@ -312,6 +317,7 @@ impl Engine {
                     info.started_at,
                     command,
                     shell.clone(),
+                    &options.secrets,
                 ) {
                     Ok(log) => (Some(log), None),
                     Err(error) => (None, Some(error)),

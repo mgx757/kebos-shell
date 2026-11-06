@@ -20,11 +20,98 @@ import {
 } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { api, desktop, errorMessage } from '../api';
-import { formatMemory, shellChoices, shellLabel, shellPrompt } from '../types';
-import type { Project, ProjectLogRun, Restart, Session, Shell } from '../types';
+import {
+  formatMemory,
+  loadsProfile,
+  shellChoices,
+  shellLabel,
+  shellPrompt,
+} from '../types';
+import type {
+  EnvVar,
+  Project,
+  ProjectLogRun,
+  Restart,
+  Session,
+  Shell,
+} from '../types';
 import { workspace, useWorkspace } from '../workspace';
-import { Badge, IconButton, Modal, ShellIcon, StripeMeter } from './ui';
+import { Badge, IconButton, Modal, ShellIcon, StripeMeter, Switch } from './ui';
 import TerminalView from './TerminalView';
+
+/** A row of the Environment section; `key` survives renames while typing. */
+type EnvRow = EnvVar & { key: string; replacing: boolean };
+
+function EnvironmentRow({
+  row,
+  disabled,
+  onChange,
+  onRemove,
+}: {
+  row: EnvRow;
+  disabled: boolean;
+  onChange: (patch: Partial<EnvRow>) => void;
+  onRemove: () => void;
+}) {
+  const label = row.name.trim() || 'variable';
+  const stored = row.secret && row.isSet && !row.replacing;
+  return (
+    <div className="env-row">
+      <input
+        aria-label="Variable name"
+        className="mono"
+        value={row.name}
+        maxLength={255}
+        spellCheck={false}
+        placeholder="NAME"
+        disabled={disabled}
+        onChange={(event) => onChange({ name: event.target.value })}
+      />
+      {stored ? (
+        <div className="env-stored">
+          <span>•••••• Set</span>
+          <button
+            type="button"
+            className="link-button"
+            disabled={disabled}
+            onClick={() => onChange({ replacing: true, value: '' })}
+          >
+            Replace
+          </button>
+        </div>
+      ) : (
+        <input
+          aria-label={`Value of ${label}`}
+          className="mono"
+          type={row.secret ? 'password' : 'text'}
+          autoComplete="off"
+          spellCheck={false}
+          value={row.value ?? ''}
+          placeholder="Value"
+          disabled={disabled}
+          onChange={(event) => onChange({ value: event.target.value })}
+        />
+      )}
+      <Switch
+        label={`Secret ${label}`}
+        checked={row.secret}
+        disabled={disabled}
+        onChange={(secret) =>
+          // A stored value can't be shown, so turning it off starts empty.
+          onChange({ secret, value: row.isSet ? '' : row.value, replacing: false })
+        }
+      />
+      <IconButton
+        label={`Remove ${label}`}
+        type="button"
+        disabled={disabled}
+        onClick={onRemove}
+      >
+        <X size={14} />
+      </IconButton>
+    </div>
+  );
+}
 
 function ProjectDialog({
   project,
@@ -39,8 +126,20 @@ function ProjectDialog({
   const [command, setCommand] = useState(project?.command ?? '');
   const [shell, setShell] = useState<Shell>(project?.shell ?? 'powershell');
   const [restart, setRestart] = useState<Restart>(project?.restart ?? 'never');
+  const [loadProfile, setLoadProfile] = useState(project?.loadProfile ?? false);
+  const [env, setEnv] = useState<EnvRow[]>(
+    (project?.env ?? []).map((variable) => ({
+      ...variable,
+      key: crypto.randomUUID(),
+      replacing: false,
+    })),
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const changeRow = (key: string, patch: Partial<EnvRow>) =>
+    setEnv((rows) =>
+      rows.map((row) => (row.key === key ? { ...row, ...patch } : row)),
+    );
   async function browse() {
     try {
       const selected = await open({
@@ -69,6 +168,17 @@ function ProjectDialog({
         command: command.trim(),
         shell,
         restart,
+        // Blank rows are ones the user added and left. A stored secret goes with
+        // no value, which keeps it.
+        env: env
+          .filter((row) => row.name.trim())
+          .map(({ name, value, secret }) => ({
+            name: name.trim(),
+            value: secret && !value ? undefined : (value ?? ''),
+            secret,
+            isSet: false,
+          })),
+        loadProfile: loadsProfile(shell) && loadProfile,
       });
       onClose();
     } catch (e) {
@@ -188,6 +298,68 @@ function ProjectDialog({
             {restart === 'on-failure'
               ? 'A run that exits with an error is started again after 1, 2 and 4 seconds, then it stops trying. Stop and Restart never trigger this.'
               : 'A run that exits stays stopped until you start it.'}
+          </small>
+        </fieldset>
+        {loadsProfile(shell) ? (
+          <fieldset>
+            <legend>PowerShell profile</legend>
+            <div className="switch-row">
+              <Switch
+                label="Load PowerShell profile"
+                checked={loadProfile}
+                disabled={saving}
+                onChange={setLoadProfile}
+              />
+              <small>
+                {loadProfile
+                  ? 'Your profile script runs before the launch command.'
+                  : 'The launch command runs without your profile script.'}
+              </small>
+            </div>
+          </fieldset>
+        ) : null}
+        <fieldset>
+          <legend>Environment</legend>
+          {env.length ? (
+            <div className="env-list">
+              {env.map((row) => (
+                <EnvironmentRow
+                  key={row.key}
+                  row={row}
+                  disabled={saving}
+                  onChange={(patch) => changeRow(row.key, patch)}
+                  onRemove={() =>
+                    setEnv((rows) => rows.filter((r) => r.key !== row.key))
+                  }
+                />
+              ))}
+            </div>
+          ) : null}
+          <button
+            type="button"
+            className="button button-secondary env-add"
+            disabled={saving || env.length >= 100}
+            onClick={() =>
+              setEnv((rows) => [
+                ...rows,
+                {
+                  key: crypto.randomUUID(),
+                  name: '',
+                  value: '',
+                  secret: false,
+                  isSet: false,
+                  replacing: false,
+                },
+              ])
+            }
+          >
+            <Plus size={14} />
+            Add variable
+          </button>
+          <small>
+            Added to the environment this project inherits. Secrets are kept in
+            Windows Credential Manager and masked in saved logs, not in the live
+            terminal.
           </small>
         </fieldset>
         {error ? (

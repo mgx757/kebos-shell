@@ -42,6 +42,21 @@ export interface Project {
   command: string;
   shell: Shell;
   restart: Restart;
+  env: EnvVar[];
+  /** Run the PowerShell profile (PowerShell and PowerShell 7 only). */
+  loadProfile: boolean;
+}
+
+/**
+ * One project variable. A secret's value only ever travels to the back end:
+ * what comes back has `isSet` and no `value`. Sending a secret without a value
+ * keeps the stored one.
+ */
+export interface EnvVar {
+  name: string;
+  value?: string;
+  secret: boolean;
+  isSet: boolean;
 }
 
 /** One saved run of a project (`list_project_logs`). Times are Unix seconds. */
@@ -132,6 +147,8 @@ export const containmentNote = (containment: Containment) =>
   containment === 'wsl-best-effort'
     ? 'Linux processes run outside Windows jobs. Stop and Close end them, but they can outlive a crash of this app.'
     : 'This process tree could not be placed in a Windows Job Object; descendants are cleaned up on a best-effort basis.';
+export const loadsProfile = (shell: Shell) =>
+  shell === 'powershell' || shell === 'pwsh';
 export const isWsl = (shell: Shell) => shell.startsWith('wsl:');
 export const shellLabel = (shell: Shell) => {
   if (shell === 'powershell') return 'PowerShell';

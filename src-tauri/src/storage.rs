@@ -2,13 +2,14 @@
 //!
 //! Version 1 (0.2.0 and older) is a bare array of projects. Version 2 wraps it as
 //! `{ "schemaVersion": 2, "projects": [...] }`. Version 3 (0.3.0) adds shell ids
-//! beyond the two that existed. An older file is upgraded on load
+//! beyond the two that existed, and each project's `env` and `loadProfile`. An
+//! older file is upgraded on load
 //! after a copy is kept as `projects.v<N>.bak.json`; each release that changes the
 //! shape adds one step to [`migrate`]. A file from a newer app is preserved and
 //! never written, like a corrupt one.
 use crate::{
     error::{AppError, AppResult},
-    models::Project,
+    models::{EnvVar, Project},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -32,8 +33,15 @@ struct ProjectsFile {
 fn migrate(from: u32, value: Value) -> Result<Value, String> {
     match from {
         1 => Ok(json!({ "schemaVersion": 2, "projects": value })),
-        // "powershell" and "cmd" are valid shell ids, so only the number changes.
-        2 => Ok(json!({ "schemaVersion": 3, "projects": value["projects"] })),
+        // "powershell" and "cmd" are valid shell ids, so those stay as they are.
+        2 => {
+            let mut projects = value["projects"].clone();
+            for project in projects.as_array_mut().into_iter().flatten() {
+                project["env"] = json!([]);
+                project["loadProfile"] = json!(false);
+            }
+            Ok(json!({ "schemaVersion": 3, "projects": projects }))
+        }
         _ => Err(format!("no upgrade from schema version {from}")),
     }
 }
@@ -77,6 +85,17 @@ fn load(data: &[u8]) -> Result<Loaded, String> {
     }
     let file: ProjectsFile =
         serde_json::from_value(value).map_err(|e| read_error(e.to_string()))?;
+    if file
+        .projects
+        .iter()
+        .flat_map(|p| &p.env)
+        .any(|v| v.secret && v.value.is_some())
+    {
+        // Named without the value: the text of this error is shown and logged.
+        return Err(preserved(
+            "projects.json contains the value of a secret variable.",
+        ));
+    }
     let mut ids = std::collections::HashSet::new();
     if file
         .projects
@@ -110,10 +129,72 @@ pub struct ProjectStore {
     pub load_error: Option<String>,
 }
 
+/// Names the app needs for itself; the first three are in every shell's
+/// environment and the last marks a WSL session's processes.
+const RESERVED_NAMES: [&str; 4] = ["TERM", "COLORTERM", "OLUZA_SHELL", "OLUZA_SESSION"];
+const MAX_VARIABLES: usize = 100;
+const MAX_VALUE_BYTES: usize = 32 * 1024;
+
+fn valid_variable_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn validate_environment(env: &[EnvVar]) -> AppResult<()> {
+    if env.len() > MAX_VARIABLES {
+        return Err(AppError::invalid(
+            "A project can have at most 100 variables.",
+        ));
+    }
+    let mut names = std::collections::HashSet::new();
+    for variable in env {
+        let name = &variable.name;
+        if !valid_variable_name(name) {
+            return Err(AppError::invalid(format!(
+                "\"{name}\" is not a valid variable name. Use letters, digits and underscores, and don't start with a digit."
+            )));
+        }
+        if !names.insert(name.to_ascii_uppercase()) {
+            return Err(AppError::invalid(format!(
+                "The variable {name} is listed twice."
+            )));
+        }
+        if RESERVED_NAMES
+            .iter()
+            .any(|reserved| reserved.eq_ignore_ascii_case(name))
+        {
+            return Err(AppError::invalid(format!(
+                "{name} is set by OLUZA Shell and can't be changed."
+            )));
+        }
+        let value = variable.value.as_deref().unwrap_or_default();
+        if value.len() > MAX_VALUE_BYTES {
+            return Err(AppError::invalid(format!(
+                "The value of {name} is over 32 KiB."
+            )));
+        }
+        if value.contains('\0') {
+            return Err(AppError::invalid(format!(
+                "The value of {name} contains a null character."
+            )));
+        }
+        if variable.secret && !variable.is_set && value.is_empty() {
+            return Err(AppError::invalid(format!(
+                "Enter a value for the secret {name}."
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub fn validate_project(project: &Project) -> AppResult<()> {
     if uuid::Uuid::parse_str(&project.id).is_err() {
         return Err(AppError::invalid("Invalid project ID."));
     }
+    validate_environment(&project.env)?;
     let name = project.name.trim();
     if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
         return Err(AppError::invalid(
