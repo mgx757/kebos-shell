@@ -15,7 +15,8 @@ use std::{
 
 /// The `settings.json` schema this version reads and writes.
 /// Version 2 added `showToolWslDistributions`; version 1 files load with it off.
-pub const SCHEMA_VERSION: u32 = 2;
+/// Version 3 added `notifications`; older files load with it on.
+pub const SCHEMA_VERSION: u32 = 3;
 
 const FONT_SIZE: std::ops::RangeInclusive<u32> = 10..=24;
 const SCROLLBACK: std::ops::RangeInclusive<u32> = 1_000..=100_000;
@@ -33,6 +34,13 @@ pub struct Settings {
     /// Show WSL distributions that belong to tools (podman, Docker, Rancher).
     #[serde(default)]
     pub show_tool_wsl_distributions: bool,
+    /// Windows notifications for project alerts.
+    #[serde(default = "default_notifications")]
+    pub notifications: bool,
+}
+
+fn default_notifications() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -45,6 +53,7 @@ impl Default for Settings {
             load_powershell_profile: false,
             restore_sessions: true,
             show_tool_wsl_distributions: false,
+            notifications: true,
         }
     }
 }
@@ -180,7 +189,8 @@ mod tests {
                 "defaultDirectory": "",
                 "loadPowershellProfile": false,
                 "restoreSessions": true,
-                "showToolWslDistributions": false
+                "showToolWslDistributions": false,
+                "notifications": true
             })
         );
         assert!(!file.exists());
@@ -201,6 +211,7 @@ mod tests {
                 load_powershell_profile: true,
                 restore_sessions: false,
                 show_tool_wsl_distributions: true,
+                notifications: false,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -271,7 +282,7 @@ mod tests {
     fn a_file_from_a_newer_app_is_preserved_and_never_written() {
         let root = folder();
         let file = root.join("settings.json");
-        let newer = r#"{"schemaVersion":3,"settings":{"future":true}}"#;
+        let newer = r#"{"schemaVersion":99,"settings":{"future":true}}"#;
         fs::write(&file, newer).unwrap();
         let mut store = SettingsStore::open(file.clone());
         assert!(store.load_error.clone().unwrap().contains("newer version"));
@@ -296,7 +307,8 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 2"));
+            .contains("\"schemaVersion\": 3"));
+        assert!(store.settings.notifications);
         fs::remove_dir_all(root).unwrap();
     }
 

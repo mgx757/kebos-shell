@@ -64,6 +64,12 @@ export interface Project {
   env: EnvVar[];
   /** Run the PowerShell profile (PowerShell and PowerShell 7 only). */
   loadProfile: boolean;
+  /** Notify when a run ends unexpectedly. */
+  alertOnCrash: boolean;
+  /** Notify at or above this CPU share (1–100) for 30 s; null is off. */
+  alertCpuPercent: number | null;
+  /** Notify at or above this many MB (1–65,536); null is off. */
+  alertMemoryMb: number | null;
 }
 
 /**
@@ -137,6 +143,8 @@ export interface Settings {
   loadPowershellProfile: boolean;
   restoreSessions: boolean;
   showToolWslDistributions: boolean;
+  /** Windows notifications for project alerts. */
+  notifications: boolean;
 }
 export const defaultSettings: Settings = {
   fontSize: 13,
@@ -146,6 +154,7 @@ export const defaultSettings: Settings = {
   loadPowershellProfile: false,
   restoreSessions: true,
   showToolWslDistributions: false,
+  notifications: true,
 };
 /** One shell the back end looked for. */
 export interface ShellEntry {

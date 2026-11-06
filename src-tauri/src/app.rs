@@ -1,6 +1,7 @@
 //! Application state and the work behind each Tauri command. Nothing here uses
 //! Tauri types, so every command's error paths can be tested directly.
 use crate::{
+    alerts::{Alert, Alerts, Host as AlertsHost, ProjectRules},
     engine::{Engine, EngineEvent, EventSink, FrameSink, LaunchOptions},
     error::{AppError, AppResult, ErrorCode},
     logs::{LogContents, LogStore, RunLogInfo},
@@ -19,7 +20,7 @@ use parking_lot::Mutex;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Weak},
+    sync::{Arc, OnceLock, Weak},
 };
 
 pub struct AppState {
@@ -29,6 +30,9 @@ pub struct AppState {
     layout: Arc<LayoutFile>,
     logs: Arc<LogStore>,
     supervisor: Arc<Supervisor>,
+    pub alerts: Arc<Alerts>,
+    /// Shows a notification; set once the window system is up.
+    notifier: OnceLock<Notifier>,
     pub resources: Arc<Mutex<ResourceSnapshot>>,
     diagnostics: PathBuf,
     /// One lock per project, taken around every Start, Stop, Restart, edit and
@@ -68,7 +72,9 @@ impl AppState {
         let store = ProjectStore::open(data.join("projects.json"))?;
         let settings = SettingsStore::open(data.join("settings.json"));
         let supervisor = Supervisor::install(&engine, policy);
-        let state = Arc::new(Self {
+        let state = Arc::new_cyclic(|weak: &Weak<AppState>| Self {
+            alerts: Arc::new(Alerts::new(Arc::new(AlertHost(weak.clone())))),
+            notifier: OnceLock::new(),
             engine,
             store: Mutex::new(store),
             settings: Mutex::new(settings),
@@ -81,7 +87,20 @@ impl AppState {
             home,
         });
         supervisor.attach_host(Arc::new(AppHost(Arc::downgrade(&state))));
+        let alerts = state.alerts.clone();
+        let engine = Arc::downgrade(&state.engine);
+        state.engine.add_exit_hook(Arc::new(move |event| {
+            let shutting_down = engine
+                .upgrade()
+                .is_none_or(|e| e.shutting_down.load(std::sync::atomic::Ordering::SeqCst));
+            alerts.on_exit(&event, shutting_down);
+        }));
         Ok(state)
+    }
+
+    /// Where alert notifications go. Set once; later calls are ignored.
+    pub fn attach_notifier(&self, notifier: Notifier) {
+        let _ = self.notifier.set(notifier);
     }
 
     /// The lock that serializes operations on one project. Lock order: take it
@@ -543,6 +562,43 @@ fn secret_names(env: &[EnvVar]) -> Vec<String> {
         .filter(|v| v.secret)
         .map(|v| v.name.clone())
         .collect()
+}
+
+pub type Notifier = Box<dyn Fn(Alert) + Send + Sync>;
+
+/// Gives alerts the project rules and the global switch, and sends what they raise.
+struct AlertHost(Weak<AppState>);
+
+impl AlertsHost for AlertHost {
+    fn enabled(&self) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|state| state.settings.lock().settings.notifications)
+    }
+
+    fn rules(&self, project_id: &str) -> Option<ProjectRules> {
+        let state = self.0.upgrade()?;
+        let store = state.store.lock();
+        store
+            .projects
+            .iter()
+            .find(|p| p.id == project_id)
+            .map(|p| ProjectRules {
+                name: p.name.clone(),
+                crash: p.alert_on_crash,
+                cpu_percent: p.alert_cpu_percent,
+                memory_mb: p.alert_memory_mb,
+            })
+    }
+
+    fn notify(&self, alert: Alert) {
+        let Some(state) = self.0.upgrade() else {
+            return;
+        };
+        if let Some(send) = state.notifier.get() {
+            send(alert);
+        }
+    }
 }
 
 /// Lets the restart supervisor start projects the same way the Start button does.

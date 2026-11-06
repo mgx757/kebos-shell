@@ -97,6 +97,19 @@ pub struct Project {
     /// Run the PowerShell profile (PowerShell and PowerShell 7 only).
     #[serde(default)]
     pub load_profile: bool,
+    /// Notify when a run ends unexpectedly. Absent before schema 4: on.
+    #[serde(default = "default_alert_on_crash")]
+    pub alert_on_crash: bool,
+    /// Notify when CPU stays at or above this share (1–100) for 30 s.
+    #[serde(default)]
+    pub alert_cpu_percent: Option<u32>,
+    /// Notify when memory reaches this many MB (1–65,536).
+    #[serde(default)]
+    pub alert_memory_mb: Option<u32>,
+}
+
+fn default_alert_on_crash() -> bool {
+    true
 }
 
 /// One project variable. A secret's value travels only from the UI to the back

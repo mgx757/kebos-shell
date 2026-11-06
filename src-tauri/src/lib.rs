@@ -9,6 +9,7 @@
 
 #[cfg(windows)]
 mod admin;
+mod alerts;
 mod app;
 mod diagnostics;
 mod engine;
@@ -29,6 +30,7 @@ mod settings;
 mod shell_detect;
 mod storage;
 mod threads;
+mod toast;
 
 use app::AppState;
 use engine::EngineEvent;
@@ -327,10 +329,15 @@ pub fn run() {
                 let _ = handle.emit_to("main", "shells-changed", shells.refresh());
             })?;
             let handle = app.handle().clone();
-            let monitor =
-                monitor::start(&state.engine, state.resources.clone(), move |snapshot| {
+            let monitor = monitor::start(&state.engine, state.resources.clone(), {
+                let alerts = state.alerts.clone();
+                move |snapshot| {
+                    alerts.observe(&snapshot.projects, std::time::Instant::now());
                     let _ = handle.emit_to("main", "resources", snapshot);
-                })?;
+                }
+            })?;
+            let handle = app.handle().clone();
+            state.attach_notifier(Box::new(move |alert| toast::show(&handle, alert)));
             app.manage(state);
             app.manage(monitor);
             Ok(())

@@ -64,6 +64,9 @@ fn projects_survive_reopen_and_remove_never_deletes_directory() {
         restart: Restart::Never,
         env: vec![],
         load_profile: false,
+        alert_on_crash: true,
+        alert_cpu_percent: None,
+        alert_memory_mb: None,
     };
     let mut store = ProjectStore::open(file.clone()).unwrap();
     store.save(project.clone()).unwrap();
@@ -147,6 +150,9 @@ fn a_0_2_0_file_migrates_with_every_field_kept_and_a_backup() {
         let mut expected = old.clone();
         expected["env"] = serde_json::json!([]);
         expected["loadProfile"] = serde_json::json!(false);
+        expected["alertOnCrash"] = serde_json::json!(true);
+        expected["alertCpuPercent"] = Value::Null;
+        expected["alertMemoryMb"] = Value::Null;
         assert_eq!(new, &expected);
     }
     assert_eq!(written["projects"].as_array().unwrap().len(), 2);
@@ -175,6 +181,9 @@ fn a_version_2_file_loads_without_being_rewritten() {
         restart: Restart::Never,
         env: vec![],
         load_profile: false,
+        alert_on_crash: true,
+        alert_cpu_percent: None,
+        alert_memory_mb: None,
     };
     ProjectStore::open(file.clone())
         .unwrap()
@@ -213,6 +222,9 @@ fn a_file_from_a_newer_version_is_preserved_and_blocks_writes() {
         restart: Restart::Never,
         env: vec![],
         load_profile: false,
+        alert_on_crash: true,
+        alert_cpu_percent: None,
+        alert_memory_mb: None,
     };
     let refused = store.save(project).unwrap_err();
     assert_eq!(refused.code, crate::error::ErrorCode::Storage);
@@ -251,8 +263,9 @@ fn a_0_2_2_file_migrates_to_schema_3_with_a_backup() {
     assert_eq!(store.load_error, None);
     assert_eq!(fs::read_to_string(store.backup_path(2)).unwrap(), original);
     let written: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-    assert_eq!(written["schemaVersion"], 3);
+    assert_eq!(written["schemaVersion"], SCHEMA_VERSION);
     let project = &written["projects"][0];
+    assert_eq!(project["alertOnCrash"], true);
     assert_eq!(project["env"], serde_json::json!([]));
     assert_eq!(project["loadProfile"], false);
     // Everything 0.2.2 wrote is still there, unchanged.
@@ -300,6 +313,9 @@ fn variable_names_counts_and_sizes_are_validated() {
         restart: Restart::Never,
         env,
         load_profile: false,
+        alert_on_crash: true,
+        alert_cpu_percent: None,
+        alert_memory_mb: None,
     };
     let plain = |name: &str, value: &str| EnvVar {
         name: name.into(),
@@ -348,5 +364,57 @@ fn variable_names_counts_and_sizes_are_validated() {
         ..unset
     };
     assert!(validate_project(&project(vec![set])).is_ok());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_0_3_0_file_migrates_to_schema_4_with_the_default_alert_rules() {
+    let root = temp_root("migrate-4");
+    let file = root.join("projects.json");
+    let id = uuid::Uuid::new_v4().to_string();
+    let original = format!(
+        r#"{{"schemaVersion":3,"projects":[{{"id":"{id}","name":"From 0.3.0","directory":{directory},"command":"npm run dev","shell":"cmd","restart":"never","env":[],"loadProfile":false}}]}}"#,
+        directory = serde_json::to_string(&root.to_string_lossy()).unwrap()
+    );
+    fs::write(&file, &original).unwrap();
+    let store = ProjectStore::open(file.clone()).unwrap();
+    assert_eq!(store.load_error, None);
+    assert_eq!(fs::read_to_string(store.backup_path(3)).unwrap(), original);
+    let written: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(written["schemaVersion"], 4);
+    let project = &store.projects[0];
+    assert!(project.alert_on_crash);
+    assert_eq!(
+        (project.alert_cpu_percent, project.alert_memory_mb),
+        (None, None)
+    );
+    assert_eq!(written["projects"][0]["name"], "From 0.3.0");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn alert_thresholds_outside_their_range_are_refused() {
+    let root = temp_root("alert-range");
+    let mut store = ProjectStore::open(root.join("projects.json")).unwrap();
+    let mut project = Project {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: "x".into(),
+        directory: root.to_string_lossy().into(),
+        command: "x".into(),
+        shell: Shell::Cmd,
+        restart: Restart::Never,
+        env: vec![],
+        load_profile: false,
+        alert_on_crash: true,
+        alert_cpu_percent: None,
+        alert_memory_mb: None,
+    };
+    project.alert_cpu_percent = Some(101);
+    assert!(store.save(project.clone()).is_err());
+    project.alert_cpu_percent = Some(100);
+    project.alert_memory_mb = Some(0);
+    assert!(store.save(project.clone()).is_err());
+    project.alert_memory_mb = Some(65_536);
+    assert!(store.save(project).is_ok());
     fs::remove_dir_all(root).unwrap();
 }

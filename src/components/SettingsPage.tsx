@@ -221,6 +221,20 @@ function TerminalSettings() {
             }
           />
         </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>Notifications</h3>
+            <p>
+              Show Windows notifications for project alerts. Each project sets
+              its own rules.
+            </p>
+          </div>
+          <Switch
+            label="Notifications"
+            checked={settings.notifications}
+            onChange={(notifications) => save({ notifications })}
+          />
+        </div>
       </div>
       {error ? (
         <div className="inline-error settings-error" role="alert">

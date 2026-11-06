@@ -74,6 +74,12 @@ pub fn next_step(policy: &Policy, used: u32, uptime: Duration) -> Step {
     }
 }
 
+/// Whether an exit is a failure nobody asked for: a non-zero code, and not
+/// Stop, Restart, removal or app shutdown. Alerts use the same definition.
+pub fn is_unexpected_failure(code: Option<u32>, stop_requested: bool, shutting_down: bool) -> bool {
+    code.is_some_and(|c| c != 0) && !stop_requested && !shutting_down
+}
+
 /// What the supervisor needs from the application.
 pub trait Host: Send + Sync {
     /// The project's current restart setting, or `None` if the project is gone.
@@ -113,7 +119,7 @@ impl Supervisor {
             tokens: AtomicU64::new(0),
         });
         let hook = supervisor.clone();
-        engine.set_exit_hook(Arc::new(move |event| hook.on_exit(event)));
+        engine.add_exit_hook(Arc::new(move |event| hook.on_exit(event)));
         supervisor
     }
 

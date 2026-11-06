@@ -2,7 +2,8 @@
 //!
 //! Version 1 (0.2.0 and older) is a bare array of projects. Version 2 wraps it as
 //! `{ "schemaVersion": 2, "projects": [...] }`. Version 3 (0.3.0) adds shell ids
-//! beyond the two that existed, and each project's `env` and `loadProfile`. An
+//! beyond the two that existed, and each project's `env` and `loadProfile`. Version 4
+//! (0.4.0) adds the alert rules. An
 //! older file is upgraded on load
 //! after a copy is kept as `projects.v<N>.bak.json`; each release that changes the
 //! shape adds one step to [`migrate`]. A file from a newer app is preserved and
@@ -20,7 +21,7 @@ use std::{
 };
 
 /// The `projects.json` schema this version reads and writes.
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -41,6 +42,16 @@ fn migrate(from: u32, value: Value) -> Result<Value, String> {
                 project["loadProfile"] = json!(false);
             }
             Ok(json!({ "schemaVersion": 3, "projects": projects }))
+        }
+        // Alert rules: crashes on, the resource rules off.
+        3 => {
+            let mut projects = value["projects"].clone();
+            for project in projects.as_array_mut().into_iter().flatten() {
+                project["alertOnCrash"] = json!(true);
+                project["alertCpuPercent"] = Value::Null;
+                project["alertMemoryMb"] = Value::Null;
+            }
+            Ok(json!({ "schemaVersion": 4, "projects": projects }))
         }
         _ => Err(format!("no upgrade from schema version {from}")),
     }
@@ -195,6 +206,22 @@ pub fn validate_project(project: &Project) -> AppResult<()> {
         return Err(AppError::invalid("Invalid project ID."));
     }
     validate_environment(&project.env)?;
+    if project
+        .alert_cpu_percent
+        .is_some_and(|v| !(1..=100).contains(&v))
+    {
+        return Err(AppError::invalid(
+            "CPU alert must be between 1 and 100 percent.",
+        ));
+    }
+    if project
+        .alert_memory_mb
+        .is_some_and(|v| !(1..=65_536).contains(&v))
+    {
+        return Err(AppError::invalid(
+            "Memory alert must be between 1 and 65,536 MB.",
+        ));
+    }
     let name = project.name.trim();
     if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
         return Err(AppError::invalid(

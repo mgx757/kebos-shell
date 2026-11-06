@@ -115,6 +115,9 @@ fn the_log_never_contains_typed_input_project_commands_or_project_paths() {
         restart: Restart::Never,
         env: vec![],
         load_profile: false,
+        alert_on_crash: true,
+        alert_cpu_percent: None,
+        alert_memory_mb: None,
     };
     state.save_project(project.clone()).unwrap();
     let run = reported("start_project", state.start_project(&project.id)).unwrap();
@@ -179,6 +182,9 @@ fn the_log_never_contains_a_secret_value() {
             is_set: false,
         }],
         load_profile: false,
+        alert_on_crash: true,
+        alert_cpu_percent: None,
+        alert_memory_mb: None,
     };
     let id = project.id.clone();
     state.save_project(project.clone()).unwrap();

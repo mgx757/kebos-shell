@@ -83,7 +83,7 @@ pub struct Engine {
     sink: EventSink,
     /// Where project runs are saved. Interactive sessions are never saved.
     logs: Option<Arc<LogStore>>,
-    exit_hook: Mutex<Option<ExitHook>>,
+    exit_hooks: Mutex<Vec<ExitHook>>,
     shells: Arc<ShellTable>,
     /// What each project listened on, written by the resource monitor.
     pub ports: PortMemory,
@@ -102,14 +102,17 @@ pub type ExitHook = Arc<dyn Fn(ExitEvent) + Send + Sync>;
 
 impl Engine {
     /// Called from the process-watching thread, so the hook must not block.
-    pub fn set_exit_hook(&self, hook: ExitHook) {
-        *self.exit_hook.lock() = Some(hook);
+    pub fn add_exit_hook(&self, hook: ExitHook) {
+        self.exit_hooks.lock().push(hook);
     }
 
     fn report_exit(&self, event: ExitEvent) {
-        let hook = self.exit_hook.lock().clone();
-        if let Some(hook) = hook {
-            hook(event);
+        let hooks = self.exit_hooks.lock().clone();
+        for hook in hooks {
+            hook(ExitEvent {
+                session: event.session.clone(),
+                stop_requested: event.stop_requested,
+            });
         }
     }
 
@@ -196,7 +199,7 @@ impl Engine {
             shutting_down: AtomicBool::new(false),
             sink,
             logs,
-            exit_hook: Mutex::new(None),
+            exit_hooks: Mutex::new(Vec::new()),
             shells,
             ports: PortMemory::default(),
             history: History::default(),

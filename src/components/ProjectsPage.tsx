@@ -132,6 +132,15 @@ function ProjectDialog({
   const [shell, setShell] = useState<Shell>(project?.shell ?? 'powershell');
   const [restart, setRestart] = useState<Restart>(project?.restart ?? 'never');
   const [loadProfile, setLoadProfile] = useState(project?.loadProfile ?? false);
+  const [alertOnCrash, setAlertOnCrash] = useState(
+    project?.alertOnCrash ?? true,
+  );
+  const [alertCpu, setAlertCpu] = useState(
+    project?.alertCpuPercent?.toString() ?? '',
+  );
+  const [alertMemory, setAlertMemory] = useState(
+    project?.alertMemoryMb?.toString() ?? '',
+  );
   const [env, setEnv] = useState<EnvRow[]>(
     (project?.env ?? []).map((variable) => ({
       ...variable,
@@ -184,6 +193,9 @@ function ProjectDialog({
             isSet: false,
           })),
         loadProfile: loadsProfile(shell) && loadProfile,
+        alertOnCrash,
+        alertCpuPercent: alertCpu.trim() ? Number(alertCpu) : null,
+        alertMemoryMb: alertMemory.trim() ? Number(alertMemory) : null,
       });
       onClose();
     } catch (e) {
@@ -327,6 +339,58 @@ function ProjectDialog({
             </div>
           </fieldset>
         ) : null}
+        <fieldset>
+          <legend>Alerts</legend>
+          <div className="switch-row">
+            <Switch
+              label="Alert when it stops unexpectedly"
+              checked={alertOnCrash}
+              disabled={saving}
+              onChange={setAlertOnCrash}
+            />
+            <small>
+              A Windows notification when a run exits with an error. Stop and
+              Restart never alert.
+            </small>
+          </div>
+          <div className="form-field">
+            <label htmlFor="alert-cpu">CPU alert (%)</label>
+            <input
+              id="alert-cpu"
+              type="number"
+              min={1}
+              max={100}
+              step={1}
+              inputMode="numeric"
+              value={alertCpu}
+              onChange={(event) => setAlertCpu(event.target.value)}
+              placeholder="Off"
+              disabled={saving}
+            />
+            <small>
+              Share of the whole machine, held for 30 seconds. Empty is off.
+            </small>
+          </div>
+          <div className="form-field">
+            <label htmlFor="alert-memory">Memory alert (MB)</label>
+            <input
+              id="alert-memory"
+              type="number"
+              min={1}
+              max={65536}
+              step={1}
+              inputMode="numeric"
+              value={alertMemory}
+              onChange={(event) => setAlertMemory(event.target.value)}
+              placeholder="Off"
+              disabled={saving}
+            />
+            <small>
+              An alert fires once, and again only after usage stays under 80% of
+              the limit for 30 seconds.
+            </small>
+          </div>
+        </fieldset>
         <fieldset>
           <legend>Environment</legend>
           {env.length ? (

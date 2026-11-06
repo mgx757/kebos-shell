@@ -57,6 +57,9 @@ impl Fixture {
             restart: Restart::Never,
             env: vec![],
             load_profile: false,
+            alert_on_crash: true,
+            alert_cpu_percent: None,
+            alert_memory_mb: None,
         }
     }
 }

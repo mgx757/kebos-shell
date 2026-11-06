@@ -177,6 +177,7 @@ export const workspace = {
           update({ shells });
         },
         (notice) => workspace.notify(notice, true),
+        () => update({ page: 'projects' }),
       );
       const [data, settings] = await Promise.all([
         api.bootstrap(),
