@@ -1,5 +1,5 @@
 use super::{
-    output::{OutputBuffer, OutputStream, StartupCursor},
+    output::{OutputBuffer, OutputStream},
     shells::shell_command,
     Engine, EngineEvent, EventSink, ExitEvent,
 };
@@ -93,8 +93,6 @@ struct Local {
     console: Mutex<Option<Box<dyn PtyConsole>>>,
     writer: Mutex<Option<Box<dyn Write + Send>>>,
     child: Mutex<Box<dyn PtyChild>>,
-    /// The console waits for an answer to its start-up cursor query (legacy only).
-    answers_cursor_query: bool,
 }
 
 /// Opens a pseudo console on the active backend and starts the shell in
@@ -177,7 +175,6 @@ impl Process {
                 console: Mutex::new(Some(pty.console)),
                 writer: Mutex::new(Some(pty.writer)),
                 child: Mutex::new(pty.child),
-                answers_cursor_query: pty.answers_cursor_query,
             }),
             output: Mutex::new(OutputBuffer::default()),
             stream: Arc::default(),
@@ -448,13 +445,6 @@ fn read_output(
     stream: &OutputStream,
     sink: &EventSink,
 ) {
-    // Only the legacy console asks where the cursor is (see `StartupCursor`).
-    let mut cursor = process
-        .upgrade()
-        .and_then(|process| match &process.backend {
-            Backend::Local(local) if local.answers_cursor_query => Some(StartupCursor::new()),
-            _ => None,
-        });
     loop {
         match reader.read(buffer) {
             Ok(0) | Err(_) => break,
@@ -464,13 +454,7 @@ fn read_output(
                     // pseudo console blocks until its output has been read.
                     continue;
                 };
-                let Backend::Local(local) = &process.backend else {
-                    continue;
-                };
-                let (bytes, reply) = match cursor.as_mut() {
-                    Some(cursor) => cursor.filter(&buffer[..count]),
-                    None => (buffer[..count].to_vec(), false),
-                };
+                let bytes = &buffer[..count];
                 #[cfg(test)]
                 if bytes
                     .windows(TEST_READER_PANIC.len())
@@ -478,15 +462,7 @@ fn read_output(
                 {
                     panic!("reader panic forced by a test");
                 }
-                if reply {
-                    if let Some(writer) = local.writer.lock().as_mut() {
-                        let _ = writer.write_all(b"\x1b[1;1R").and_then(|_| writer.flush());
-                    }
-                }
-                if bytes.is_empty() {
-                    continue;
-                }
-                process.publish(sink, &bytes);
+                process.publish(sink, bytes);
                 drop(process);
                 // Pauses only while a frontend is attached and behind; the program
                 // in the session then waits, as it would in any terminal.

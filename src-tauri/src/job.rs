@@ -10,60 +10,31 @@ use std::{
     ptr::{null, null_mut},
     time::Duration,
 };
+#[cfg(test)]
 use windows_sys::Win32::{
-    Foundation::{GetLastError, ERROR_MORE_DATA, HANDLE, INVALID_HANDLE_VALUE},
+    Foundation::INVALID_HANDLE_VALUE,
     System::{
         Diagnostics::ToolHelp::{
             CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
             TH32CS_SNAPPROCESS,
         },
-        JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicAccountingInformation,
-            JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation,
-            QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
-            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_PROCESS_ID_LIST,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        },
-        SystemInformation::GetSystemTimePreciseAsFileTime,
-        Threading::{
-            GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
-            PROCESS_TERMINATE,
-        },
+        Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+    },
+};
+use windows_sys::Win32::{
+    Foundation::{GetLastError, ERROR_MORE_DATA, HANDLE},
+    System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicAccountingInformation,
+        JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+        SetInformationJobObject, TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+        JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     },
 };
 
+#[cfg(test)]
 fn filetime_ticks(time: &windows_sys::Win32::Foundation::FILETIME) -> u64 {
     (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)
-}
-
-/// Time since the process was created, from the kernel's own creation stamp.
-/// Measured right after a process joins its job, this is how long it could run
-/// outside the job (an upper bound: it includes the rest of `CreateProcess`).
-pub fn process_age(process: RawHandle) -> io::Result<Duration> {
-    use windows_sys::Win32::Foundation::FILETIME;
-    let zero = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let (mut created, mut exited, mut kernel, mut user, mut now) = (zero, zero, zero, zero, zero);
-    // SAFETY: an invalid handle only makes the call fail; the four out-pointers
-    // are distinct writable FILETIMEs that live for the duration of the call.
-    let ok = unsafe {
-        GetProcessTimes(
-            process as HANDLE,
-            &mut created,
-            &mut exited,
-            &mut kernel,
-            &mut user,
-        )
-    };
-    if ok == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: the out-pointer is a writable FILETIME; the call cannot fail.
-    unsafe { GetSystemTimePreciseAsFileTime(&mut now) };
-    let ticks = filetime_ticks(&now).saturating_sub(filetime_ticks(&created));
-    Ok(Duration::from_nanos(ticks.saturating_mul(100)))
 }
 
 fn raw(handle: &OwnedHandle) -> HANDLE {
@@ -112,43 +83,6 @@ impl Job {
             return Err(io::Error::last_os_error());
         }
         Ok(())
-    }
-
-    /// Assigns a process by PID. Callers must only use this while they still own
-    /// a live handle to that process (or have just taken it from a snapshot), so
-    /// the PID cannot have been recycled for an unrelated process.
-    pub fn assign_pid(&self, pid: u32) -> io::Result<()> {
-        // SAFETY: OpenProcess has no memory preconditions.
-        let handle = unsafe {
-            OpenProcess(
-                PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
-                0,
-                pid,
-            )
-        };
-        if handle.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: a non-null handle from OpenProcess is valid and owned by us.
-        let handle = unsafe { OwnedHandle::from_raw_handle(handle as RawHandle) };
-        self.assign_handle(handle.as_raw_handle())
-    }
-
-    /// Start-up race: portable-pty cannot create the shell suspended, so the shell
-    /// may spawn a child in the short window between `spawn_command` returning and
-    /// the shell joining the job. Children created after the shell is in the job
-    /// inherit it. This walks the process table once, right after the shell was
-    /// assigned, and assigns every descendant that slipped through. It narrows the
-    /// window to the snapshot itself; a child that is created *and* orphaned in
-    /// that gap cannot be found through parent PIDs. Returns the number adopted.
-    pub fn adopt_descendants(&self, root: u32) -> usize {
-        let mut adopted = 0;
-        for pid in descendants(root) {
-            if self.assign_pid(pid).is_ok() {
-                adopted += 1;
-            }
-        }
-        adopted
     }
 
     /// The job handle, borrowed. It stays valid for as long as `self` lives.
@@ -290,14 +224,15 @@ pub fn current_thread_cpu() -> Duration {
 }
 
 /// One row of a process table snapshot.
+#[cfg(test)]
 pub struct ProcessEntry {
     pub pid: u32,
     pub parent: u32,
-    #[cfg(test)]
     pub name: String,
 }
 
 /// Every process in the system according to one ToolHelp snapshot.
+#[cfg(test)]
 pub fn process_table() -> Vec<ProcessEntry> {
     // SAFETY: no preconditions; the result is checked below.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
@@ -316,7 +251,6 @@ pub fn process_table() -> Vec<ProcessEntry> {
         table.push(ProcessEntry {
             pid: entry.th32ProcessID,
             parent: entry.th32ParentProcessID,
-            #[cfg(test)]
             name: {
                 let name = &entry.szExeFile;
                 let length = name.iter().position(|&c| c == 0).unwrap_or(name.len());
@@ -327,27 +261,6 @@ pub fn process_table() -> Vec<ProcessEntry> {
         more = unsafe { Process32NextW(raw(&snapshot), &mut entry) } != 0;
     }
     table
-}
-
-/// Every transitive child of `root` according to one ToolHelp snapshot.
-fn descendants(root: u32) -> Vec<u32> {
-    let table: Vec<_> = process_table()
-        .into_iter()
-        .map(|e| (e.pid, e.parent))
-        .collect();
-    let mut found = vec![root];
-    let mut index = 0;
-    while index < found.len() {
-        let parent = found[index];
-        for &(pid, ppid) in &table {
-            if ppid == parent && pid != root && !found.contains(&pid) {
-                found.push(pid);
-            }
-        }
-        index += 1;
-    }
-    found.remove(0);
-    found
 }
 
 /// Kernel creation stamp of a live process (100 ns ticks), or `None` if it is gone.

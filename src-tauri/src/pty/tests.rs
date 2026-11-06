@@ -29,10 +29,6 @@ const AWKWARD: &[&str] = &[
     "\t tab",
 ];
 
-fn winpty() -> bool {
-    active_kind() == Kind::WinPty
-}
-
 #[test]
 fn quoted_arguments_read_back_unchanged_through_command_line_to_argv() {
     let command = ShellCommand {
@@ -102,15 +98,6 @@ fn environment_block_is_sorted_ignoring_case_and_overrides_by_name() {
 }
 
 #[test]
-fn only_legacy_selects_the_old_backend() {
-    assert_eq!(parse_kind(None), Kind::WinPty);
-    assert_eq!(parse_kind(Some("")), Kind::WinPty);
-    assert_eq!(parse_kind(Some("winpty")), Kind::WinPty);
-    assert_eq!(parse_kind(Some(" Legacy ")), Kind::Legacy);
-    assert_eq!(parse_kind(Some("legacy-ish")), Kind::WinPty);
-}
-
-#[test]
 fn the_job_list_makes_a_process_a_member_before_its_first_instruction() {
     let job = Job::new().unwrap();
     let program = std::env::var_os("SystemRoot")
@@ -158,7 +145,7 @@ fn wait_exit(engine: &Engine, id: &str) {
 }
 
 /// A working directory and arguments full of characters that need quoting reach
-/// the shell intact, on both backends and in both shells.
+/// the shell intact, in both shells.
 #[test]
 fn awkward_directories_and_arguments_reach_the_shell_intact() {
     let directory = std::env::temp_dir().join(format!(
@@ -199,10 +186,7 @@ fn awkward_directories_and_arguments_reach_the_shell_intact() {
         .unwrap();
     wait_exit(&engine, &session.id);
     let seen = wait_for_text(&output, "x&y", 10);
-    if winpty() {
-        // portable-pty escapes the quotes as \" (the bug the cmd rule fixes).
-        assert!(seen.contains("\"two words\""), "{seen}");
-    }
+    assert!(seen.contains("\"two words\""), "{seen}");
     assert!(seen.contains(&path), "{seen}");
     engine.shutdown();
     let _ = std::fs::remove_dir_all(directory);
@@ -240,18 +224,13 @@ fn a_child_started_on_the_first_line_is_in_the_job() {
     let tree = engine.tree_usage(&session.id).expect("session has a job");
     assert!(tree.pids.contains(&child), "{child} not in {:?}", tree.pids);
     assert!(tree.pids.contains(&session.pid.unwrap()));
-    if winpty() {
-        assert_eq!(engine.start_path(&session.id), Some(StartPath::JobList));
-        assert_eq!(engine.outside_job(&session.id), Some(Duration::ZERO));
-    }
+    assert_eq!(engine.start_path(&session.id), Some(StartPath::JobList));
+    assert_eq!(engine.outside_job(&session.id), Some(Duration::ZERO));
     engine.shutdown();
 }
 
 #[test]
 fn the_suspended_fallback_also_starts_inside_the_job() {
-    if !winpty() {
-        return;
-    }
     win::FORCE_SUSPENDED.store(true, std::sync::atomic::Ordering::SeqCst);
     let (engine, output) = recording_engine();
     let root = std::env::temp_dir().to_string_lossy().into_owned();
@@ -281,9 +260,6 @@ fn my_console_hosts() -> Vec<String> {
 /// never loaded: the session works and its host is the system conhost.exe.
 #[test]
 fn a_conpty_dll_on_path_is_never_used() {
-    if !winpty() {
-        return;
-    }
     let folder = std::env::temp_dir().join(format!("oluza-fake-conpty-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&folder).unwrap();
     let wezterm = std::path::Path::new(r"C:\Program Files\WezTerm");
@@ -313,12 +289,9 @@ fn a_conpty_dll_on_path_is_never_used() {
 }
 
 /// Without PSEUDOCONSOLE_INHERIT_CURSOR the console never asks where the cursor
-/// is, so the engine does not need to answer for it (StartupCursor is legacy only).
+/// is, so the engine does not need to answer for it.
 #[test]
 fn the_pseudo_console_sends_no_cursor_query() {
-    if !winpty() {
-        return;
-    }
     for shell in [Shell::Powershell, Shell::Cmd] {
         let (engine, output) = recording_engine();
         let root = std::env::temp_dir().to_string_lossy().into_owned();

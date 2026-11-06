@@ -1,5 +1,5 @@
-//! The Windows pseudo console used directly, the default backend. Every `unsafe`
-//! block of the pseudo-console layer is in this file, and every handle it creates
+//! The Windows pseudo console used directly. Every `unsafe` block of the
+//! pseudo-console layer is in this file, and every handle it creates
 //! is owned by an RAII wrapper (`OwnedHandle`, [`PseudoConsole`], [`AttributeList`]).
 //!
 //! - `CreatePseudoConsole`, `ResizePseudoConsole` and `ClosePseudoConsole` are
@@ -424,7 +424,6 @@ impl PtyBackend for WinPty {
             outside_job: job.is_some().then_some(Duration::ZERO),
             job,
             start,
-            answers_cursor_query: false,
         })
     }
 }
@@ -529,12 +528,4 @@ pub fn wait_exit_or_wake(process: &OwnedHandle, wake: &WakeEvent) -> io::Result<
         result if result == WAIT_OBJECT_0 + 1 => Ok(Woke::Woken),
         _ => Err(io::Error::last_os_error()),
     }
-}
-
-/// A new handle to the same process, for a thread that waits on it while the
-/// session (and the original handle) may be dropped at any time.
-pub fn duplicate_process_handle(process: RawHandle) -> io::Result<OwnedHandle> {
-    // SAFETY: callers pass a handle they own and keep open for this call; the
-    // borrow ends before it returns, and try_clone duplicates it into a new one.
-    unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(process) }.try_clone_to_owned()
 }

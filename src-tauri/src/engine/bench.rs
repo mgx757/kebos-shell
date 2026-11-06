@@ -228,9 +228,6 @@ fn bench_orphans_50_sessions() {
 /// Not a benchmark: WinPty must leave no console host behind at all.
 #[test]
 fn winpty_leaves_no_console_host_after_50_quick_sessions() {
-    if crate::pty::active_kind() != crate::pty::Kind::WinPty {
-        return;
-    }
     let (left, _) = open_and_close_50_in_a_helper();
     assert_eq!(left, 0, "console hosts were left behind");
 }

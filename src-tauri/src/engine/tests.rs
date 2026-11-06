@@ -331,13 +331,11 @@ fn killing_the_app_process_ends_shell_and_grandchild() {
     }
     let _ = std::fs::remove_file(file);
     // On the kernel32 pseudo console the host goes away with the app.
-    if crate::pty::active_kind() == crate::pty::Kind::WinPty {
-        assert!(!hosts.is_empty(), "the helper had no console host to check");
-        assert!(
-            left.is_empty(),
-            "console hosts outlived the killed app: {left:?}"
-        );
-    }
+    assert!(!hosts.is_empty(), "the helper had no console host to check");
+    assert!(
+        left.is_empty(),
+        "console hosts outlived the killed app: {left:?}"
+    );
 }
 
 /// PIDs of conhost/OpenConsole processes started by `parent`.
@@ -370,29 +368,6 @@ fn an_already_exited_grandchild_does_not_fail_stop() {
     }
     assert_eq!(engine.list()[0].status, SessionStatus::Exited);
     engine.shutdown();
-}
-
-#[test]
-fn startup_race_adoption_is_fast() {
-    // Measures the window between spawn_command returning and containment finishing.
-    let engine = Engine::new(Arc::new(|_| {}));
-    let root = std::env::temp_dir().to_string_lossy().into_owned();
-    let mut worst = Duration::ZERO;
-    for _ in 0..5 {
-        let started = std::time::Instant::now();
-        let session = engine
-            .spawn(
-                Shell::Cmd,
-                &root,
-                Some("ping -n 30 127.0.0.1 >nul"),
-                None,
-                None,
-            )
-            .unwrap();
-        worst = worst.max(started.elapsed());
-        engine.close(&session.id).unwrap();
-    }
-    println!("spawn + containment worst case over 5 runs: {worst:?}");
 }
 
 fn status_of(engine: &Engine, id: &str) -> Option<SessionStatus> {

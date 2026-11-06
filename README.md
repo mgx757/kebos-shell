@@ -76,8 +76,6 @@ OLUZA Shell has its own thin layer over the Windows pseudo console (`src-tauri/s
 
 **The WezTerm finding.** Until 0.2.1 sessions ran on `portable-pty`, which prefers any `conpty.dll` it finds on the DLL search path. WezTerm puts `C:\Program Files\WezTerm` (with its own `conpty.dll` and `OpenConsole.exe`) on `PATH`, so on such a machine every session ran on WezTerm's console host. A session closed within a few hundred milliseconds of starting sometimes left that `OpenConsole.exe` running after its parent was gone, using a full CPU core until it was ended in Task Manager. The benchmark in `docs/bench/` counted 1 such orphan per 50 quick sessions; every `test:core` run left 4–7. The kernel32 layer never loads a `conpty.dll`. A test puts one on `PATH` and checks that the session still works, that the module is not loaded and that no `OpenConsole.exe` starts. The benchmark now counts zero orphans.
 
-**Escape hatch.** Set `OLUZA_SHELL_PTY=legacy` before starting the app to run sessions on the 0.2.1 `portable-pty` code instead. It is read once at start-up, and the diagnostics log says which backend is active (`pseudo console backend`). The elevated host always uses the built-in layer and ignores this variable, because its environment comes from the unelevated user. The legacy backend will be removed in 0.3 unless a problem needs it.
-
 
 Terminal output history is limited to 512 KiB per process in Rust and 5,000 scrollback lines in xterm. History is held in memory, trimmed when full, and replayed using sequence numbers to avoid duplicate or missed startup output. Restarting a project starts a new in-memory history. Terminal sessions are not restored after application exit. Project definitions persist. Writes use a temporary file and rename; malformed saved JSON is preserved and further writes are blocked until it is repaired.
 
@@ -105,8 +103,6 @@ npm run test:core
 npm run test:unit
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 ```
-
-Run `test:core` a second time with `OLUZA_SHELL_PTY=legacy` set to cover the old backend (CI runs both).
 
 **Benchmarks.** `npm run bench:core` (engine, no UI) and `npm run bench:ui` (the debug app, prerequisites as for the smoke test; it starts Vite if needed) run each benchmark 3 times and print the medians; add `--out docs/bench/<file>.json` to save them. See [docs/bench/README.md](docs/bench/README.md) for what each one measures and the before-and-after table.
 
@@ -159,15 +155,14 @@ src-tauri/src/
   app.rs                   AppState and the work behind each command; per-project locks
   engine/mod.rs            Engine: the process map and the public session API
   engine/process.rs        A session's pseudo console, child, stop paths and helper threads
-  engine/output.rs         Bounded output history, the output stream (batching, flow
-                           control) and the legacy start-up cursor reply
+  engine/output.rs         Bounded output history and the output stream (batching, flow
+                           control)
   engine/bench.rs          Engine benchmarks (npm run bench:core)
   engine/shells.rs         PowerShell and CMD programs and arguments
-  pty/mod.rs               PtyBackend trait, backend choice, command-line quoting,
+  pty/mod.rs               PtyBackend trait, command-line quoting,
                            environment block
   pty/win.rs               Kernel32 pseudo console and job-list process start (all of
                            this layer's unsafe code)
-  pty/legacy.rs            The 0.2.1 portable-pty backend (OLUZA_SHELL_PTY=legacy, until 0.3)
   error.rs                 AppError and its closed list of codes
   diagnostics.rs           Daily diagnostics log, retention and panic hook
   threads.rs               Background threads whose panics are caught and reported

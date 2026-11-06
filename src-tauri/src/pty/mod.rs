@@ -1,13 +1,6 @@
 //! Pseudo consoles: everything the engine needs from one, behind [`PtyBackend`].
-//!
-//! - [`win::WinPty`] (the default) drives the Windows pseudo console straight from
-//!   kernel32 and starts the shell inside its Job Object.
-//! - [`legacy::LegacyPty`] is the portable-pty code of 0.2.1, unchanged, selected
-//!   with `OLUZA_SHELL_PTY=legacy`.
-//!
-//! TODO(0.3): remove `LegacyPty`, the `portable-pty` dependency and the
-//! `OLUZA_SHELL_PTY` switch if 0.2.2 shipped without a regression that needed them.
-mod legacy;
+//! [`win::WinPty`] drives the Windows pseudo console straight from kernel32 and
+//! starts the shell inside its Job Object.
 #[cfg(test)]
 #[cfg(windows)]
 mod tests;
@@ -22,7 +15,6 @@ use std::{
     ffi::OsString,
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    sync::OnceLock,
     time::Duration,
 };
 
@@ -56,8 +48,6 @@ pub enum StartPath {
     JobList,
     /// Created suspended, assigned, then resumed: no instruction ran outside the job.
     Suspended,
-    /// Assigned after it had started (portable-pty): it ran briefly outside the job.
-    AssignedAfterStart,
     /// No Job Object: best-effort cleanup.
     Uncontained,
 }
@@ -91,9 +81,6 @@ pub struct Spawned {
     pub start: StartPath,
     /// How long the shell ran before it joined its job (zero when it never did).
     pub outside_job: Option<Duration>,
-    /// The console asks for the cursor position once at start-up and waits for an
-    /// answer (portable-pty passes `PSEUDOCONSOLE_INHERIT_CURSOR`).
-    pub answers_cursor_query: bool,
 }
 
 pub trait PtyBackend: Send + Sync {
@@ -102,43 +89,32 @@ pub trait PtyBackend: Send + Sync {
     fn spawn(&self, command: &ShellCommand, directory: &Path, size: Size) -> AppResult<Spawned>;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    WinPty,
-    Legacy,
-}
-
-static ACTIVE: OnceLock<Kind> = OnceLock::new();
-
-/// The value of `OLUZA_SHELL_PTY` that selects a backend. Anything but `legacy`
-/// (in any case) selects the default.
-pub fn parse_kind(value: Option<&str>) -> Kind {
-    match value {
-        Some(value) if value.trim().eq_ignore_ascii_case("legacy") && cfg!(windows) => Kind::Legacy,
-        _ if cfg!(windows) => Kind::WinPty,
-        _ => Kind::Legacy,
-    }
-}
-
-/// The active backend. `OLUZA_SHELL_PTY` is read once, the first time this runs.
-pub fn active_kind() -> Kind {
-    *ACTIVE.get_or_init(|| parse_kind(std::env::var("OLUZA_SHELL_PTY").ok().as_deref()))
-}
-
-/// Used by the elevated host before anything else runs. Its environment comes
-/// from the unelevated user, so it never lets that choose code for an elevated
-/// process: portable-pty would load a `conpty.dll` found on the user's PATH.
-/// Returns false if another backend had somehow been chosen already.
-pub fn require_winpty() -> bool {
-    *ACTIVE.get_or_init(|| Kind::WinPty) == Kind::WinPty
-}
-
+#[cfg(windows)]
 pub fn active() -> &'static dyn PtyBackend {
-    match active_kind() {
-        #[cfg(windows)]
-        Kind::WinPty => &win::WinPty,
-        _ => &legacy::LegacyPty,
+    &win::WinPty
+}
+
+/// Sessions need the Windows pseudo console.
+#[cfg(not(windows))]
+struct Unsupported;
+
+#[cfg(not(windows))]
+impl PtyBackend for Unsupported {
+    fn name(&self) -> &'static str {
+        "none (Windows only)"
     }
+
+    fn spawn(&self, command: &ShellCommand, _: &Path, _: Size) -> AppResult<Spawned> {
+        Err(crate::error::AppError::io(format!(
+            "Cannot start {}: terminal sessions require Windows.",
+            command.label
+        )))
+    }
+}
+
+#[cfg(not(windows))]
+pub fn active() -> &'static dyn PtyBackend {
+    &Unsupported
 }
 
 /// Appends `arg` quoted so that `CommandLineToArgvW` (and the MSVC C runtime)

@@ -7,12 +7,6 @@ on:
 jobs:
   build:
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # TODO(0.3): drop "legacy" together with the portable-pty backend.
-        pty: [winpty, legacy]
-    name: build (${{ matrix.pty }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,5 +37,3 @@ jobs:
         run: npm run test:unit
       - name: Core tests
         run: npm run test:core
-        env:
-          OLUZA_SHELL_PTY: ${{ matrix.pty }}
