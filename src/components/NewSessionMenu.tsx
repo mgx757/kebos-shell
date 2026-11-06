@@ -11,11 +11,12 @@ import {
 import { desktop } from '../api';
 import { workspace, useWorkspace } from '../workspace';
 import type { Layout, Permission, Shell } from '../types';
+import { shellLabel } from '../types';
 import { Kbd, ShellIcon } from './ui';
 
 export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
-  const { layout, creating, info } = useWorkspace();
-  const [shell, setShell] = useState<Shell>('powershell');
+  const { layout, creating, info, settings } = useWorkspace();
+  const [shell, setShell] = useState<Shell>(settings.defaultShell);
   const [permission, setPermission] = useState<Permission>('user');
   const [menuLeft, setMenuLeft] = useState(80);
   const ref = useRef<HTMLDivElement>(null);
@@ -159,7 +160,8 @@ export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
         </button>
         {desktop ? (
           <span className="menu-hint">
-            <Kbd>Ctrl Shift T</Kbd> opens PowerShell directly
+            <Kbd>Ctrl Shift T</Kbd> opens {shellLabel(settings.defaultShell)}{' '}
+            directly
           </span>
         ) : (
           <span className="menu-hint">Available in the Windows desktop app</span>

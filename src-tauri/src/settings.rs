@@ -1,0 +1,293 @@
+//! `settings.json`: the user's preferences. The file follows the same rules as
+//! `projects.json`: it is versioned, a corrupt file or one from a newer app is
+//! preserved and never written, and the defaults apply until it is repaired.
+use crate::{
+    error::{AppError, AppResult},
+    models::Shell,
+    storage::{preserved, write_atomic},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+/// The `settings.json` schema this version reads and writes.
+pub const SCHEMA_VERSION: u32 = 1;
+
+const FONT_SIZE: std::ops::RangeInclusive<u32> = 10..=24;
+const SCROLLBACK: std::ops::RangeInclusive<u32> = 1_000..=100_000;
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Settings {
+    pub font_size: u32,
+    pub scrollback: u32,
+    pub default_shell: Shell,
+    /// An absolute folder, or empty for the user's home.
+    pub default_directory: String,
+    pub load_powershell_profile: bool,
+    pub restore_sessions: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            font_size: 13,
+            scrollback: 5_000,
+            default_shell: Shell::Powershell,
+            default_directory: String::new(),
+            load_powershell_profile: false,
+            restore_sessions: true,
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SettingsFile {
+    schema_version: u32,
+    settings: Settings,
+}
+
+/// Everything but whether the default directory exists right now.
+fn validate_values(settings: &Settings) -> AppResult<()> {
+    if !FONT_SIZE.contains(&settings.font_size) {
+        return Err(AppError::invalid("Font size must be between 10 and 24."));
+    }
+    if !SCROLLBACK.contains(&settings.scrollback) {
+        return Err(AppError::invalid(
+            "Scrollback must be between 1,000 and 100,000 lines.",
+        ));
+    }
+    let directory = &settings.default_directory;
+    if !directory.is_empty() && !Path::new(directory).is_absolute() {
+        return Err(AppError::invalid(
+            "Default directory must be an absolute folder path, or empty.",
+        ));
+    }
+    Ok(())
+}
+
+pub fn validate(settings: &Settings) -> AppResult<()> {
+    validate_values(settings)?;
+    let directory = &settings.default_directory;
+    if !directory.is_empty() && !Path::new(directory).is_dir() {
+        return Err(AppError::invalid(
+            "Default directory must be an existing folder.",
+        ));
+    }
+    Ok(())
+}
+
+fn load(data: &[u8]) -> Result<Settings, String> {
+    let read_error = |e: String| preserved(&format!("Could not read settings.json: {e}."));
+    let value: Value = serde_json::from_slice(data).map_err(|e| read_error(e.to_string()))?;
+    let found = value
+        .get("schemaVersion")
+        .and_then(Value::as_u64)
+        .filter(|&version| version >= 1)
+        .ok_or_else(|| read_error("schemaVersion is missing or invalid".into()))?;
+    if found > u64::from(SCHEMA_VERSION) {
+        return Err(format!(
+            "settings.json was created by a newer version of OLUZA Shell (schema version {found}). The file has been preserved and will not be changed; update OLUZA Shell to edit your settings."
+        ));
+    }
+    let file: SettingsFile =
+        serde_json::from_value(value).map_err(|e| read_error(e.to_string()))?;
+    // A saved folder may be temporarily unavailable, so only its form is checked.
+    validate_values(&file.settings).map_err(|e| read_error(e.message))?;
+    Ok(file.settings)
+}
+
+pub struct SettingsStore {
+    path: PathBuf,
+    pub settings: Settings,
+    pub load_error: Option<String>,
+}
+
+impl SettingsStore {
+    pub fn open(path: PathBuf) -> Self {
+        let mut store = Self {
+            path,
+            settings: Settings::default(),
+            load_error: None,
+        };
+        if !store.path.exists() {
+            return store;
+        }
+        let loaded = fs::read(&store.path)
+            .map_err(|e| preserved(&format!("Could not read settings.json: {e}.")))
+            .and_then(|data| load(&data));
+        match loaded {
+            Ok(settings) => store.settings = settings,
+            Err(error) => {
+                // The text can quote the file; only that it was refused is logged.
+                tracing::warn!("settings.json was preserved and writes are blocked");
+                store.load_error = Some(error);
+            }
+        }
+        store
+    }
+
+    pub fn save(&mut self, mut settings: Settings) -> AppResult<Settings> {
+        settings.default_directory = settings.default_directory.trim().into();
+        validate(&settings)?;
+        if let Some(error) = &self.load_error {
+            return Err(AppError::storage(error.clone()));
+        }
+        let file = SettingsFile {
+            schema_version: SCHEMA_VERSION,
+            settings: settings.clone(),
+        };
+        let data =
+            serde_json::to_vec_pretty(&file).map_err(|e| AppError::storage(e.to_string()))?;
+        write_atomic(&self.path, &data)
+            .map_err(|e| AppError::storage(format!("Cannot save settings: {e}")))?;
+        self.settings = settings;
+        Ok(self.settings.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder() -> PathBuf {
+        let root = std::env::temp_dir().join(format!("oluza-settings-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn a_missing_file_gives_the_documented_defaults_and_writes_nothing() {
+        let root = folder();
+        let file = root.join("settings.json");
+        let store = SettingsStore::open(file.clone());
+        assert_eq!(store.load_error, None);
+        assert_eq!(
+            serde_json::to_value(&store.settings).unwrap(),
+            serde_json::json!({
+                "fontSize": 13,
+                "scrollback": 5000,
+                "defaultShell": "powershell",
+                "defaultDirectory": "",
+                "loadPowershellProfile": false,
+                "restoreSessions": true
+            })
+        );
+        assert!(!file.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn settings_survive_a_reopen() {
+        let root = folder();
+        let file = root.join("settings.json");
+        let mut store = SettingsStore::open(file.clone());
+        let saved = store
+            .save(Settings {
+                font_size: 18,
+                scrollback: 20_000,
+                default_shell: Shell::Cmd,
+                default_directory: format!("  {}  ", root.display()),
+                load_powershell_profile: true,
+                restore_sessions: false,
+            })
+            .unwrap();
+        assert_eq!(saved.default_directory, root.to_string_lossy());
+        assert_eq!(SettingsStore::open(file).settings, saved);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn every_field_is_validated_at_both_ends_of_its_range() {
+        let root = folder();
+        let mut store = SettingsStore::open(root.join("settings.json"));
+        let directory = root.to_string_lossy().into_owned();
+        for (font_size, scrollback, default_directory, valid) in [
+            (10, 1_000, String::new(), true),
+            (24, 100_000, directory.clone(), true),
+            (9, 5_000, String::new(), false),
+            (25, 5_000, String::new(), false),
+            (13, 999, String::new(), false),
+            (13, 100_001, String::new(), false),
+            (13, 5_000, "relative\\folder".to_string(), false),
+            (13, 5_000, format!("{directory}\\missing"), false),
+        ] {
+            let result = store.save(Settings {
+                font_size,
+                scrollback,
+                default_directory: default_directory.clone(),
+                ..Settings::default()
+            });
+            assert_eq!(result.is_ok(), valid, "{font_size} {scrollback}");
+            if let Err(error) = result {
+                assert_eq!(error.code, crate::error::ErrorCode::InvalidInput);
+            }
+        }
+        // An unknown shell or field never reaches validation.
+        for field in [r#""defaultShell":"bash""#, r#""surprise":1"#] {
+            let json = format!(
+                r#"{{"fontSize":13,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,{field}}}"#
+            );
+            assert!(serde_json::from_str::<Settings>(&json).is_err(), "{field}");
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_corrupt_file_is_preserved_and_blocks_writes() {
+        for corrupt in [
+            "{ not json".to_string(),
+            r#"{"schemaVersion":1,"settings":{"fontSize":13}}"#.to_string(),
+            r#"{"settings":{}}"#.to_string(),
+            // Out of range in the file itself.
+            r#"{"schemaVersion":1,"settings":{"fontSize":99,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true}}"#.to_string(),
+        ] {
+            let root = folder();
+            let file = root.join("settings.json");
+            fs::write(&file, &corrupt).unwrap();
+            let mut store = SettingsStore::open(file.clone());
+            let error = store.load_error.clone().expect("refused");
+            assert!(error.contains("has been preserved"), "{error}");
+            assert_eq!(store.settings, Settings::default());
+            let saved = store.save(Settings::default()).unwrap_err();
+            assert_eq!(saved.code, crate::error::ErrorCode::Storage);
+            assert_eq!(fs::read_to_string(&file).unwrap(), corrupt);
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_file_from_a_newer_app_is_preserved_and_never_written() {
+        let root = folder();
+        let file = root.join("settings.json");
+        let newer = r#"{"schemaVersion":2,"settings":{"future":true}}"#;
+        fs::write(&file, newer).unwrap();
+        let mut store = SettingsStore::open(file.clone());
+        assert!(store.load_error.clone().unwrap().contains("newer version"));
+        assert!(store.save(Settings::default()).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), newer);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_default_folder_that_went_away_does_not_refuse_the_file() {
+        let root = folder();
+        let file = root.join("settings.json");
+        let gone = serde_json::to_string(&root.join("gone").to_string_lossy()).unwrap();
+        fs::write(
+            &file,
+            format!(
+                r#"{{"schemaVersion":1,"settings":{{"fontSize":13,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":{gone},"loadPowershellProfile":false,"restoreSessions":true}}}}"#
+            ),
+        )
+        .unwrap();
+        let store = SettingsStore::open(file);
+        assert_eq!(store.load_error, None);
+        assert_eq!(store.settings.default_shell, Shell::Cmd);
+        fs::remove_dir_all(root).unwrap();
+    }
+}

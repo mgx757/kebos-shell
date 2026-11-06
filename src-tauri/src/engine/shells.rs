@@ -1,3 +1,4 @@
+use super::LaunchOptions;
 use crate::{models::Shell, pty::ShellCommand};
 use std::path::PathBuf;
 
@@ -11,11 +12,18 @@ pub(super) fn system_executable(executable: &str) -> PathBuf {
 
 /// The program and arguments for a shell, the same for every backend. How they
 /// become a command line is up to the backend (see `pty::command_line`).
-pub(super) fn shell_command(shell: Shell, command: Option<&str>) -> ShellCommand {
+pub(super) fn shell_command(
+    shell: Shell,
+    command: Option<&str>,
+    options: &LaunchOptions,
+) -> ShellCommand {
     let label = shell.label();
     match shell {
         Shell::Powershell => {
-            let mut args: Vec<String> = vec!["-NoLogo".into(), "-NoProfile".into()];
+            let mut args: Vec<String> = vec!["-NoLogo".into()];
+            if !options.load_profile {
+                args.push("-NoProfile".into());
+            }
             if let Some(command) = command {
                 args.push("-Command".into());
                 args.push(format!("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding; & {{ {command}\n }}; $oluzaCommandSucceeded = $?; if ($null -ne $LASTEXITCODE) {{ exit $LASTEXITCODE }}; if (-not $oluzaCommandSucceeded) {{ exit 1 }}"));

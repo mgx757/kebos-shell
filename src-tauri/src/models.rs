@@ -162,6 +162,7 @@ pub struct AppInfo {
     pub elevated: bool,
     pub platform: String,
     pub storage_error: Option<String>,
+    pub settings_error: Option<String>,
 }
 
 #[derive(Serialize)]

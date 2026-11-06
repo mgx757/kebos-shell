@@ -54,6 +54,7 @@ export default function App() {
   const activeId = state.panes[state.focusedPane];
   const activeSession = sessions.find((s) => s.id === activeId);
   const onTerminal = state.page === 'terminal';
+  const defaultShell = state.settings.defaultShell;
   const measured = state.resources.sampledAt > 0;
   const memoryPercent = state.resources.totalMemory
     ? (state.resources.usedMemory / state.resources.totalMemory) * 100
@@ -84,7 +85,7 @@ export default function App() {
         return;
       if (event.code === 'KeyT') {
         event.preventDefault();
-        void workspace.createSession('powershell');
+        void workspace.createSession(defaultShell);
       }
       if (event.code === 'KeyW' && activeId) {
         event.preventDefault();
@@ -93,7 +94,7 @@ export default function App() {
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
-  }, [activeId]);
+  }, [activeId, defaultShell]);
 
   async function windowAction(action: 'minimize' | 'maximize' | 'close') {
     if (!desktop) return;

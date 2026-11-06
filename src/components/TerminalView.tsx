@@ -5,7 +5,7 @@ import { Check, Copy, Eraser, FolderOpen, X } from 'lucide-react';
 import '@xterm/xterm/css/xterm.css';
 import { api, attachOutput, errorMessage } from '../api';
 import type { OutputAttachment } from '../api';
-import { workspace } from '../workspace';
+import { currentSettings, useWorkspace, workspace } from '../workspace';
 import type { Session } from '../types';
 
 /** Acknowledge written output about this often (flow control, see api.ts). */
@@ -70,6 +70,7 @@ export default function TerminalView({
   replay,
   note,
 }: Props) {
+  const { fontSize, scrollback } = useWorkspace().settings;
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitRef = useRef<(() => void) | null>(null);
@@ -101,10 +102,10 @@ export default function TerminalView({
       cursorStyle: 'bar',
       cursorWidth: 2,
       fontFamily: '"Cascadia Code", "Cascadia Mono", Consolas, monospace',
-      fontSize: 13,
+      fontSize: currentSettings().fontSize,
       lineHeight: 1.35,
       letterSpacing: 0,
-      scrollback: 5000,
+      scrollback: currentSettings().scrollback,
       allowProposedApi: false,
       disableStdin: readOnly,
       theme: terminalTheme,
@@ -239,6 +240,16 @@ export default function TerminalView({
       term.dispose();
     };
   }, [id, readOnly, copy, replay]);
+
+  // Both apply to open terminals at once. A new font size changes how many cells
+  // fit, so the terminal is measured again.
+  useEffect(() => {
+    const term = terminalRef.current;
+    if (!term) return;
+    term.options.fontSize = fontSize;
+    term.options.scrollback = scrollback;
+    fitRef.current?.();
+  }, [fontSize, scrollback]);
 
   useEffect(() => {
     if (shown) {

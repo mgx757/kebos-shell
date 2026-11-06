@@ -7,9 +7,11 @@ import type {
   Project,
   Resources,
   Session,
+  Settings,
   Shell,
   Permission,
 } from './types';
+import { defaultSettings } from './types';
 
 interface WorkspaceState {
   ready: boolean;
@@ -17,6 +19,7 @@ interface WorkspaceState {
   info: AppInfo | null;
   projects: Project[];
   sessions: Session[];
+  settings: Settings;
   resources: Resources;
   page: Page;
   layout: Layout;
@@ -33,6 +36,7 @@ let state: WorkspaceState = {
   info: null,
   projects: [],
   sessions: [],
+  settings: defaultSettings,
   resources: {
     cpu: 0,
     usedMemory: 0,
@@ -53,6 +57,8 @@ const listeners = new Set<() => void>();
 const latestSessions = new Map<string, Session>();
 let initialized = false;
 let toastTimeout: ReturnType<typeof setTimeout> | undefined;
+/** Saves run one at a time, so the last change made is the one that sticks. */
+let settingsChain: Promise<unknown> = Promise.resolve();
 function update(patch: Partial<WorkspaceState>) {
   state = { ...state, ...patch };
   listeners.forEach((fn) => fn());
@@ -98,10 +104,14 @@ export const workspace = {
         },
         (resources) => update({ resources }),
       );
-      const data = await api.bootstrap();
+      const [data, settings] = await Promise.all([
+        api.bootstrap(),
+        api.getSettings(),
+      ]);
       const sessions = data.sessions.map((s) => latestSessions.get(s.id) ?? s);
       update({
         ...data,
+        settings,
         sessions,
         ready: true,
         panes: [
@@ -113,8 +123,10 @@ export const workspace = {
       });
       if (data.info.storageError)
         workspace.notify(data.info.storageError, true);
+      else if (data.info.settingsError)
+        workspace.notify(data.info.settingsError, true);
       if (!sessions.some((s) => !s.projectId))
-        await workspace.createSession('powershell');
+        await workspace.createSession(settings.defaultShell);
     } catch (error) {
       update({ ready: true, fatalError: message(error) });
     }
@@ -181,6 +193,15 @@ export const workspace = {
       workspace.notify(message(error), true);
     }
   },
+  /** Saves one change; rejects with the back end's message if it is refused. */
+  saveSettings(patch: Partial<Settings>) {
+    const saved = settingsChain.then(async () => {
+      const settings = await api.saveSettings({ ...state.settings, ...patch });
+      update({ settings });
+    });
+    settingsChain = saved.catch(() => {});
+    return saved;
+  },
   async saveProject(project: Project) {
     const projects = await api.saveProject(project);
     update({ projects });
@@ -223,6 +244,9 @@ export const workspace = {
     update({ toast: null });
   },
 };
+
+/** The state right now, for code that runs outside a render. */
+export const currentSettings = () => state.settings;
 
 export function useWorkspace() {
   return useSyncExternalStore(

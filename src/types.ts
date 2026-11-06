@@ -80,7 +80,25 @@ export interface AppInfo {
   elevated: boolean;
   platform: string;
   storageError: string | null;
+  settingsError: string | null;
 }
+/** `settings.json`; ranges are enforced by the back end. */
+export interface Settings {
+  fontSize: number;
+  scrollback: number;
+  defaultShell: Shell;
+  defaultDirectory: string;
+  loadPowershellProfile: boolean;
+  restoreSessions: boolean;
+}
+export const defaultSettings: Settings = {
+  fontSize: 13,
+  scrollback: 5000,
+  defaultShell: 'powershell',
+  defaultDirectory: '',
+  loadPowershellProfile: false,
+  restoreSessions: true,
+};
 export interface Bootstrap {
   info: AppInfo;
   projects: Project[];

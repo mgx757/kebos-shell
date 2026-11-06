@@ -1,7 +1,7 @@
 //! Application state and the work behind each Tauri command. Nothing here uses
 //! Tauri types, so every command's error paths can be tested directly.
 use crate::{
-    engine::{Engine, EventSink, FrameSink},
+    engine::{Engine, EventSink, FrameSink, LaunchOptions},
     error::{AppError, AppResult, ErrorCode},
     logs::{LogContents, LogStore, RunLogInfo},
     models::{
@@ -10,6 +10,7 @@ use crate::{
     },
     restart::{Host, Policy, Supervisor},
     security,
+    settings::{Settings, SettingsStore},
     storage::{self, ProjectStore},
 };
 use parking_lot::Mutex;
@@ -22,6 +23,7 @@ use std::{
 pub struct AppState {
     pub engine: Arc<Engine>,
     store: Mutex<ProjectStore>,
+    settings: Mutex<SettingsStore>,
     logs: Arc<LogStore>,
     supervisor: Arc<Supervisor>,
     pub resources: Arc<Mutex<ResourceSnapshot>>,
@@ -51,10 +53,12 @@ impl AppState {
         logs.recover_and_prune();
         let engine = Engine::with_logs(sink, logs.clone());
         let store = ProjectStore::open(data.join("projects.json"))?;
+        let settings = SettingsStore::open(data.join("settings.json"));
         let supervisor = Supervisor::install(&engine, policy);
         let state = Arc::new(Self {
             engine,
             store: Mutex::new(store),
+            settings: Mutex::new(settings),
             logs,
             supervisor: supervisor.clone(),
             resources: Arc::new(Mutex::new(ResourceSnapshot::default())),
@@ -86,10 +90,29 @@ impl AppState {
                 elevated: security::is_elevated(),
                 platform: "Windows / ConPTY".into(),
                 storage_error: store.load_error.clone(),
+                settings_error: self.settings.lock().load_error.clone(),
             },
             projects: store.projects.clone(),
             sessions: self.engine.list(),
             resources: self.resources.lock().clone(),
+        }
+    }
+
+    pub fn get_settings(&self) -> Settings {
+        self.settings.lock().settings.clone()
+    }
+
+    pub fn save_settings(&self, settings: Settings) -> AppResult<Settings> {
+        self.settings.lock().save(settings)
+    }
+
+    /// Where a new session starts: the default folder if it exists, or home.
+    fn new_session_directory(&self, settings: &Settings) -> String {
+        let directory = &settings.default_directory;
+        if !directory.is_empty() && Path::new(directory).is_dir() {
+            directory.clone()
+        } else {
+            self.home.clone()
         }
     }
 
@@ -99,17 +122,22 @@ impl AppState {
         permission: &str,
         directory: Option<String>,
     ) -> AppResult<SessionInfo> {
-        let directory = directory.unwrap_or_else(|| self.home.clone());
+        let settings = self.get_settings();
+        let directory = directory.unwrap_or_else(|| self.new_session_directory(&settings));
+        let options = LaunchOptions {
+            load_profile: settings.load_powershell_profile,
+        };
         if security::check_permission(permission)? == Permission::Administrator {
             #[cfg(windows)]
-            return self.engine.spawn_elevated(shell, &directory);
+            return self.engine.spawn_elevated(shell, &directory, &options);
             #[cfg(not(windows))]
             return Err(AppError::new(
                 ErrorCode::PermissionUnavailable,
                 "Administrator sessions require Windows.",
             ));
         }
-        self.engine.spawn(shell, &directory, None, None, None)
+        self.engine
+            .spawn_with(shell, &directory, None, None, None, &options)
     }
 
     pub fn close_session(&self, id: &str) -> AppResult<()> {

@@ -670,3 +670,13 @@ fn a_detached_session_is_never_throttled() {
     }
     engine.shutdown();
 }
+
+/// The profile switch is exactly the -NoProfile flag, in both directions.
+#[test]
+fn powershell_loads_a_profile_only_when_asked() {
+    let flags = |load_profile| {
+        super::shells::shell_command(Shell::Powershell, None, &LaunchOptions { load_profile }).args
+    };
+    assert!(flags(false).iter().any(|a| a == "-NoProfile"));
+    assert!(!flags(true).iter().any(|a| a == "-NoProfile"));
+}

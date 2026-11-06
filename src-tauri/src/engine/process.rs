@@ -1,7 +1,7 @@
 use super::{
     output::{OutputBuffer, OutputStream},
     shells::shell_command,
-    Engine, EngineEvent, EventSink, ExitEvent,
+    Engine, EngineEvent, EventSink, ExitEvent, LaunchOptions,
 };
 use crate::{
     error::{AppError, AppResult, ErrorCode},
@@ -97,9 +97,14 @@ struct Local {
 
 /// Opens a pseudo console on the active backend and starts the shell in
 /// `directory`, contained in a job.
-pub(super) fn open(shell: Shell, directory: &Path, command: Option<&str>) -> AppResult<Spawned> {
+pub(super) fn open(
+    shell: Shell,
+    directory: &Path,
+    command: Option<&str>,
+    options: &LaunchOptions,
+) -> AppResult<Spawned> {
     pty::active().spawn(
-        &shell_command(shell, command),
+        &shell_command(shell, command, options),
         directory,
         Size {
             cols: 120,

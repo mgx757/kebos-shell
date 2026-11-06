@@ -310,3 +310,30 @@ fn stop_during_a_restart_backoff_still_cancels_the_restart() {
     assert_eq!(sessions[0].id, first.id);
     assert_eq!(sessions[0].restart_state, crate::models::RestartState::Idle);
 }
+
+#[test]
+fn new_sessions_start_in_the_default_folder_and_fall_back_to_home() {
+    let root = std::env::temp_dir().join(format!("oluza-default-{}", uuid::Uuid::new_v4()));
+    let (data, folder) = (root.join("data"), root.join("work"));
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    let home = std::env::temp_dir().to_string_lossy().into_owned();
+    let state = AppState::open(&data, home.clone(), Arc::new(|_| {})).unwrap();
+    let session = state.create_session(Shell::Cmd, "user", None).unwrap();
+    assert_eq!(session.directory, home);
+    state.close_session(&session.id).unwrap();
+
+    let mut settings = state.get_settings();
+    settings.default_directory = folder.to_string_lossy().into();
+    state.save_settings(settings).unwrap();
+    let session = state.create_session(Shell::Cmd, "user", None).unwrap();
+    assert_eq!(session.directory, folder.to_string_lossy());
+    state.close_session(&session.id).unwrap();
+
+    // The folder went away after it was saved.
+    std::fs::remove_dir_all(&folder).unwrap();
+    let session = state.create_session(Shell::Cmd, "user", None).unwrap();
+    assert_eq!(session.directory, home);
+    state.engine.shutdown();
+    let _ = std::fs::remove_dir_all(root);
+}

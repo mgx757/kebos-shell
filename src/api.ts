@@ -8,6 +8,7 @@ import type {
   ProjectLogRun,
   Resources,
   Session,
+  Settings,
   Shell,
   Permission,
 } from './types';
@@ -33,6 +34,9 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
 
 export const api = {
   bootstrap: () => call<Bootstrap>('bootstrap'),
+  getSettings: () => call<Settings>('get_settings'),
+  saveSettings: (settings: Settings) =>
+    call<Settings>('save_settings', { settings }),
   createSession: (shell: Shell, permission: Permission = 'user') =>
     call<Session>('create_session', {
       shell,

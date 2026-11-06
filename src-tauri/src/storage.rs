@@ -56,7 +56,7 @@ struct Loaded {
     upgrade_from: Option<u32>,
 }
 
-fn preserved(reason: &str) -> String {
+pub(crate) fn preserved(reason: &str) -> String {
     format!("{reason} The file has been preserved; repair it and restart the app.")
 }
 
@@ -89,6 +89,16 @@ fn load(data: &[u8]) -> Result<Loaded, String> {
         projects: file.projects,
         upgrade_from: (found < SCHEMA_VERSION).then_some(found),
     })
+}
+
+/// Writes through a temporary file and a rename, so a crash leaves the old file.
+pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let temp = path.with_extension("json.tmp");
+    let mut file = fs::File::create(&temp)?;
+    file.write_all(data).and_then(|_| file.sync_all())?;
+    drop(file);
+    // Rust's Windows rename uses MoveFileExW(REPLACE_EXISTING).
+    fs::rename(&temp, path)
 }
 
 pub struct ProjectStore {
@@ -209,16 +219,8 @@ impl ProjectStore {
         };
         let data =
             serde_json::to_vec_pretty(&file).map_err(|e| AppError::storage(e.to_string()))?;
-        let temp = self.path.with_extension("json.tmp");
-        let mut file = fs::File::create(&temp)
-            .map_err(|e| AppError::storage(format!("Cannot save projects: {e}")))?;
-        file.write_all(&data)
-            .and_then(|_| file.sync_all())
-            .map_err(|e| AppError::storage(e.to_string()))?;
-        drop(file);
-        // Rust's Windows rename uses MoveFileExW(REPLACE_EXISTING).
-        fs::rename(&temp, &self.path)
-            .map_err(|e| AppError::storage(format!("Cannot replace projects.json: {e}")))
+        write_atomic(&self.path, &data)
+            .map_err(|e| AppError::storage(format!("Cannot save projects: {e}")))
     }
 
     pub fn save(&mut self, mut project: Project) -> AppResult<Vec<Project>> {

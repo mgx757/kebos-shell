@@ -2,7 +2,7 @@
 //! ConPTY host. A private, local, SID-restricted pipe carries bounded frames.
 //! Both peers verify live process handles, image paths and account identity.
 use crate::{
-    engine::{Engine, EngineEvent},
+    engine::{Engine, EngineEvent, LaunchOptions},
     models::{SessionInfo, SessionStatus, Shell},
 };
 use parking_lot::{Condvar, Mutex};
@@ -58,6 +58,7 @@ enum Request {
         nonce: String,
         shell: Shell,
         directory: String,
+        load_profile: bool,
     },
     Input {
         data: String,
@@ -285,6 +286,7 @@ fn launch_uac(nonce: &str) -> Result<OwnedHandle, String> {
 pub fn start(
     shell: Shell,
     directory: String,
+    options: LaunchOptions,
     on_event: Arc<dyn Fn(RemoteEvent) + Send + Sync>,
 ) -> Result<(SessionInfo, RemoteControl), String> {
     let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
@@ -321,7 +323,7 @@ pub fn start(
                     Response::Hello { nonce: peer_nonce, version } if nonce == peer_nonce && version == env!("CARGO_PKG_VERSION") => {},
                     _ => return Err("Invalid elevation handshake.".into()),
                 }
-                send(&mut server, &Request::Init { nonce, shell, directory }).await?;
+                send(&mut server, &Request::Init { nonce, shell, directory, load_profile: options.load_profile }).await?;
                 let info = match tokio::time::timeout(TIMEOUT, receive::<Response>(&mut server)).await.map_err(|_| "Elevated shell startup timed out.")?? {
                     Response::Ready { session } => session,
                     Response::Error { message } => return Err(message),
@@ -412,14 +414,14 @@ pub fn run_if_requested() -> Option<i32> {
             let mut server_pid = 0;
             if unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle() as _, &mut server_pid) } == 0 || server_pid != parent_pid || unsafe { WaitForSingleObject(raw(&parent), 0) } != 258 { return Err("The elevation pipe does not belong to the live parent process.".into()); }
             send(&mut pipe, &Response::Hello { nonce: args[2].clone(), version: env!("CARGO_PKG_VERSION").into() }).await?;
-            let (shell, directory) = match tokio::time::timeout(TIMEOUT, receive::<Request>(&mut pipe)).await.map_err(|_| "Parent handshake timed out.")?? {
-                Request::Init { nonce, shell, directory } if nonce == args[2] => (shell, directory),
+            let (shell, directory, options) = match tokio::time::timeout(TIMEOUT, receive::<Request>(&mut pipe)).await.map_err(|_| "Parent handshake timed out.")?? {
+                Request::Init { nonce, shell, directory, load_profile } if nonce == args[2] => (shell, directory, LaunchOptions { load_profile }),
                 _ => return Err("Invalid parent handshake.".into()),
             };
             let (events_tx, mut events_rx) = mpsc::channel(64);
             let engine = Engine::new(Arc::new(move |event| { let _ = events_tx.blocking_send(event); }));
             let owned_engine = engine.clone();
-            let session = tokio::task::spawn_blocking(move || owned_engine.spawn(shell, &directory, None, None, None)).await.map_err(|e| e.to_string())?;
+            let session = tokio::task::spawn_blocking(move || owned_engine.spawn_with(shell, &directory, None, None, None, &options)).await.map_err(|e| e.to_string())?;
             let session = match session {
                 Ok(session) => session,
                 Err(error) => { let message = error.message; send(&mut pipe, &Response::Error { message: message.clone() }).await?; return Err(message); }

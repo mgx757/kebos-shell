@@ -53,6 +53,13 @@ pub enum EngineEvent {
 }
 pub type EventSink = Arc<dyn Fn(EngineEvent) + Send + Sync>;
 
+/// How a session's shell is started, beyond the shell and its folder.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LaunchOptions {
+    /// Load the user's PowerShell profile (PowerShell starts without it otherwise).
+    pub load_profile: bool,
+}
+
 pub struct TreeUsage {
     pub pids: Vec<u32>,
     pub cpu_time: std::time::Duration,
@@ -199,6 +206,25 @@ impl Engine {
         project_id: Option<String>,
         name: Option<String>,
     ) -> AppResult<SessionInfo> {
+        self.spawn_with(
+            shell,
+            directory,
+            command,
+            project_id,
+            name,
+            &LaunchOptions::default(),
+        )
+    }
+
+    pub fn spawn_with(
+        self: &Arc<Self>,
+        shell: Shell,
+        directory: &str,
+        command: Option<&str>,
+        project_id: Option<String>,
+        name: Option<String>,
+        options: &LaunchOptions,
+    ) -> AppResult<SessionInfo> {
         if self.shutting_down.load(Ordering::Relaxed) {
             return Err(AppError::new(
                 ErrorCode::ShuttingDown,
@@ -224,7 +250,7 @@ impl Engine {
                 "The limit of 32 running processes has been reached. Close a session first.",
             ));
         }
-        let pty = process::open(shell, path, command)?;
+        let pty = process::open(shell, path, command, options)?;
         let sequence = self.counter.fetch_add(1, Ordering::Relaxed) + 1;
         let info = SessionInfo {
             id: uuid::Uuid::new_v4().to_string(),
@@ -302,6 +328,7 @@ impl Engine {
         self: &Arc<Self>,
         shell: Shell,
         directory: &str,
+        options: &LaunchOptions,
     ) -> AppResult<SessionInfo> {
         use crate::admin::RemoteEvent;
         if self.shutting_down.load(Ordering::SeqCst) {
@@ -353,6 +380,7 @@ impl Engine {
             let (verified, remote) = crate::admin::start(
                 shell,
                 directory.into(),
+                options.clone(),
                 Arc::new(move |event| match event {
                     RemoteEvent::Output(bytes) => target.publish(&sink, &bytes),
                     RemoteEvent::Error(message) => {

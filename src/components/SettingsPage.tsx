@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { open } from '@tauri-apps/plugin-dialog';
 import {
   CheckCircle2,
   FileText,
@@ -8,8 +10,202 @@ import {
   ShieldOff,
 } from 'lucide-react';
 import { api, desktop, errorMessage } from '../api';
+import type { Settings, Shell } from '../types';
+import { shellLabel } from '../types';
 import { useWorkspace, workspace } from '../workspace';
-import { Badge, BrandMark } from './ui';
+import { Badge, BrandMark, Switch } from './ui';
+
+/** A number that saves as soon as it is in range, so changes apply live. */
+function NumberSetting({
+  id,
+  value,
+  min,
+  max,
+  step,
+  onSave,
+}: {
+  id: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onSave: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  const [editing, setEditing] = useState(false);
+  return (
+    <input
+      id={id}
+      className="setting-number"
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max}
+      step={step}
+      value={editing ? draft : value}
+      onFocus={() => {
+        setDraft(String(value));
+        setEditing(true);
+      }}
+      onChange={(event) => {
+        setDraft(event.target.value);
+        const next = Number(event.target.value);
+        if (Number.isInteger(next) && next >= min && next <= max) onSave(next);
+      }}
+      onBlur={() => {
+        setEditing(false);
+        const next = Number(draft);
+        // Out of range: the back end's message says what is allowed.
+        if (draft !== '' && !(next >= min && next <= max)) onSave(next);
+      }}
+    />
+  );
+}
+
+function TerminalSettings() {
+  const { settings } = useWorkspace();
+  const [error, setError] = useState<string | null>(null);
+  const [directory, setDirectory] = useState(settings.defaultDirectory);
+  function save(patch: Partial<Settings>) {
+    setError(null);
+    workspace.saveSettings(patch).catch((e) => setError(errorMessage(e)));
+  }
+  async function browse() {
+    try {
+      const selected = await open({
+        directory: true,
+        multiple: false,
+        title: 'Choose default directory',
+      });
+      if (typeof selected === 'string') {
+        setDirectory(selected);
+        save({ defaultDirectory: selected });
+      }
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+  return (
+    <section className="settings-block">
+      <h2 className="block-title">Terminal</h2>
+      <div className="settings-list">
+        <div className="settings-row settings-control">
+          <div>
+            <h3>
+              <label htmlFor="setting-font-size">Font size</label>
+            </h3>
+            <p>10 to 24. Applies to open terminals right away.</p>
+          </div>
+          <NumberSetting
+            id="setting-font-size"
+            value={settings.fontSize}
+            min={10}
+            max={24}
+            step={1}
+            onSave={(fontSize) => save({ fontSize })}
+          />
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>
+              <label htmlFor="setting-scrollback">Scrollback</label>
+            </h3>
+            <p>1,000 to 100,000 lines. Applies to open terminals right away.</p>
+          </div>
+          <NumberSetting
+            id="setting-scrollback"
+            value={settings.scrollback}
+            min={1000}
+            max={100000}
+            step={1000}
+            onSave={(scrollback) => save({ scrollback })}
+          />
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>
+              <label htmlFor="setting-shell">Default shell</label>
+            </h3>
+            <p>Opened at start-up and by Ctrl Shift T. Applies to new sessions.</p>
+          </div>
+          <select
+            id="setting-shell"
+            className="setting-select"
+            value={settings.defaultShell}
+            onChange={(event) =>
+              save({ defaultShell: event.target.value as Shell })
+            }
+          >
+            {(['powershell', 'cmd'] as Shell[]).map((shell) => (
+              <option key={shell} value={shell}>
+                {shellLabel(shell)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="settings-row settings-control settings-stacked">
+          <div>
+            <h3>
+              <label htmlFor="setting-directory">Default directory</label>
+            </h3>
+            <p>Where new sessions start. Leave empty for your home folder.</p>
+          </div>
+          <div className="input-with-button">
+            <input
+              id="setting-directory"
+              className="mono"
+              value={directory}
+              onChange={(event) => setDirectory(event.target.value)}
+              onBlur={() => {
+                if (directory.trim() !== settings.defaultDirectory)
+                  save({ defaultDirectory: directory.trim() });
+              }}
+              placeholder="Home folder"
+            />
+            <button
+              className="button button-secondary"
+              type="button"
+              disabled={!desktop}
+              onClick={() => void browse()}
+            >
+              <FolderOpen size={15} />
+              Browse
+            </button>
+          </div>
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>Load PowerShell profile</h3>
+            <p>Run your profile script in new PowerShell sessions.</p>
+          </div>
+          <Switch
+            label="Load PowerShell profile"
+            checked={settings.loadPowershellProfile}
+            onChange={(loadPowershellProfile) =>
+              save({ loadPowershellProfile })
+            }
+          />
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>Restore sessions</h3>
+            <p>Reopen your tabs and layout the next time the app starts.</p>
+          </div>
+          <Switch
+            label="Restore sessions"
+            checked={settings.restoreSessions}
+            onChange={(restoreSessions) => save({ restoreSessions })}
+          />
+        </div>
+      </div>
+      {error ? (
+        <div className="inline-error settings-error" role="alert">
+          {error}
+        </div>
+      ) : null}
+    </section>
+  );
+}
 
 export default function SettingsPage() {
   const { info } = useWorkspace();
@@ -35,6 +231,8 @@ export default function SettingsPage() {
             </div>
           </div>
         </header>
+
+        <TerminalSettings />
 
         <section className="settings-block">
           <h2 className="block-title">Session permissions</h2>
@@ -151,6 +349,11 @@ export default function SettingsPage() {
           {info?.storageError ? (
             <div className="inline-error" role="alert">
               {info.storageError}
+            </div>
+          ) : null}
+          {info?.settingsError ? (
+            <div className="inline-error" role="alert">
+              {info.settingsError}
             </div>
           ) : null}
         </section>

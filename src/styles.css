@@ -1238,6 +1238,66 @@ kbd {
   color: var(--paper-3);
   max-width: 62ch;
 }
+.settings-control {
+  grid-template-columns: 1fr auto;
+}
+.settings-stacked {
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+.settings-control label {
+  font: inherit;
+  color: inherit;
+}
+.setting-number,
+.setting-select {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--ink-0);
+  color: var(--paper);
+  font-size: 13px;
+}
+.setting-number {
+  width: 110px;
+  font-family: var(--font-mono);
+  text-align: end;
+}
+.setting-select {
+  min-width: 190px;
+}
+.settings-error {
+  margin-top: 10px;
+}
+.switch {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--ink-5);
+  transition: background 0.12s;
+}
+.switch i {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--paper-2);
+  transition: transform 0.12s, background 0.12s;
+}
+.switch.on {
+  background: var(--amber);
+}
+.switch.on i {
+  background: var(--amber-ink);
+  transform: translateX(18px);
+}
+.switch:disabled {
+  opacity: 0.5;
+}
 .setting-icon {
   display: grid;
   place-items: center;

@@ -21,6 +21,7 @@ mod monitor;
 mod pty;
 mod restart;
 mod security;
+mod settings;
 mod storage;
 mod threads;
 
@@ -29,6 +30,7 @@ use engine::EngineEvent;
 use error::{AppError, AppResult};
 use logs::{LogContents, RunLogInfo};
 use models::{AttachedOutput, Bootstrap, Project, SessionInfo, Shell};
+use settings::Settings;
 use std::{path::PathBuf, sync::Arc};
 use tauri::{
     ipc::{Channel, InvokeResponseBody, Response},
@@ -56,6 +58,16 @@ async fn blocking<T: Send + 'static>(
 #[tauri::command]
 fn bootstrap(state: AppHandleState<'_>) -> Bootstrap {
     state.bootstrap()
+}
+
+#[tauri::command]
+fn get_settings(state: AppHandleState<'_>) -> Settings {
+    state.get_settings()
+}
+
+#[tauri::command]
+async fn save_settings(state: AppHandleState<'_>, settings: Settings) -> AppResult<Settings> {
+    blocking("save_settings", state, move |s| s.save_settings(settings)).await
 }
 
 #[tauri::command]
@@ -265,6 +277,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             bootstrap,
+            get_settings,
+            save_settings,
             create_session,
             close_session,
             write_terminal,
