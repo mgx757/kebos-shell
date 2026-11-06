@@ -20,7 +20,8 @@
     "tauri": "tauri",
     "bench:core": "node scripts/bench-core.mjs",
     "bench:ui": "node scripts/bench-ui.mjs",
-    "bench:targets": "node scripts/measure-startup.mjs"
+    "bench:targets": "node scripts/measure-startup.mjs",
+    "soak": "node scripts/soak.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.10.1",

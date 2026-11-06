@@ -218,7 +218,7 @@ All five are locked for Tauri's Linux targets; `cargo tree --target x86_64-pc-wi
 
 Every block in `src-tauri/src`, generated from the source at this commit. "Test" marks code compiled only for tests. Blocks with an in-source `SAFETY:` comment repeat it here; the rest were written for this table.
 
-86 blocks.
+89 blocks.
 
 | Location | Call | Invariant |
 | --- | --- | --- |
@@ -242,6 +242,9 @@ Every block in `src-tauri/src`, generated from the source at this commit. "Test"
 | `admin.rs:416` | `GetNamedPipeServerProcessId` | `server`/`pipe` is a live pipe handle for the call; the out-pointer is writable |
 | `admin.rs:477` | `WaitForSingleObject` | The handle is a live process handle owned by the caller; a zero timeout never blocks |
 | `admin.rs:609` | `GetCurrentProcess` (test) | No preconditions; returns a pseudo handle that needs no closing |
+| `app/soak.rs:142` | `GetProcessHandleCount` | Test. The pseudo handle of the current process is always valid and `handles` is writable |
+| `app/soak.rs:145` | `mem::zeroed` | Test. A plain-integer struct; the all-zero pattern is valid |
+| `app/soak.rs:149` | `K32GetProcessMemoryInfo` | Test. The pseudo handle is valid; `memory` is writable for `cb` bytes, and the EX struct starts with the fields of the type the signature names |
 | `job.rs:52` | `CreateJobObjectW` | null security attributes and a null name are documented as valid; the call has no other preconditions. |
 | `job.rs:57` | `OwnedHandle::from_raw_handle` | `handle` is a freshly created, valid, exclusively owned job handle. |
 | `job.rs:60` | `zeroed` | the struct contains only integers and pointers, for which the all-zero bit pattern is valid, as required by the Win32 API contract. |
@@ -256,17 +259,17 @@ Every block in `src-tauri/src`, generated from the source at this commit. "Test"
 | `job.rs:163` | `GetLastError` | GetLastError has no preconditions. |
 | `job.rs:187` | `K32EnumProcesses` | `pids` is writable for `bytes` bytes and `needed` is writable. |
 | `job.rs:212` | block | the pseudo handle of the current thread is always valid; four distinct writable FILETIMEs. |
-| `job.rs:235` | `CreateToolhelp32Snapshot` | no preconditions; the result is checked below. |
-| `job.rs:240` | `OwnedHandle::from_raw_handle` | a valid snapshot handle is owned by us and closed on drop. |
-| `job.rs:243` | `zeroed` | plain-integer struct; zeroed is valid, and dwSize is set as required. |
-| `job.rs:246` | `Process32FirstW` | the snapshot is valid and `entry` is a writable PROCESSENTRY32W. |
-| `job.rs:259` | `Process32NextW` | same invariants as the first call. |
-| `job.rs:269` | `OpenProcess` | OpenProcess has no memory preconditions. |
-| `job.rs:274` | `OwnedHandle::from_raw_handle` | a non-null handle from OpenProcess is valid and owned by us. |
-| `job.rs:281` | block | valid handle; four distinct writable FILETIMEs. |
-| `job.rs:297` | `OpenProcess` | OpenProcess has no memory preconditions. |
-| `job.rs:302` | `OwnedHandle::from_raw_handle` | valid handle owned by us. |
-| `job.rs:305` | `GetExitCodeProcess` | valid handle and writable u32. |
+| `job.rs:237` | `CreateToolhelp32Snapshot` | no preconditions; the result is checked below. |
+| `job.rs:242` | `OwnedHandle::from_raw_handle` | a valid snapshot handle is owned by us and closed on drop. |
+| `job.rs:245` | `zeroed` | plain-integer struct; zeroed is valid, and dwSize is set as required. |
+| `job.rs:248` | `Process32FirstW` | the snapshot is valid and `entry` is a writable PROCESSENTRY32W. |
+| `job.rs:263` | `Process32NextW` | same invariants as the first call. |
+| `job.rs:273` | `OpenProcess` | OpenProcess has no memory preconditions. |
+| `job.rs:278` | `OwnedHandle::from_raw_handle` | a non-null handle from OpenProcess is valid and owned by us. |
+| `job.rs:285` | block | valid handle; four distinct writable FILETIMEs. |
+| `job.rs:301` | `OpenProcess` | OpenProcess has no memory preconditions. |
+| `job.rs:306` | `OwnedHandle::from_raw_handle` | valid handle owned by us. |
+| `job.rs:309` | `GetExitCodeProcess` | valid handle and writable u32. |
 | `lib.rs:458` | block | both buffers are NUL-terminated UTF-16 and outlive the call. |
 | `ports.rs:184` | block | `buffer` is writable for `bytes` bytes and aligned for the table, whose fields are all 32 bits or byte arrays; `bytes` is writable. |
 | `pty/win.rs:70` | `CreatePipe` | both out-pointers are valid for writes; null security attributes make the handles non-inheritable; 0 asks for the default buffer size. |

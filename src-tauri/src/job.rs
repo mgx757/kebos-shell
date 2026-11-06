@@ -226,6 +226,8 @@ pub struct ProcessEntry {
     pub pid: u32,
     #[cfg(test)]
     pub parent: u32,
+    #[cfg(test)]
+    pub threads: u32,
     pub name: String,
 }
 
@@ -249,6 +251,8 @@ pub fn process_table() -> Vec<ProcessEntry> {
             pid: entry.th32ProcessID,
             #[cfg(test)]
             parent: entry.th32ParentProcessID,
+            #[cfg(test)]
+            threads: entry.cntThreads,
             name: {
                 let name = &entry.szExeFile;
                 let length = name.iter().position(|&c| c == 0).unwrap_or(name.len());

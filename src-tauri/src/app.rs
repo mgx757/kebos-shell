@@ -640,4 +640,7 @@ impl Host for AppHost {
 
 #[cfg(test)]
 #[cfg(windows)]
+mod soak;
+#[cfg(test)]
+#[cfg(windows)]
 mod tests;

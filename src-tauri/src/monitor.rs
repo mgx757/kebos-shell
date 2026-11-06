@@ -219,6 +219,9 @@ impl Sampler {
             })
             .map(Pid::from_u32)
             .collect();
+        // sysinfo drops a dead process only if it is asked about that PID, and every
+        // process it remembers keeps a handle open. Ask about all of them.
+        pids.extend(system.processes().keys().copied());
         pids.sort_unstable();
         pids.dedup();
         system.refresh_cpu_usage();
@@ -519,6 +522,34 @@ mod tests {
     }
 
     #[cfg(windows)]
+    #[test]
+    fn a_process_that_ended_is_forgotten_with_its_handle() {
+        let engine = Engine::new(Arc::new(|_| {}));
+        let root = std::env::temp_dir().to_string_lossy().into_owned();
+        let session = engine
+            .spawn(
+                Shell::Cmd,
+                &root,
+                Some("ping -n 60 127.0.0.1"),
+                Some("forget-test".into()),
+                None,
+            )
+            .unwrap();
+        let pid = Pid::from_u32(session.pid.unwrap());
+        let mut sampler = Sampler::new();
+        sampler.sample(&engine);
+        assert!(sampler.system.process(pid).is_some());
+        engine.close(&session.id).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while crate::job::process_alive(pid.as_u32()) {
+            assert!(Instant::now() < deadline, "the session never ended");
+            thread::sleep(Duration::from_millis(20));
+        }
+        sampler.sample(&engine);
+        assert!(sampler.system.process(pid).is_none());
+        engine.shutdown();
+    }
+
     #[test]
     fn project_metrics_cover_the_whole_tree() {
         let engine = Engine::new(Arc::new(|_| {}));

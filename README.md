@@ -125,6 +125,8 @@ cargo fmt --manifest-path src-tauri/Cargo.toml --check
 
 **Benchmarks.** `npm run bench:core` (engine, no UI) and `npm run bench:ui` (the debug app, prerequisites as for the smoke test; it starts Vite if needed) run each benchmark 3 times and print the medians; add `--out docs/bench/<file>.json` to save them. See [docs/bench/README.md](docs/bench/README.md) for what each one measures and the before-and-after table.
 
+**Soak test.** `npm run soak -- --hours N` loops 10 projects (starting, stopping, restarting, some failing on purpose) and interactive sessions with output bursts, with the monitor and alerts running. About once a minute it records the process's handles, threads and private bytes to `test-results/soak-<time>.csv`. Past a 30-minute warm-up (`--warmup-minutes`) it fits a line to each and fails if the growth is over 30 handles, 2 threads or 4 MiB an hour. A run that leaves fewer than 10 samples after the warm-up also fails, because it can't show a trend. Only the summary is printed.
+
 `npm run test:unit` runs the frontend unit tests (error handling) with Node's built-in test runner; no extra packages are needed. The back end denies `unwrap()` and `expect()` outside tests through clippy (`clippy::unwrap_used`, `clippy::expect_used`; tests are exempted in `src-tauri/clippy.toml`).
 
 Core tests use actual PowerShell/CMD ConPTY processes on Windows. Since 0.2.1 they also cover every command's error code, the per-project locks (a slow Stop of one project does not delay another, two simultaneous Starts start once), a forced panic in one session's reader thread, the `projects.json` upgrade (a real 0.2.0 file, a current file left untouched, a file from a newer version refused), and the diagnostics log (a panic reaches the day's file; typed input, project commands and project paths never do). They cover interactive input, output, resize, exit, Unicode output, process stop, project storage persistence (including loading a 0.1.2-shaped `projects.json`), preservation of project files, corrupt storage, and rejected permission modes; Job Object containment (Stop and Engine drop end a hidden grandchild, and a hard-killed app process takes its shell and grandchild with it); whole-tree metrics; saved logs (caps, retention, a full queue, path-traversal rejection, project removal, interrupted runs); and the restart policy (1+3 runs then gave-up, Stop cancels, "Never" and exit 0 never restart).
@@ -174,6 +176,7 @@ src/
 src-tauri/src/
   lib.rs                   Tauri commands (thin), app setup, single instance, lock order
   app.rs                   AppState and the work behind each command; per-project locks
+  app/soak.rs              Soak test (npm run soak)
   engine/mod.rs            Engine: the process map and the public session API
   engine/process.rs        A session's pseudo console, child, stop paths and helper threads
   engine/output.rs         Bounded output history and the output stream (batching, flow
