@@ -1,3 +1,5 @@
+import { t, type Language } from './i18n';
+
 /** A shell id (`Shell` in src-tauri/src/models.rs). */
 export type Shell =
   'powershell' | 'cmd' | 'pwsh' | 'git-bash' | `wsl:${string}`;
@@ -186,6 +188,8 @@ export interface AppInfo {
   platform: string;
   storageError: string | null;
   settingsError: string | null;
+  /** The language the interface is shown in, from the `language` setting. */
+  language: Language;
 }
 /** `settings.json`; ranges are enforced by the back end. */
 export interface Settings {
@@ -200,6 +204,8 @@ export interface Settings {
   notifications: boolean;
   /** Look for an update at most once a day, at start-up. */
   automaticUpdates: boolean;
+  /** `system` is Arabic when the Windows display language is Arabic. */
+  language: 'system' | Language;
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
@@ -216,6 +222,7 @@ export const defaultSettings: Settings = {
   showToolWslDistributions: false,
   notifications: true,
   automaticUpdates: true,
+  language: 'system',
 };
 /** One shell the back end looked for. */
 export interface ShellEntry {
@@ -240,12 +247,12 @@ export interface AttachedOutput {
 
 export const containmentLabel = (containment: Containment) =>
   containment === 'wsl-best-effort'
-    ? 'WSL best-effort cleanup'
-    : 'Best-effort cleanup';
+    ? t('containment.wslLabel')
+    : t('containment.label');
 export const containmentNote = (containment: Containment) =>
   containment === 'wsl-best-effort'
-    ? 'Linux processes run outside Windows jobs. Stop and Close end them, but they can outlive a crash of this app.'
-    : 'This process tree could not be placed in a Windows Job Object; descendants are cleaned up on a best-effort basis.';
+    ? t('containment.wslNote')
+    : t('containment.note');
 export const loadsProfile = (shell: Shell) =>
   shell === 'powershell' || shell === 'pwsh';
 export const isWsl = (shell: Shell) => shell.startsWith('wsl:');
@@ -258,10 +265,10 @@ export const shellLabel = (shell: Shell) => {
 };
 export const shellDetail = (shell: Shell) => {
   if (shell === 'powershell') return 'Windows PowerShell 5.1';
-  if (shell === 'cmd') return 'Windows command processor';
-  if (shell === 'pwsh') return 'PowerShell for every platform';
-  if (shell === 'git-bash') return 'Bash from Git for Windows';
-  return 'WSL distribution';
+  if (shell === 'cmd') return t('shells.cmd');
+  if (shell === 'pwsh') return t('shells.pwsh');
+  if (shell === 'git-bash') return t('shells.gitBash');
+  return t('shells.wsl');
 };
 /** What the prompt of a command looks like in this shell. */
 export const shellPrompt = (shell: Shell) =>
@@ -286,8 +293,8 @@ export const shellChoices = (
     : [...shown, { id: keep, label: shellLabel(keep), available: false }];
 };
 export const formatMemory = (bytes: number) => {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+  if (!Number.isFinite(bytes) || bytes <= 0) return t('units.mb', { value: 0 });
   return bytes >= 1024 ** 3
-    ? `${(bytes / 1024 ** 3).toFixed(1)} GB`
-    : `${(bytes / 1024 ** 2).toFixed(0)} MB`;
+    ? t('units.gb', { value: (bytes / 1024 ** 3).toFixed(1) })
+    : t('units.mb', { value: (bytes / 1024 ** 2).toFixed(0) });
 };

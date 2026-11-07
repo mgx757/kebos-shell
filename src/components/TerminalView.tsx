@@ -16,6 +16,7 @@ const ACK_EVERY_BYTES = 256 * 1024;
 import { RenameInput, SessionMenu } from './RenameInput';
 import SearchBar from './SearchBar';
 import { IconButton, ShellIcon } from './ui';
+import { t } from '../i18n';
 
 interface Props {
   session: Session;
@@ -59,10 +60,10 @@ const terminalTheme = {
 
 const permissionLabel = (p: Session['permission']) =>
   p === 'user'
-    ? 'User'
+    ? t('permission.user')
     : p === 'administrator'
-      ? 'Administrator'
-      : 'Inherited administrator';
+      ? t('permission.administrator')
+      : t('permission.inherited');
 
 export default function TerminalView({
   session,
@@ -87,17 +88,14 @@ export default function TerminalView({
   const copy = useCallback(async () => {
     const selection = terminalRef.current?.getSelection();
     if (!selection) {
-      workspace.notify('Select some terminal text to copy.');
+      workspace.notify(t('terminal.selectToCopy'));
       return;
     }
     try {
       await navigator.clipboard.writeText(selection);
-      workspace.notify('Selection copied.');
+      workspace.notify(t('terminal.copied'));
     } catch {
-      workspace.notify(
-        'Could not access the clipboard. Try Ctrl+Shift+C.',
-        true,
-      );
+      workspace.notify(t('terminal.clipboardFailed'), true);
     }
   }, []);
 
@@ -169,7 +167,7 @@ export default function TerminalView({
           attachment = attached;
           if (attached.truncated)
             term.writeln(
-              '\x1b[90m[Earlier output was trimmed from the 512 KiB history.]\x1b[0m',
+              `\x1b[90m[${t('terminal.trimmed')}]\x1b[0m`,
             );
           // The history frame comes first; frames are in order on the channel.
           pending.forEach(([seq, data]) => write(seq, data));
@@ -179,7 +177,7 @@ export default function TerminalView({
         .catch((error) => {
           if (!disposed) {
             term.writeln(
-              `\x1b[31mCould not load output: ${errorMessage(error)}\x1b[0m`,
+              `\x1b[31m${t('terminal.loadFailed', { error: errorMessage(error) })}\x1b[0m`,
             );
             pending = [];
           }
@@ -233,7 +231,7 @@ export default function TerminalView({
             .readText()
             .then((text) => term.paste(text))
             .catch(() =>
-              workspace.notify('Clipboard access was denied.', true),
+              workspace.notify(t('terminal.clipboardDenied'), true),
             );
         }
         return false;
@@ -297,7 +295,9 @@ export default function TerminalView({
         if (!readOnly) workspace.focusPane(pane);
       }}
       aria-label={
-        readOnly ? `${session.name} logs` : `Terminal panel ${pane + 1}`
+        readOnly
+          ? t('terminal.logsLabel', { name: session.name })
+          : t('terminal.panelLabel', { panel: pane + 1 })
       }
     >
       {!readOnly ? (
@@ -315,7 +315,7 @@ export default function TerminalView({
               <RenameInput session={session} className="panel-rename" />
             ) : (
               <select
-                aria-label={`Session in panel ${pane + 1}`}
+                aria-label={t('terminal.sessionInPanel', { panel: pane + 1 })}
                 value={id}
                 onChange={(event) =>
                   workspace.selectSession(event.target.value, pane)
@@ -337,20 +337,25 @@ export default function TerminalView({
           <div className="panel-tools">
             <span className={`live-state ${running ? 'is-running' : ''}`}>
               <i />
-              {running ? 'Connected' : `Exited ${session.exitCode ?? '—'}`}
+              {running
+                ? t('terminal.connected')
+                : t('terminal.exited', { code: session.exitCode ?? '—' })}
             </span>
-            <IconButton label="Copy selection" onClick={() => void copy()}>
+            <IconButton label={t('terminal.copy')} onClick={() => void copy()}>
               <Copy size={14} />
             </IconButton>
             <IconButton
-              label="Clear terminal display"
+              label={t('terminal.clear')}
               onClick={() => terminalRef.current?.clear()}
             >
               <Eraser size={14} />
             </IconButton>
             {closable ? (
               <IconButton
-                label={`Close ${session.name} in panel ${pane + 1}`}
+                label={t('terminal.closeInPanel', {
+                  name: session.name,
+                  panel: pane + 1,
+                })}
                 onClick={() => void workspace.closeSession(session.id)}
               >
                 <X size={14} />
@@ -367,7 +372,7 @@ export default function TerminalView({
         </header>
       ) : null}
       <div className="terminal-well">
-        <div className="terminal-content" ref={containerRef} />
+        <div className="terminal-content" dir="ltr" ref={containerRef} />
         {search && searching === id && !readOnly ? (
           <SearchBar
             search={search}
@@ -382,10 +387,14 @@ export default function TerminalView({
         <footer className="panel-foot">
           <span className="panel-path" title={session.cwd ?? session.directory}>
             <FolderOpen size={12} />
-            {session.cwd ?? session.directory}
+            <bdi dir="ltr">{session.cwd ?? session.directory}</bdi>
           </span>
           <span className="panel-meta">
-            <span>{session.pid ? `PID ${session.pid}` : 'Process exited'}</span>
+            <span>
+              {session.pid
+                ? t('sessions.pid', { pid: session.pid })
+                : t('terminal.processExited')}
+            </span>
             {session.pid && session.containment !== 'job' ? (
               <span title={containmentNote(session.containment)}>
                 {containmentLabel(session.containment)}
@@ -398,7 +407,10 @@ export default function TerminalView({
       {readOnly && (note || session.status === 'exited') ? (
         <div className="log-exit">
           <Check size={13} />
-          {note ?? `Process exited with code ${session.exitCode ?? 'unknown'}.`}
+          {note ??
+            t('terminal.exitedWithCode', {
+              code: session.exitCode ?? t('terminal.unknownCode'),
+            })}
         </div>
       ) : null}
     </section>

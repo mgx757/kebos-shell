@@ -5,6 +5,7 @@
 //! 30 s. Time is passed in, so the windows can be tested without waiting.
 use crate::{
     engine::{now, ExitEvent},
+    i18n::{tr, Text},
     models::ProjectResource,
     restart::is_unexpected_failure,
 };
@@ -150,12 +151,12 @@ impl Alerts {
                 if due {
                     let (title, body) = match rule {
                         Rule::Cpu => (
-                            format!("{} is using a lot of CPU", rules.name),
-                            format!("At or above {limit}% for 30 seconds."),
+                            tr(Text::CpuTitle { name: &rules.name }),
+                            tr(Text::CpuBody { limit }),
                         ),
                         Rule::Memory => (
-                            format!("{} is using a lot of memory", rules.name),
-                            format!("At or above {limit} MB."),
+                            tr(Text::MemoryTitle { name: &rules.name }),
+                            tr(Text::MemoryBody { limit }),
                         ),
                     };
                     self.host.notify(Alert {
@@ -198,8 +199,8 @@ impl Alerts {
         let code = session.exit_code.unwrap_or_default();
         self.host.notify(Alert {
             project_id: project_id.to_string(),
-            title: format!("{} stopped unexpectedly", rules.name),
-            body: format!("It exited with code {code}."),
+            title: tr(Text::CrashTitle { name: &rules.name }),
+            body: tr(Text::CrashBody { code }),
         });
     }
 }

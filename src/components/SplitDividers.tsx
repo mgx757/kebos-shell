@@ -1,6 +1,7 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { SPLIT_EQUAL, SPLIT_MAX, SPLIT_MIN, type Layout } from '../types';
 import { workspace } from '../workspace';
+import { t } from '../i18n';
 
 const STEP = 20;
 /** The stage's padding and the gap between panels, in pixels. */
@@ -25,14 +26,20 @@ export default function SplitDividers({ layout, colSplit, rowSplit }: Props) {
     const target = event.currentTarget;
     target.setPointerCapture(event.pointerId);
     const box = stage.getBoundingClientRect();
+    // In right-to-left the first column is on the right.
+    const rtl = getComputedStyle(stage).direction === 'rtl';
     const move = (e: globalThis.PointerEvent) => {
-      const [start, length] =
-        axis === 'col' ? [box.left, box.width] : [box.top, box.height];
-      const at = axis === 'col' ? e.clientX : e.clientY;
+      const length = axis === 'col' ? box.width : box.height;
+      const from =
+        axis === 'row'
+          ? e.clientY - box.top
+          : rtl
+            ? box.right - e.clientX
+            : e.clientX - box.left;
       const room = length - 2 * EDGE - GAP;
       workspace.setSplit(
         axis,
-        (1000 * (at - start - EDGE - GAP / 2)) / Math.max(1, room),
+        (1000 * (from - EDGE - GAP / 2)) / Math.max(1, room),
       );
     };
     const end = () => {
@@ -50,8 +57,13 @@ export default function SplitDividers({ layout, colSplit, rowSplit }: Props) {
     value: number,
     event: KeyboardEvent<HTMLDivElement>,
   ) => {
+    const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
     const [less, more] =
-      axis === 'col' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+      axis === 'row'
+        ? ['ArrowUp', 'ArrowDown']
+        : rtl
+          ? ['ArrowRight', 'ArrowLeft']
+          : ['ArrowLeft', 'ArrowRight'];
     const step = event.shiftKey ? STEP * 3 : STEP;
     if (event.key === less) workspace.setSplit(axis, value - step);
     else if (event.key === more) workspace.setSplit(axis, value + step);
@@ -69,11 +81,11 @@ export default function SplitDividers({ layout, colSplit, rowSplit }: Props) {
       <div
         key={axis}
         className={`split-divider ${vertical ? 'split-vertical' : 'split-horizontal'}`}
-        style={vertical ? { left: offset } : { top: offset }}
+        style={vertical ? { insetInlineStart: offset } : { top: offset }}
         role="separator"
         tabIndex={0}
         aria-orientation={vertical ? 'vertical' : 'horizontal'}
-        aria-label={vertical ? 'Resize columns' : 'Resize rows'}
+        aria-label={t(vertical ? 'split.columns' : 'split.rows')}
         aria-valuemin={SPLIT_MIN / 10}
         aria-valuemax={SPLIT_MAX / 10}
         aria-valuenow={Math.round(value / 10)}

@@ -8,6 +8,7 @@ import { shellChoices } from '../types';
 
 import { workspace, useWorkspace } from '../workspace';
 import { Modal } from './ui';
+import { t, useLanguage } from '../i18n';
 
 interface Command {
   id: string;
@@ -19,17 +20,18 @@ interface Command {
   run: () => void;
 }
 
-const LAYOUTS: [Layout, string][] = [
-  [1, 'Single panel'],
+const LAYOUTS = [
+  [1, 'layout.single'],
 
-  [2, 'Split 2'],
+  [2, 'layout.split2'],
 
-  [4, 'Split 4'],
-];
+  [4, 'layout.split4'],
+] as const satisfies readonly (readonly [Layout, string])[];
 
 function useCommands(): Command[] {
   const { shells, sessions, projects, stacks, panes, focusedPane, settings } =
     useWorkspace();
+  const language = useLanguage();
   return useMemo(() => {
     const active = panes[focusedPane];
 
@@ -47,9 +49,9 @@ function useCommands(): Command[] {
       .map((shell) => ({
         id: `new-${shell.id}`,
 
-        label: `New ${shell.label} session`,
+        label: t('palette.newSession', { shell: shell.label }),
 
-        group: 'Session',
+        group: t('palette.groups.session'),
 
         run: () => void workspace.createSession(shell.id),
       }));
@@ -58,9 +60,9 @@ function useCommands(): Command[] {
       commands.push({
         id: 'close',
 
-        label: `Close ${current.name}`,
+        label: t('palette.close', { name: current.name }),
 
-        group: 'Session',
+        group: t('palette.groups.session'),
 
         run: () => void workspace.closeSession(current.id),
       });
@@ -69,9 +71,9 @@ function useCommands(): Command[] {
       commands.push({
         id: 'rename',
 
-        label: 'Rename current session',
+        label: t('palette.rename'),
 
-        group: 'Session',
+        group: t('palette.groups.session'),
 
         run: () => {
           workspace.navigate('terminal');
@@ -83,9 +85,9 @@ function useCommands(): Command[] {
       commands.push({
         id: `switch-${session.id}`,
 
-        label: `Switch to ${session.name}`,
+        label: t('palette.switchTo', { name: session.name }),
 
-        group: 'Session',
+        group: t('palette.groups.session'),
 
         run: () => workspace.selectSession(session.id),
       });
@@ -93,9 +95,9 @@ function useCommands(): Command[] {
       commands.push({
         id: `layout-${layout}`,
 
-        label,
+        label: t(label),
 
-        group: 'Layout',
+        group: t('palette.groups.layout'),
 
         run: () => workspace.setLayout(layout),
       });
@@ -105,35 +107,31 @@ function useCommands(): Command[] {
         (s) => s.projectId === project.id && s.status === 'running',
       );
 
-      const action = (verb: string, name: 'start' | 'stop' | 'restart') => ({
+      const action = (name: 'start' | 'stop' | 'restart') => ({
         id: `${name}-${project.id}`,
 
-        label: `${verb} ${project.name}`,
+        label: t(`palette.project.${name}`, { name: project.name }),
 
-        group: 'Project',
+        group: t('palette.groups.project'),
 
         run: () => void workspace.projectAction(project.id, name),
       });
 
       commands.push(
         ...(running
-          ? [action('Stop', 'stop'), action('Restart', 'restart')]
-          : [action('Start', 'start')]),
+          ? [action('stop'), action('restart')]
+          : [action('start')]),
       );
     }
 
     for (const stack of stacks)
-      for (const [verb, name] of [
-        ['Start', 'start'],
-        ['Stop', 'stop'],
-        ['Restart', 'restart'],
-      ] as const)
+      for (const name of ['start', 'stop', 'restart'] as const)
         commands.push({
           id: `stack-${name}-${stack.id}`,
 
-          label: `${verb} stack ${stack.name}`,
+          label: t(`palette.stack.${name}`, { name: stack.name }),
 
-          group: 'Stack',
+          group: t('palette.groups.stack'),
 
           run: () => void workspace.stackAction(stack.id, name),
         });
@@ -142,9 +140,9 @@ function useCommands(): Command[] {
       {
         id: 'search',
 
-        label: 'Search terminal',
+        label: t('palette.search'),
 
-        group: 'Terminal',
+        group: t('palette.groups.terminal'),
 
         run: () => workspace.openSearch(),
       },
@@ -152,9 +150,9 @@ function useCommands(): Command[] {
       {
         id: 'settings',
 
-        label: 'Open Settings',
+        label: t('palette.settings'),
 
-        group: 'App',
+        group: t('palette.groups.app'),
 
         run: () => workspace.navigate('settings'),
       },
@@ -162,16 +160,16 @@ function useCommands(): Command[] {
       {
         id: 'about',
 
-        label: 'Open About & Updates',
+        label: t('palette.about'),
 
-        group: 'App',
+        group: t('palette.groups.app'),
 
         run: () => workspace.navigate('about'),
       },
     );
 
     return commands;
-  }, [shells, sessions, projects, stacks, panes, focusedPane, settings]);
+  }, [shells, sessions, projects, stacks, panes, focusedPane, settings, language]);
 }
 
 /** Every word typed has to appear in the command, in any order. */
@@ -239,13 +237,13 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal title="Command palette" onClose={onClose}>
+    <Modal title={t('palette.title')} onClose={onClose}>
       <input
         className="palette-input"
 
         role="combobox"
 
-        aria-label="Search commands"
+        aria-label={t('palette.searchLabel')}
 
         aria-expanded="true"
 
@@ -255,7 +253,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
           shown[current] ? `palette-${shown[current].id}` : undefined
         }
 
-        placeholder="Type a command"
+        placeholder={t('palette.placeholder')}
 
         spellCheck={false}
 
@@ -293,7 +291,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
           </li>
         ))}
 
-        {shown.length ? null : <li className="palette-empty">No commands</li>}
+        {shown.length ? null : <li className="palette-empty">{t('palette.empty')}</li>}
       </ul>
     </Modal>
   );

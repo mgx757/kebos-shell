@@ -38,11 +38,37 @@ export function toAppError(error: unknown): unknown {
   return error;
 }
 
-/** The bare text to show the user, never "Error: ..." or "[object Object]". */
-export function errorMessage(error: unknown): string {
+/** Every code the back end sends, for checking a code that came over IPC. */
+export const ERROR_CODES: readonly ErrorCode[] = [
+  'not_found',
+  'already_running',
+  'must_stop_first',
+  'limit_reached',
+  'invalid_input',
+  'permission_unavailable',
+  'uac_declined',
+  'storage',
+  'shutting_down',
+  'busy',
+  'shell_unavailable',
+  'io',
+];
+
+/**
+ * The bare text to show the user, never "Error: ..." or "[object Object]".
+ * `localize` gives the text for an error code in the interface language, or
+ * nothing to keep the back end's English message.
+ */
+export function errorMessage(
+  error: unknown,
+  localize?: (code: ErrorCode) => string | undefined,
+): string {
+  const converted = toAppError(error);
+  if (converted instanceof AppError) {
+    const known = ERROR_CODES.includes(converted.code);
+    return (known ? localize?.(converted.code) : undefined) ?? converted.message;
+  }
   if (error instanceof Error) return error.message;
   if (typeof error === 'string') return error;
-  const converted = toAppError(error);
-  if (converted instanceof AppError) return converted.message;
   return String(error);
 }

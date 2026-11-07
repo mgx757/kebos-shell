@@ -42,6 +42,7 @@ import { workspace, useWorkspace } from '../workspace';
 import { Badge, IconButton, Modal, ShellIcon, StripeMeter, Switch } from './ui';
 import TerminalView from './TerminalView';
 import StacksSection from './StacksSection';
+import { formatDateTime, t } from '../i18n';
 
 /** A row of the Environment section; `key` survives renames while typing. */
 type EnvRow = EnvVar & { key: string; replacing: boolean };
@@ -57,13 +58,14 @@ function EnvironmentRow({
   onChange: (patch: Partial<EnvRow>) => void;
   onRemove: () => void;
 }) {
-  const label = row.name.trim() || 'variable';
+  const label = row.name.trim() || t('env.variable');
   const stored = row.secret && row.isSet && !row.replacing;
   return (
     <div className="env-row">
       <input
-        aria-label="Variable name"
+        aria-label={t('env.name')}
         className="mono"
+        dir="ltr"
         value={row.name}
         maxLength={255}
         spellCheck={false}
@@ -73,31 +75,32 @@ function EnvironmentRow({
       />
       {stored ? (
         <div className="env-stored">
-          <span>•••••• Set</span>
+          <span>•••••• {t('env.set')}</span>
           <button
             type="button"
             className="link-button"
             disabled={disabled}
             onClick={() => onChange({ replacing: true, value: '' })}
           >
-            Replace
+            {t('env.replace')}
           </button>
         </div>
       ) : (
         <input
-          aria-label={`Value of ${label}`}
+          aria-label={t('env.value', { name: label })}
           className="mono"
+          dir="ltr"
           type={row.secret ? 'password' : 'text'}
           autoComplete="off"
           spellCheck={false}
           value={row.value ?? ''}
-          placeholder="Value"
+          placeholder={t('env.valuePlaceholder')}
           disabled={disabled}
           onChange={(event) => onChange({ value: event.target.value })}
         />
       )}
       <Switch
-        label={`Secret ${label}`}
+        label={t('env.secret', { name: label })}
         checked={row.secret}
         disabled={disabled}
         onChange={(secret) =>
@@ -110,7 +113,7 @@ function EnvironmentRow({
         }
       />
       <IconButton
-        label={`Remove ${label}`}
+        label={t('env.remove', { name: label })}
         type="button"
         disabled={disabled}
         onClick={onRemove}
@@ -196,7 +199,7 @@ function EnvImportPanel({
     try {
       const selected = await open({
         multiple: false,
-        title: 'Choose a .env file',
+        title: t('env.chooseFileTitle'),
         defaultPath: directory || undefined,
       });
       if (typeof selected === 'string') await load(selected);
@@ -216,7 +219,7 @@ function EnvImportPanel({
     });
   const picked = (state.items ?? []).filter((item) => item.checked);
   return (
-    <div className="env-import" role="group" aria-label="Import .env">
+    <div className="env-import" role="group" aria-label={t('env.import')}>
       {state.items ? (
         <>
           {state.items.length ? (
@@ -231,10 +234,12 @@ function EnvImportPanel({
                         patch(item.name, { checked: event.target.checked })
                       }
                     />
-                    <span className="mono">{item.name}</span>
+                    <span className="mono" dir="ltr">
+                      {item.name}
+                    </span>
                   </label>
                   <Switch
-                    label={`Secret ${item.name}`}
+                    label={t('env.secret', { name: item.name })}
                     checked={item.secret}
                     onChange={(secret) => patch(item.name, { secret })}
                   />
@@ -242,11 +247,9 @@ function EnvImportPanel({
               ))}
             </ul>
           ) : (
-            <small>No variables found in this file.</small>
+            <small>{t('env.noVariables')}</small>
           )}
-          <small>
-            Secrets go to Windows Credential Manager when you save the project.
-          </small>
+          <small>{t('env.secretsNote')}</small>
           <div className="env-import-actions">
             <button
               type="button"
@@ -254,21 +257,21 @@ function EnvImportPanel({
               disabled={!picked.length}
               onClick={() => onApply(picked)}
             >
-              Import {picked.length} variable{picked.length === 1 ? '' : 's'}
+              {t('env.importCount', { count: picked.length })}
             </button>
             <button
               type="button"
               className="button button-secondary"
               onClick={() => onChange(null)}
             >
-              Cancel
+              {t('common.cancel')}
             </button>
           </div>
         </>
       ) : (
         <>
           {state.files === null ? (
-            <small>Looking for .env files…</small>
+            <small>{t('env.looking')}</small>
           ) : state.files.length ? (
             <div className="chip-row">
               {state.files.map((file) => (
@@ -276,6 +279,7 @@ function EnvImportPanel({
                   type="button"
                   key={file}
                   className="chip mono"
+                  dir="ltr"
                   onClick={() => void load(joinPath(directory, file))}
                 >
                   {file}
@@ -283,7 +287,7 @@ function EnvImportPanel({
               ))}
             </div>
           ) : (
-            <small>No .env files in the project folder.</small>
+            <small>{t('env.noFiles')}</small>
           )}
           <div className="env-import-actions">
             <button
@@ -293,14 +297,14 @@ function EnvImportPanel({
               onClick={() => void choose()}
             >
               <FolderOpen size={14} />
-              Choose file…
+              {t('env.chooseFile')}
             </button>
             <button
               type="button"
               className="button button-secondary"
               onClick={() => onChange(null)}
             >
-              Cancel
+              {t('common.cancel')}
             </button>
           </div>
         </>
@@ -374,7 +378,7 @@ function ProjectDialog({
       const selected = await open({
         directory: true,
         multiple: false,
-        title: 'Choose project directory',
+        title: t('projects.form.chooseDirectory'),
       });
       if (typeof selected === 'string') {
         setDirectory(selected);
@@ -421,15 +425,15 @@ function ProjectDialog({
   }
   return (
     <Modal
-      title={project ? 'Edit project' : 'Add a project'}
-      subtitle="Point OLUZA Shell at a folder and the command you use to run it."
+      title={project ? t('projects.form.editTitle') : t('projects.form.addTitle')}
+      subtitle={t('projects.form.subtitle')}
       onClose={() => {
         if (!saving) onClose();
       }}
     >
       <form onSubmit={(event) => void submit(event)} className="project-form">
         <div className="form-field">
-          <label htmlFor="project-name">Project name</label>
+          <label htmlFor="project-name">{t('projects.form.name')}</label>
           <input
             id="project-name"
             autoFocus
@@ -442,7 +446,9 @@ function ProjectDialog({
           />
         </div>
         <div className="form-field">
-          <label htmlFor="project-directory">Project directory</label>
+          <label htmlFor="project-directory">
+            {t('projects.form.directory')}
+          </label>
           <div className="input-with-button">
             <input
               id="project-directory"
@@ -452,6 +458,7 @@ function ProjectDialog({
               placeholder="D:\myprojects2\my-project"
               disabled={saving}
               className="mono"
+              dir="ltr"
             />
             <button
               className="button button-secondary"
@@ -460,13 +467,13 @@ function ProjectDialog({
               onClick={() => void browse()}
             >
               <FolderOpen size={15} />
-              Browse
+              {t('common.browse')}
             </button>
           </div>
         </div>
         <div className="form-field">
-          <label htmlFor="project-command">Launch command</label>
-          <div className="command-input">
+          <label htmlFor="project-command">{t('projects.form.command')}</label>
+          <div className="command-input" dir="ltr">
             <span aria-hidden="true">{shellPrompt(shell)}</span>
             <textarea
               id="project-command"
@@ -480,20 +487,19 @@ function ProjectDialog({
               disabled={saving}
             />
           </div>
-          <small id="command-help">
-            The command you normally run in this project’s folder.
-          </small>
+          <small id="command-help">{t('projects.form.commandHelp')}</small>
           {suggestions.length ? (
             <div
               className="chip-row"
               role="group"
-              aria-label="Suggested commands"
+              aria-label={t('projects.form.suggested')}
             >
               {suggestions.map((item) => (
                 <button
                   type="button"
                   key={item.command}
                   className="chip"
+                  dir="ltr"
                   disabled={saving}
                   onClick={() => {
                     setCommand(item.command);
@@ -507,7 +513,7 @@ function ProjectDialog({
           ) : null}
         </div>
         <fieldset>
-          <legend>Shell</legend>
+          <legend>{t('newSession.shell')}</legend>
           <div className="segmented">
             {shellChoices(
               shells,
@@ -524,19 +530,21 @@ function ProjectDialog({
               >
                 <ShellIcon small shell={item.id} />
                 {item.label}
-                {item.available ? null : <small>Not installed</small>}
+                {item.available ? null : (
+                  <small>{t('newSession.notInstalled')}</small>
+                )}
                 {shell === item.id ? <Check size={14} /> : null}
               </button>
             ))}
           </div>
         </fieldset>
         <fieldset>
-          <legend>Restart</legend>
+          <legend>{t('projects.form.restart')}</legend>
           <div className="segmented">
             {(
               [
-                ['never', 'Never'],
-                ['on-failure', 'If it fails'],
+                ['never', t('projects.form.restartNever')],
+                ['on-failure', t('projects.form.restartOnFailure')],
               ] as [Restart, string][]
             ).map(([value, label]) => (
               <button
@@ -554,44 +562,41 @@ function ProjectDialog({
           </div>
           <small>
             {restart === 'on-failure'
-              ? 'A run that exits with an error is started again after 1, 2 and 4 seconds, then it stops trying. Stop and Restart never trigger this.'
-              : 'A run that exits stays stopped until you start it.'}
+              ? t('projects.form.restartOnFailureNote')
+              : t('projects.form.restartNeverNote')}
           </small>
         </fieldset>
         {loadsProfile(shell) ? (
           <fieldset>
-            <legend>PowerShell profile</legend>
+            <legend>{t('projects.form.profile')}</legend>
             <div className="switch-row">
               <Switch
-                label="Load PowerShell profile"
+                label={t('settings.terminal.loadProfile')}
                 checked={loadProfile}
                 disabled={saving}
                 onChange={setLoadProfile}
               />
               <small>
                 {loadProfile
-                  ? 'Your profile script runs before the launch command.'
-                  : 'The launch command runs without your profile script.'}
+                  ? t('projects.form.profileOn')
+                  : t('projects.form.profileOff')}
               </small>
             </div>
           </fieldset>
         ) : null}
         <fieldset>
-          <legend>Alerts</legend>
+          <legend>{t('projects.form.alerts')}</legend>
           <div className="switch-row">
             <Switch
-              label="Alert when it stops unexpectedly"
+              label={t('projects.form.alertCrash')}
               checked={alertOnCrash}
               disabled={saving}
               onChange={setAlertOnCrash}
             />
-            <small>
-              A Windows notification when a run exits with an error. Stop and
-              Restart never alert.
-            </small>
+            <small>{t('projects.form.alertCrashNote')}</small>
           </div>
           <div className="form-field">
-            <label htmlFor="alert-cpu">CPU alert (%)</label>
+            <label htmlFor="alert-cpu">{t('projects.form.alertCpu')}</label>
             <input
               id="alert-cpu"
               type="number"
@@ -601,15 +606,13 @@ function ProjectDialog({
               inputMode="numeric"
               value={alertCpu}
               onChange={(event) => setAlertCpu(event.target.value)}
-              placeholder="Off"
+              placeholder={t('projects.form.off')}
               disabled={saving}
             />
-            <small>
-              Share of the whole machine, held for 30 seconds. Empty is off.
-            </small>
+            <small>{t('projects.form.alertCpuNote')}</small>
           </div>
           <div className="form-field">
-            <label htmlFor="alert-memory">Memory alert (MB)</label>
+            <label htmlFor="alert-memory">{t('projects.form.alertMemory')}</label>
             <input
               id="alert-memory"
               type="number"
@@ -619,17 +622,14 @@ function ProjectDialog({
               inputMode="numeric"
               value={alertMemory}
               onChange={(event) => setAlertMemory(event.target.value)}
-              placeholder="Off"
+              placeholder={t('projects.form.off')}
               disabled={saving}
             />
-            <small>
-              An alert fires once, and again only after usage stays under 80% of
-              the limit for 30 seconds.
-            </small>
+            <small>{t('projects.form.alertMemoryNote')}</small>
           </div>
         </fieldset>
         <fieldset>
-          <legend>Environment</legend>
+          <legend>{t('projects.form.environment')}</legend>
           {env.length ? (
             <div className="env-list">
               {env.map((row) => (
@@ -664,7 +664,7 @@ function ProjectDialog({
             }
           >
             <Plus size={14} />
-            Add variable
+            {t('env.add')}
           </button>
           <button
             type="button"
@@ -673,7 +673,7 @@ function ProjectDialog({
             onClick={() => setImporter({ files: null, items: null })}
           >
             <FileText size={14} />
-            Import .env
+            {t('env.import')}
           </button>
           {importer ? (
             <EnvImportPanel
@@ -686,11 +686,7 @@ function ProjectDialog({
               }}
             />
           ) : null}
-          <small>
-            Added to the environment this project inherits. Secrets are kept in
-            Windows Credential Manager and masked in saved logs, not in the live
-            terminal.
-          </small>
+          <small>{t('env.note')}</small>
         </fieldset>
         {error ? (
           <div className="inline-error" role="alert">
@@ -704,7 +700,7 @@ function ProjectDialog({
             disabled={saving}
             onClick={onClose}
           >
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             className="button button-primary"
@@ -716,7 +712,7 @@ function ProjectDialog({
             ) : (
               <Plus size={15} />
             )}
-            {project ? 'Save changes' : 'Add project'}
+            {project ? t('projects.form.save') : t('projects.form.add')}
           </button>
         </div>
       </form>
@@ -725,27 +721,36 @@ function ProjectDialog({
 }
 
 function formatDuration(seconds: number) {
-  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 60) return t('time.seconds', { seconds });
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60)
-    return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`;
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+    return t('time.minutesSeconds', {
+      minutes,
+      seconds: String(seconds % 60).padStart(2, '0'),
+    });
+  return t('time.hoursMinutesShort', {
+    hours: Math.floor(minutes / 60),
+    minutes: String(minutes % 60).padStart(2, '0'),
+  });
 }
 
 function runLabel(run: ProjectLogRun) {
-  const started = new Date(run.startedAt * 1000).toLocaleString();
-  if (run.interrupted) return `${started} · Interrupted`;
-  if (run.endedAt === null) return `${started} · In progress`;
-  return `${started} · ${formatDuration(Math.max(0, run.endedAt - run.startedAt))} · exit ${run.exitCode ?? '—'}`;
+  const started = formatDateTime(new Date(run.startedAt * 1000));
+  if (run.interrupted) return t('logs.runInterrupted', { started });
+  if (run.endedAt === null) return t('logs.runInProgress', { started });
+  return t('logs.runEnded', {
+    started,
+    duration: formatDuration(Math.max(0, run.endedAt - run.startedAt)),
+    code: run.exitCode ?? '—',
+  });
 }
 
 function runNote(run: ProjectLogRun) {
-  if (run.interrupted)
-    return 'Interrupted: the app closed before this run ended.';
-  const code = `Saved log · exit code ${run.exitCode ?? 'unknown'}`;
-  return run.truncated
-    ? `${code} · output stopped at the size limit and the rest was not saved`
-    : code;
+  if (run.interrupted) return t('logs.interruptedNote');
+  const code = t('logs.savedNote', {
+    code: run.exitCode ?? t('terminal.unknownCode'),
+  });
+  return run.truncated ? t('logs.truncatedNote', { note: code }) : code;
 }
 
 const HISTORY_W = 120;
@@ -790,7 +795,16 @@ function UsageSparkline({
   const point = samples[at];
   const secondsAgo = (samples.length - 1 - at) * 2;
   const x = (at * HISTORY_W) / Math.max(samples.length - 1, 1);
-  const label = `${secondsAgo === 0 ? 'Now' : `${secondsAgo} s ago`}: CPU ${point.cpu.toFixed(1)}%, memory ${formatMemory(point.memory)}. 10-minute peak: CPU ${cpuPeak.toFixed(1)}%, memory ${formatMemory(memoryPeak)}`;
+  const label = t('usage.readout', {
+    when:
+      secondsAgo === 0
+        ? t('usage.now')
+        : t('usage.secondsAgo', { seconds: secondsAgo }),
+    cpu: point.cpu.toFixed(1),
+    memory: formatMemory(point.memory),
+    cpuPeak: cpuPeak.toFixed(1),
+    memoryPeak: formatMemory(memoryPeak),
+  });
   return (
     <div className="usage-history" title={label}>
       <svg
@@ -798,9 +812,10 @@ function UsageSparkline({
         width={HISTORY_W}
         height={HISTORY_H}
         role="img"
-        aria-label={`Usage over the last 10 minutes. ${label}`}
+        aria-label={t('usage.label', { readout: label })}
         onMouseMove={(event) => {
           const box = event.currentTarget.getBoundingClientRect();
+          // The chart stays left to right, oldest first, in every language.
           const ratio = (event.clientX - box.left) / box.width;
           setHover(
             Math.min(
@@ -833,6 +848,7 @@ function PortLink({ port }: { port: number }) {
   return (
     <a
       className="link-button"
+      dir="ltr"
       href={url}
       onClick={(event) => {
         event.preventDefault();
@@ -862,8 +878,10 @@ function RestartNotice({ session }: { session: Session }) {
     return (
       <div className="restart-note restart-waiting" role="status">
         <RotateCw size={13} />
-        Restarting in {seconds}s
-        {session.exitCode != null ? ` · exited ${session.exitCode}` : ''}
+        {t('restart.waiting', { seconds })}
+        {session.exitCode != null
+          ? t('restart.exited', { code: session.exitCode })
+          : ''}
       </div>
     );
   }
@@ -871,10 +889,9 @@ function RestartNotice({ session }: { session: Session }) {
     return (
       <div className="restart-note restart-gave-up" role="status">
         <X size={13} />
-        Stopped after {session.restartCount} failed restart
-        {session.restartCount === 1 ? '' : 's'}
+        {t('restart.gaveUp', { count: session.restartCount })}
         {session.exitCode != null
-          ? ` · last exit code ${session.exitCode}`
+          ? t('restart.lastCode', { code: session.exitCode })
           : ''}
       </div>
     );
@@ -882,7 +899,7 @@ function RestartNotice({ session }: { session: Session }) {
     return (
       <div className="restart-note">
         <RotateCw size={13} />
-        Restarted after a failure · attempt {session.restartCount} of 3
+        {t('restart.restarted', { attempt: session.restartCount, of: 3 })}
       </div>
     );
   return null;
@@ -947,7 +964,7 @@ function LogsDialog({
         setSaved({
           logId: selectedLogId,
           text: contents.truncatedHead
-            ? `\x1b[90m[Showing only the last 2 MiB of this log.]\x1b[0m\r\n${contents.text}`
+            ? `\x1b[90m[${t('logs.tail')}]\x1b[0m\r\n${contents.text}`
             : contents.text,
         });
       })
@@ -991,7 +1008,7 @@ function LogsDialog({
   return (
     <Modal
       wide
-      title={`${project.name} · Logs`}
+      title={t('logs.title', { name: project.name })}
       subtitle={project.command}
       onClose={onClose}
     >
@@ -1002,11 +1019,13 @@ function LogsDialog({
           {session || past.length ? (
             <select
               className="log-picker"
-              aria-label="Run"
+              aria-label={t('logs.run')}
               value={selected ?? ''}
               onChange={(event) => setChoice(event.target.value)}
             >
-              {session ? <option value="current">Current run</option> : null}
+              {session ? (
+                <option value="current">{t('logs.current')}</option>
+              ) : null}
               {past.map((run) => (
                 <option value={run.logId} key={run.logId}>
                   {runLabel(run)}
@@ -1019,10 +1038,12 @@ function LogsDialog({
           {session ? (
             <Badge tone={session.status === 'running' ? 'success' : 'neutral'}>
               <i />
-              {session.status === 'running' ? 'Running' : 'Stopped'}
+              {session.status === 'running'
+                ? t('status.running')
+                : t('status.stopped')}
             </Badge>
           ) : (
-            <Badge>No runs yet</Badge>
+            <Badge>{t('logs.noRuns')}</Badge>
           )}
           <button
             className="button button-secondary"
@@ -1030,7 +1051,7 @@ function LogsDialog({
             onClick={() => void openFolder()}
           >
             <FolderOpen size={14} />
-            Open log folder
+            {t('logs.openFolder')}
           </button>
         </span>
       </div>
@@ -1042,7 +1063,7 @@ function LogsDialog({
             saved.error ? (
               <div className="empty-state compact">
                 <FileText size={28} />
-                <h2>Could not open this log</h2>
+                <h2>{t('logs.openFailed')}</h2>
                 <p>{saved.error}</p>
               </div>
             ) : (
@@ -1058,30 +1079,26 @@ function LogsDialog({
           ) : (
             <div className="empty-state compact">
               <LoaderCircle size={22} className="spin" />
-              <p>Loading saved log…</p>
+              <p>{t('logs.loading')}</p>
             </div>
           )
         ) : (
           <div className="empty-state compact">
             <FileText size={28} />
-            <h2>No output yet</h2>
-            <p>Start this project and its output appears here live.</p>
+            <h2>{t('logs.emptyTitle')}</h2>
+            <p>{t('logs.emptyBody')}</p>
             <button
               className="button button-primary"
               disabled={!desktop}
               onClick={() => void workspace.projectAction(project.id, 'start')}
             >
               <Play size={14} />
-              Start project
+              {t('projects.start')}
             </button>
           </div>
         )}
       </div>
-      <div className="modal-note">
-        Select text and press Ctrl+Shift+C to copy. Project runs are saved to
-        disk (the last 20 runs, up to 200 MiB per project). Interactive
-        terminals are never saved.
-      </div>
+      <div className="modal-note">{t('logs.note')}</div>
     </Modal>
   );
 }
@@ -1133,11 +1150,11 @@ export default function ProjectsPage() {
               {projects.length.toString().padStart(2, '0')}
             </span>
             <div>
-              <h1>Projects</h1>
+              <h1>{t('projects.title')}</h1>
               <p>
                 {projects.length
-                  ? `${running} of ${projects.length} running. Start, stop and follow each one from here.`
-                  : 'Save a folder and its launch command, then run it with one click.'}
+                  ? t('projects.summary', { running, count: projects.length })
+                  : t('projects.summaryEmpty')}
               </p>
             </div>
           </div>
@@ -1146,15 +1163,15 @@ export default function ProjectsPage() {
             onClick={() => setDialog('new')}
           >
             <Plus size={16} />
-            Add project
+            {t('projects.form.add')}
           </button>
         </header>
 
-        <section className="system-strip" aria-label="System overview">
+        <section className="system-strip" aria-label={t('projects.system.label')}>
           <div className="sys-cell">
             <span className="sys-label">
               <Cpu size={14} />
-              CPU
+              {t('status.cpu')}
             </span>
             <span className="sys-value">
               {measured ? resources.cpu.toFixed(1) : '—'}
@@ -1163,38 +1180,40 @@ export default function ProjectsPage() {
             <StripeMeter
               value={measured ? resources.cpu : 0}
               segments={44}
-              label="CPU usage"
+              label={t('projects.system.cpuUsage')}
             />
           </div>
           <div className="sys-cell">
             <span className="sys-label">
               <MemoryStick size={14} />
-              Memory
+              {t('projects.system.memory')}
             </span>
             <span className="sys-value">
               {measured ? formatMemory(resources.usedMemory) : '—'}
               <small>
-                of {measured ? formatMemory(resources.totalMemory) : '—'}
+                {t('projects.system.of', {
+                  total: measured ? formatMemory(resources.totalMemory) : '—',
+                })}
               </small>
             </span>
             <StripeMeter
               value={measured ? memoryPercent : 0}
               segments={44}
-              label="Memory usage"
+              label={t('projects.system.memoryUsage')}
             />
           </div>
           <div className="sys-cell">
             <span className="sys-label">
               <HardDrive size={14} />
-              Processes
+              {t('projects.system.processes')}
             </span>
             <span className="sys-value">
               {measured ? resources.processCount : '—'}
             </span>
             <span className="sys-foot">
               {measured
-                ? 'Sampled every 2 seconds'
-                : 'Waiting for the desktop app'}
+                ? t('projects.system.sampled')
+                : t('projects.system.waiting')}
             </span>
           </div>
         </section>
@@ -1205,7 +1224,7 @@ export default function ProjectsPage() {
           <div
             className="filter-tabs"
             role="group"
-            aria-label="Project filters"
+            aria-label={t('projects.filters.label')}
           >
             {(['all', 'running', 'stopped'] as const).map((value) => (
               <button
@@ -1215,10 +1234,10 @@ export default function ProjectsPage() {
                 onClick={() => setFilter(value)}
               >
                 {value === 'all'
-                  ? 'All projects'
+                  ? t('projects.filters.all')
                   : value === 'running'
-                    ? 'Running'
-                    : 'Stopped'}
+                    ? t('status.running')
+                    : t('status.stopped')}
                 <span>
                   {value === 'all'
                     ? projects.length
@@ -1232,13 +1251,16 @@ export default function ProjectsPage() {
           <div className="search-input">
             <Search size={15} />
             <input
-              aria-label="Search projects"
-              placeholder="Search by name or folder"
+              aria-label={t('projects.filters.search')}
+              placeholder={t('projects.filters.searchPlaceholder')}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
             {query ? (
-              <IconButton label="Clear search" onClick={() => setQuery('')}>
+              <IconButton
+                label={t('projects.filters.clearSearch')}
+                onClick={() => setQuery('')}
+              >
                 <X size={13} />
               </IconButton>
             ) : null}
@@ -1263,7 +1285,11 @@ export default function ProjectsPage() {
                   <header className="project-card-head">
                     <div>
                       <h3>{project.name}</h3>
-                      <div className="project-path" title={project.directory}>
+                      <div
+                        className="project-path"
+                        dir="ltr"
+                        title={project.directory}
+                      >
                         {project.directory}
                       </div>
                     </div>
@@ -1276,7 +1302,9 @@ export default function ProjectsPage() {
                               : 'warning'
                           }
                         >
-                          {session.readiness === 'ready' ? 'Ready' : 'Starting'}
+                          {session.readiness === 'ready'
+                            ? t('status.ready')
+                            : t('status.starting')}
                         </Badge>
                       ) : null}
                       <Badge
@@ -1290,31 +1318,28 @@ export default function ProjectsPage() {
                       >
                         <i />
                         {isRunning
-                          ? 'Running'
+                          ? t('status.running')
                           : isWaiting
-                            ? 'Restarting'
-                            : 'Stopped'}
+                            ? t('status.restarting')
+                            : t('status.stopped')}
                       </Badge>
                     </span>
                   </header>
-                  <div className="project-command">
+                  <div className="project-command" dir="ltr">
                     <span className="command-prefix">
                       {shellPrompt(project.shell)}
                     </span>
                     <code title={project.command}>{project.command}</code>
                     <IconButton
-                      label={`Copy ${project.name} launch command`}
+                      label={t('projects.copyCommand', { name: project.name })}
                       onClick={() => {
                         navigator.clipboard
                           .writeText(project.command)
                           .then(() =>
-                            workspace.notify('Launch command copied.'),
+                            workspace.notify(t('projects.commandCopied')),
                           )
                           .catch(() =>
-                            workspace.notify(
-                              'Clipboard access was denied.',
-                              true,
-                            ),
+                            workspace.notify(t('terminal.clipboardDenied'), true),
                           );
                       }}
                     >
@@ -1323,31 +1348,35 @@ export default function ProjectsPage() {
                   </div>
                   <dl className="project-facts">
                     <div>
-                      <dt>Shell</dt>
+                      <dt>{t('newSession.shell')}</dt>
                       <dd>{shellLabel(project.shell)}</dd>
                     </div>
                     <div>
-                      <dt>{isRunning ? 'Process' : 'Last run'}</dt>
+                      <dt>
+                        {isRunning
+                          ? t('projects.facts.process')
+                          : t('projects.facts.lastRun')}
+                      </dt>
                       <dd>
                         {isRunning
-                          ? `PID ${session.pid}${session.containment !== 'job' ? ' · Best-effort cleanup' : ''}`
+                          ? `${t('sessions.pid', { pid: session.pid ?? '—' })}${session.containment !== 'job' ? ` · ${t('containment.label')}` : ''}`
                           : session?.exitCode != null
-                            ? `Exited ${session.exitCode}`
-                            : 'Never'}
+                            ? t('terminal.exited', { code: session.exitCode })
+                            : t('projects.facts.never')}
                       </dd>
                     </div>
                     <div>
-                      <dt>CPU</dt>
+                      <dt>{t('status.cpu')}</dt>
                       <dd>
                         {isRunning
                           ? metric
                             ? `${metric.cpu.toFixed(1)}%`
-                            : 'Sampling…'
+                            : t('projects.facts.sampling')
                           : '—'}
                       </dd>
                     </div>
                     <div>
-                      <dt>Memory</dt>
+                      <dt>{t('projects.system.memory')}</dt>
                       <dd>
                         {isRunning && metric
                           ? formatMemory(metric.memory)
@@ -1356,13 +1385,13 @@ export default function ProjectsPage() {
                     </div>
                     {isRunning ? (
                       <div>
-                        <dt>Processes</dt>
+                        <dt>{t('projects.system.processes')}</dt>
                         <dd>{metric ? metric.processCount : '—'}</dd>
                       </div>
                     ) : null}
                     {isRunning ? (
                       <div className="project-ports">
-                        <dt>Ports</dt>
+                        <dt>{t('projects.facts.ports')}</dt>
                         <dd>
                           {metric?.ports.length
                             ? metric.ports.map((port) => (
@@ -1394,7 +1423,7 @@ export default function ProjectsPage() {
                         ) : (
                           <Square size={11} fill="currentColor" />
                         )}
-                        Stop
+                        {t('projects.stop')}
                       </button>
                     ) : isRunning ? (
                       <>
@@ -1410,10 +1439,10 @@ export default function ProjectsPage() {
                           ) : (
                             <Square size={11} fill="currentColor" />
                           )}
-                          Stop
+                          {t('projects.stop')}
                         </button>
                         <IconButton
-                          label={`Restart ${project.name}`}
+                          label={t('projects.restart', { name: project.name })}
                           disabled={busy}
                           onClick={() =>
                             void workspace.projectAction(project.id, 'restart')
@@ -1435,7 +1464,7 @@ export default function ProjectsPage() {
                         ) : (
                           <Play size={12} fill="currentColor" />
                         )}
-                        Start
+                        {t('projects.startShort')}
                       </button>
                     )}
                     <button
@@ -1443,18 +1472,18 @@ export default function ProjectsPage() {
                       onClick={() => setLogs(project)}
                     >
                       <FileText size={14} />
-                      Logs
+                      {t('projects.logs')}
                     </button>
                     <span className="spacer" />
                     <IconButton
-                      label={`Edit ${project.name}`}
+                      label={t('projects.edit', { name: project.name })}
                       disabled={busy || isRunning}
                       onClick={() => setDialog(project)}
                     >
                       <Pencil size={14} />
                     </IconButton>
                     <IconButton
-                      label={`Remove ${project.name}`}
+                      label={t('projects.remove', { name: project.name })}
                       disabled={busy || isRunning}
                       onClick={() => setRemove(project)}
                     >
@@ -1468,8 +1497,8 @@ export default function ProjectsPage() {
         ) : projects.length ? (
           <div className="empty-state">
             <Search size={26} />
-            <h2>Nothing matches</h2>
-            <p>Try another name or folder, or show all projects.</p>
+            <h2>{t('projects.noMatchTitle')}</h2>
+            <p>{t('projects.noMatchBody')}</p>
             <button
               className="button button-secondary"
               onClick={() => {
@@ -1477,37 +1506,33 @@ export default function ProjectsPage() {
                 setFilter('all');
               }}
             >
-              Clear filters
+              {t('projects.clearFilters')}
             </button>
           </div>
         ) : (
           <div className="empty-state projects-empty">
-            <div className="empty-prompt" aria-hidden="true">
+            <div className="empty-prompt" dir="ltr" aria-hidden="true">
               <span>&gt;</span> npm run dev
               <i />
             </div>
-            <h2>A home for every project.</h2>
-            <p>
-              Add a local folder and the command that starts it. Your files stay
-              exactly where they are.
-            </p>
+            <h2>{t('projects.emptyTitle')}</h2>
+            <p>{t('projects.emptyBody')}</p>
             <button
               className="button button-primary"
               onClick={() => setDialog('new')}
             >
               <Plus size={16} />
-              Add your first project
+              {t('projects.addFirst')}
             </button>
           </div>
         )}
         <p className="page-note">
-          CPU, memory and process count per project cover the whole process tree
-          started from it.{' '}
+          {t('projects.note')}{' '}
           <button
             className="text-link"
             onClick={() => workspace.navigate('settings')}
           >
-            Storage and security
+            {t('projects.storageLink')}
           </button>
         </p>
         {info?.storageError ? (
@@ -1528,29 +1553,26 @@ export default function ProjectsPage() {
         ) : null}
         {remove ? (
           <Modal
-            title="Remove project?"
-            subtitle={`${remove.name} will be removed from OLUZA Shell.`}
+            title={t('projects.removeTitle')}
+            subtitle={t('projects.removeSubtitle', { name: remove.name })}
             onClose={() => {
               if (!removing) setRemove(null);
             }}
           >
             <div className="confirm-body">
-              <p>
-                The folder and its files stay on disk. The project’s saved run
-                logs are deleted. You can add the project again at any time.
-              </p>
+              <p>{t('projects.removeBody')}</p>
               {stacks.some((s) =>
                 s.members.some((m) => m.projectId === remove.id),
               ) ? (
                 <p>
-                  It is also taken out of{' '}
-                  {stacks
-                    .filter((s) =>
-                      s.members.some((m) => m.projectId === remove.id),
-                    )
-                    .map((s) => s.name)
-                    .join(', ')}
-                  .
+                  {t('projects.removeStacks', {
+                    stacks: stacks
+                      .filter((s) =>
+                        s.members.some((m) => m.projectId === remove.id),
+                      )
+                      .map((s) => s.name)
+                      .join(t('common.listSeparator')),
+                  })}
                 </p>
               ) : null}
             </div>
@@ -1560,7 +1582,7 @@ export default function ProjectsPage() {
                 disabled={removing}
                 onClick={() => setRemove(null)}
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 className="button button-danger"
@@ -1572,7 +1594,7 @@ export default function ProjectsPage() {
                 ) : (
                   <Trash2 size={14} />
                 )}
-                Remove project
+                {t('projects.removeConfirm')}
               </button>
             </div>
           </Modal>

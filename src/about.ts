@@ -1,4 +1,5 @@
-// Every name and link the About page shows. A company rename is one edit here.
+// Every name and link the About page shows. A company rename is one edit here;
+// the sentences around them are in src/i18n.
 import libraries from './libraries.generated.json';
 
 export const about = {
@@ -7,17 +8,11 @@ export const about = {
   company: 'OLUZA Digital',
   releasesUrl: 'https://github.com/saleh0x1/oluza-shell-releases/releases',
   securityUrl: 'https://github.com/saleh0x1/oluza-shell-releases/security',
-  license: 'Copyright © 2026 OLUZA Digital. All rights reserved.',
-  licenseNote:
-    'OLUZA Shell is provided as is. The open-source libraries below keep their own licenses.',
   credits: [
-    {
-      name: 'Space Grotesk',
-      detail: 'Typeface by Florian Karsten, SIL Open Font License 1.1',
-    },
-    { name: 'xterm.js', detail: 'The terminal emulator in the window' },
-    { name: 'Tauri', detail: 'The desktop shell around the web view' },
-    { name: 'Lucide', detail: 'Icons, ISC License' },
+    { name: 'Space Grotesk', detail: 'about.credits.spaceGrotesk' },
+    { name: 'xterm.js', detail: 'about.credits.xterm' },
+    { name: 'Tauri', detail: 'about.credits.tauri' },
+    { name: 'Lucide', detail: 'about.credits.lucide' },
   ],
 } as const;
 

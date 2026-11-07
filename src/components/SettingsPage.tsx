@@ -14,6 +14,7 @@ import type { Settings, Shell } from '../types';
 import { shellChoices } from '../types';
 import { useWorkspace, workspace } from '../workspace';
 import { Badge, Switch } from './ui';
+import { t } from '../i18n';
 
 /** A number that saves as soon as it is in range, so changes apply live. */
 function NumberSetting({
@@ -75,7 +76,7 @@ function TerminalSettings() {
       const selected = await open({
         directory: true,
         multiple: false,
-        title: 'Choose default directory',
+        title: t('settings.terminal.chooseDirectory'),
       });
       if (typeof selected === 'string') {
         setDirectory(selected);
@@ -87,14 +88,16 @@ function TerminalSettings() {
   }
   return (
     <section className="settings-block">
-      <h2 className="block-title">Terminal</h2>
+      <h2 className="block-title">{t('settings.terminal.title')}</h2>
       <div className="settings-list">
         <div className="settings-row settings-control">
           <div>
             <h3>
-              <label htmlFor="setting-font-size">Font size</label>
+              <label htmlFor="setting-font-size">
+                {t('settings.terminal.fontSize')}
+              </label>
             </h3>
-            <p>10 to 24. Applies to open terminals right away.</p>
+            <p>{t('settings.terminal.fontSizeNote')}</p>
           </div>
           <NumberSetting
             id="setting-font-size"
@@ -108,9 +111,11 @@ function TerminalSettings() {
         <div className="settings-row settings-control">
           <div>
             <h3>
-              <label htmlFor="setting-scrollback">Scrollback</label>
+              <label htmlFor="setting-scrollback">
+                {t('settings.terminal.scrollback')}
+              </label>
             </h3>
-            <p>1,000 to 100,000 lines. Applies to open terminals right away.</p>
+            <p>{t('settings.terminal.scrollbackNote')}</p>
           </div>
           <NumberSetting
             id="setting-scrollback"
@@ -124,11 +129,11 @@ function TerminalSettings() {
         <div className="settings-row settings-control">
           <div>
             <h3>
-              <label htmlFor="setting-shell">Default shell</label>
+              <label htmlFor="setting-shell">
+                {t('settings.terminal.defaultShell')}
+              </label>
             </h3>
-            <p>
-              Opened at start-up and by Ctrl Shift T. Applies to new sessions.
-            </p>
+            <p>{t('settings.terminal.defaultShellNote')}</p>
           </div>
           <select
             id="setting-shell"
@@ -146,7 +151,7 @@ function TerminalSettings() {
               >
                 {shell.available
                   ? shell.label
-                  : `${shell.label} (Not installed)`}
+                  : t('settings.terminal.notInstalled', { shell: shell.label })}
               </option>
             ))}
           </select>
@@ -154,21 +159,24 @@ function TerminalSettings() {
         <div className="settings-row settings-control settings-stacked">
           <div>
             <h3>
-              <label htmlFor="setting-directory">Default directory</label>
+              <label htmlFor="setting-directory">
+                {t('settings.terminal.defaultDirectory')}
+              </label>
             </h3>
-            <p>Where new sessions start. Leave empty for your home folder.</p>
+            <p>{t('settings.terminal.defaultDirectoryNote')}</p>
           </div>
           <div className="input-with-button">
             <input
               id="setting-directory"
               className="mono"
+              dir="ltr"
               value={directory}
               onChange={(event) => setDirectory(event.target.value)}
               onBlur={() => {
                 if (directory.trim() !== settings.defaultDirectory)
                   save({ defaultDirectory: directory.trim() });
               }}
-              placeholder="Home folder"
+              placeholder={t('settings.terminal.homeFolder')}
             />
             <button
               className="button button-secondary"
@@ -177,17 +185,17 @@ function TerminalSettings() {
               onClick={() => void browse()}
             >
               <FolderOpen size={15} />
-              Browse
+              {t('common.browse')}
             </button>
           </div>
         </div>
         <div className="settings-row settings-control">
           <div>
-            <h3>Load PowerShell profile</h3>
-            <p>Run your profile script in new PowerShell sessions.</p>
+            <h3>{t('settings.terminal.loadProfile')}</h3>
+            <p>{t('settings.terminal.loadProfileNote')}</p>
           </div>
           <Switch
-            label="Load PowerShell profile"
+            label={t('settings.terminal.loadProfile')}
             checked={settings.loadPowershellProfile}
             onChange={(loadPowershellProfile) =>
               save({ loadPowershellProfile })
@@ -196,25 +204,22 @@ function TerminalSettings() {
         </div>
         <div className="settings-row settings-control">
           <div>
-            <h3>Restore sessions</h3>
-            <p>Reopen your tabs and layout the next time the app starts.</p>
+            <h3>{t('settings.terminal.restore')}</h3>
+            <p>{t('settings.terminal.restoreNote')}</p>
           </div>
           <Switch
-            label="Restore sessions"
+            label={t('settings.terminal.restore')}
             checked={settings.restoreSessions}
             onChange={(restoreSessions) => save({ restoreSessions })}
           />
         </div>
         <div className="settings-row settings-control">
           <div>
-            <h3>Show tool WSL distributions</h3>
-            <p>
-              Also list distributions that Podman, Docker Desktop and Rancher
-              Desktop create for themselves.
-            </p>
+            <h3>{t('settings.terminal.toolDistributions')}</h3>
+            <p>{t('settings.terminal.toolDistributionsNote')}</p>
           </div>
           <Switch
-            label="Show tool WSL distributions"
+            label={t('settings.terminal.toolDistributions')}
             checked={settings.showToolWslDistributions}
             onChange={(showToolWslDistributions) =>
               save({ showToolWslDistributions })
@@ -223,14 +228,11 @@ function TerminalSettings() {
         </div>
         <div className="settings-row settings-control">
           <div>
-            <h3>Notifications</h3>
-            <p>
-              Show Windows notifications for project alerts. Each project sets
-              its own rules.
-            </p>
+            <h3>{t('settings.terminal.notifications')}</h3>
+            <p>{t('settings.terminal.notificationsNote')}</p>
           </div>
           <Switch
-            label="Notifications"
+            label={t('settings.terminal.notifications')}
             checked={settings.notifications}
             onChange={(notifications) => save({ notifications })}
           />
@@ -260,11 +262,8 @@ export default function SettingsPage() {
         <header className="page-head">
           <div className="page-title">
             <div>
-              <h1>Settings &amp; Security</h1>
-              <p>
-                What your shells are allowed to do, and where OLUZA Shell keeps
-                its data.
-              </p>
+              <h1>{t('settings.title')}</h1>
+              <p>{t('settings.intro')}</p>
             </div>
           </div>
         </header>
@@ -272,7 +271,9 @@ export default function SettingsPage() {
         <TerminalSettings />
 
         <section className="settings-block">
-          <h2 className="block-title">Session permissions</h2>
+          <h2 className="block-title">
+            {t('settings.permissions.title')}
+          </h2>
           <div className="settings-list">
             <div className="settings-row">
               <span className="setting-icon ok">
@@ -281,17 +282,19 @@ export default function SettingsPage() {
               <div>
                 <h3>
                   {info?.elevated
-                    ? 'Inherited administrator privileges'
-                    : 'Standard user'}
+                    ? t('settings.permissions.inheritedTitle')
+                    : t('settings.permissions.standardTitle')}
                 </h3>
                 <p>
                   {info?.elevated
-                    ? 'This app was launched elevated. Child processes inherit its administrator token.'
-                    : 'Sessions inherit the current Windows account token. Nothing is elevated automatically.'}
+                    ? t('settings.permissions.inheritedNote')
+                    : t('settings.permissions.standardNote')}
                 </p>
               </div>
               <Badge tone={info?.elevated ? 'warning' : 'success'}>
-                {info?.elevated ? 'Elevated app' : 'Active'}
+                {info?.elevated
+                  ? t('settings.permissions.elevatedBadge')
+                  : t('settings.permissions.activeBadge')}
               </Badge>
             </div>
             <div className="settings-row">
@@ -299,49 +302,36 @@ export default function SettingsPage() {
                 <LockKeyhole size={18} />
               </span>
               <div>
-                <h3>Administrator sessions</h3>
-                <p>
-                  Choose “Administrator” in the new session menu. Each one asks
-                  for Windows UAC approval and its process token is verified.
-                </p>
+                <h3>{t('settings.permissions.adminTitle')}</h3>
+                <p>{t('settings.permissions.adminNote')}</p>
               </div>
-              <Badge tone="accent">Available with UAC</Badge>
+              <Badge tone="accent">{t('settings.permissions.adminBadge')}</Badge>
             </div>
             <div className="settings-row">
               <span className="setting-icon muted">
                 <ShieldOff size={18} />
               </span>
               <div>
-                <h3>Sandbox &amp; process isolation</h3>
-                <p>
-                  AppContainer and restricted tokens are not implemented yet.
-                  Every session runs in a Windows Job Object, so closing or
-                  stopping it ends everything it started; this is cleanup, not a
-                  security boundary.
-                </p>
+                <h3>{t('settings.permissions.sandboxTitle')}</h3>
+                <p>{t('settings.permissions.sandboxNote')}</p>
               </div>
-              <Badge>Not available</Badge>
+              <Badge>{t('settings.permissions.notAvailable')}</Badge>
             </div>
           </div>
           <div className="callout">
             <Info size={18} />
-            <p>
-              A working directory sets where a shell starts — it doesn’t limit
-              which files a command can reach. Commands run with the permissions
-              of their Windows process, and administrator sessions run in a
-              separate elevated host. Only run commands and projects you trust.
-            </p>
+            <p>{t('settings.permissions.callout')}</p>
           </div>
         </section>
 
         <section className="settings-block">
-          <h2 className="block-title">Local storage</h2>
+          <h2 className="block-title">{t('settings.storage.title')}</h2>
           <div className="storage-card">
             <HardDrive size={20} />
             <div>
-              <strong>Project definitions</strong>
-              <p>Saved on this device, in your Windows app data folder.</p>
-              <code>
+              <strong>{t('settings.storage.projects')}</strong>
+              <p>{t('settings.storage.projectsNote')}</p>
+              <code dir="ltr">
                 {info?.storagePath ??
                   '%APPDATA%\\com.oluza.shell\\projects.json'}
               </code>
@@ -350,38 +340,27 @@ export default function SettingsPage() {
           <div className="storage-card">
             <HardDrive size={20} />
             <div>
-              <strong>Saved project logs</strong>
-              <p>
-                Project runs are saved next to the project definitions, in a
-                logs folder per project: the last 20 runs, up to 20 MiB each and
-                200 MiB per project. Removing a project deletes its logs.
-                Interactive terminal sessions are never written to disk.
-              </p>
+              <strong>{t('settings.storage.logs')}</strong>
+              <p>{t('settings.storage.logsNote')}</p>
             </div>
           </div>
           <div className="storage-card">
             <FileText size={20} />
             <div>
-              <strong>Diagnostics log</strong>
-              <p>
-                App events and errors, one file per day for the last 7 days, to
-                help find what went wrong. It never contains terminal input or
-                output, project commands or environment variables.
-              </p>
+              <strong>{t('settings.storage.diagnostics')}</strong>
+              <p>{t('settings.storage.diagnosticsNote')}</p>
               <button
                 className="button button-secondary"
                 disabled={!desktop}
                 onClick={() => void openDiagnostics()}
               >
                 <FolderOpen size={14} />
-                Open diagnostics folder
+                {t('settings.storage.openDiagnostics')}
               </button>
             </div>
           </div>
           <p className="page-note">
-            Each process also keeps up to 512 KiB of output in memory. Running
-            sessions and terminal output are cleared when the app closes;
-            project definitions and saved project logs are kept.
+            {t('settings.storage.note')}
           </p>
           {info?.storageError ? (
             <div className="inline-error" role="alert">

@@ -26,17 +26,13 @@ import type {
 } from '../types';
 import { workspace, useWorkspace } from '../workspace';
 import { Badge, IconButton, Modal } from './ui';
+import { t } from '../i18n';
 
 const DEFAULT_TIMEOUT = 120;
 
 type WaitKind = 'ready' | 'started' | 'exit0' | 'delay';
 
-const WAIT_LABELS: Record<WaitKind, string> = {
-  ready: 'Port is open',
-  started: 'Nothing (start the next)',
-  exit0: 'Exits with code 0',
-  delay: 'A delay',
-};
+const WAIT_KINDS: WaitKind[] = ['ready', 'started', 'exit0', 'delay'];
 
 function waitKind(wait: WaitFor): WaitKind {
   return wait.startsWith('delay:') ? 'delay' : (wait as WaitKind);
@@ -48,9 +44,12 @@ function delaySeconds(wait: WaitFor) {
 
 function waitSummary(member: StackMember) {
   const kind = waitKind(member.waitFor);
-  if (kind === 'delay') return `then ${delaySeconds(member.waitFor)} s`;
-  if (kind === 'started') return 'no wait';
-  return `${kind === 'ready' ? 'until a port opens' : 'until it exits 0'} · ${member.timeoutSec} s`;
+  if (kind === 'delay')
+    return t('stacks.summary.delay', { seconds: delaySeconds(member.waitFor) });
+  if (kind === 'started') return t('stacks.summary.started');
+  return t(kind === 'ready' ? 'stacks.summary.ready' : 'stacks.summary.exit0', {
+    seconds: member.timeoutSec,
+  });
 }
 
 /**
@@ -104,11 +103,11 @@ function StateBadge({
   const label =
     state === 'ready'
       ? member.waitFor === 'exit0'
-        ? 'Done'
-        : 'Ready'
+        ? t('status.done')
+        : t('status.ready')
       : state === 'idle'
-        ? 'Stopped'
-        : state[0].toUpperCase() + state.slice(1);
+        ? t('status.stopped')
+        : t(`status.${state}`);
   return (
     <Badge tone={tone}>
       {state === 'starting' || state === 'stopping' ? (
@@ -142,22 +141,25 @@ function StackCard({ stack, onEdit }: { stack: Stack; onEdit: () => void }) {
   return (
     <article
       className={`stack-card ${anyRunning ? 'stack-running' : ''} ${failed ? 'stack-failed' : ''}`}
-      aria-label={`Stack ${stack.name}`}
+      aria-label={t('stacks.cardLabel', { name: stack.name })}
     >
       <header className="project-card-head">
         <div>
           <h3>{stack.name}</h3>
           <div className="stack-sub">
-            {stack.members.length}{' '}
-            {stack.members.length === 1 ? 'project' : 'projects'} · in order
+            {t('stacks.count', { count: stack.members.length })}
           </div>
         </div>
         <span className="project-badges">
-          {starting ? <Badge tone="warning">Starting</Badge> : null}
-          {stopping ? <Badge tone="warning">Stopping</Badge> : null}
-          {failed ? <Badge tone="danger">Failed</Badge> : null}
+          {starting ? (
+            <Badge tone="warning">{t('status.starting')}</Badge>
+          ) : null}
+          {stopping ? (
+            <Badge tone="warning">{t('status.stopping')}</Badge>
+          ) : null}
+          {failed ? <Badge tone="danger">{t('status.failed')}</Badge> : null}
           {phase === 'started' && anyRunning ? (
-            <Badge tone="success">Started</Badge>
+            <Badge tone="success">{t('status.started')}</Badge>
           ) : null}
         </span>
       </header>
@@ -170,7 +172,7 @@ function StackCard({ stack, onEdit }: { stack: Stack; onEdit: () => void }) {
               </span>
               <div className="stack-member-text">
                 <span className="stack-member-name">
-                  {project?.name ?? 'Missing project'}
+                  {project?.name ?? t('stacks.missingProject')}
                 </span>
                 <small>{message ?? waitSummary(member)}</small>
               </div>
@@ -179,9 +181,7 @@ function StackCard({ stack, onEdit }: { stack: Stack; onEdit: () => void }) {
           ))}
         </ol>
       ) : (
-        <p className="stack-sub">
-          This stack has no projects. Edit it to add some.
-        </p>
+        <p className="stack-sub">{t('stacks.noMembers')}</p>
       )}
       <div className="project-actions">
         <button
@@ -194,7 +194,7 @@ function StackCard({ stack, onEdit }: { stack: Stack; onEdit: () => void }) {
           ) : (
             <Play size={12} fill="currentColor" />
           )}
-          Start all
+          {t('stacks.startAll')}
         </button>
         <button
           className="button button-stop"
@@ -206,10 +206,10 @@ function StackCard({ stack, onEdit }: { stack: Stack; onEdit: () => void }) {
           ) : (
             <Square size={11} fill="currentColor" />
           )}
-          {failed ? 'Stop started members' : 'Stop all'}
+          {failed ? t('stacks.stopStarted') : t('stacks.stopAll')}
         </button>
         <IconButton
-          label={`Restart stack ${stack.name}`}
+          label={t('stacks.restart', { name: stack.name })}
           disabled={busy || starting || stopping || !anyRunning}
           onClick={() => void workspace.stackAction(stack.id, 'restart')}
         >
@@ -217,7 +217,7 @@ function StackCard({ stack, onEdit }: { stack: Stack; onEdit: () => void }) {
         </IconButton>
         <span className="spacer" />
         <IconButton
-          label={`Edit stack ${stack.name}`}
+          label={t('stacks.edit', { name: stack.name })}
           disabled={busy || starting || stopping}
           onClick={onEdit}
         >
@@ -257,7 +257,7 @@ function StackDialog({
     (p) => !rows.some((r) => r.projectId === p.id),
   );
   const projectName = (id: string) =>
-    projects.find((p) => p.id === id)?.name ?? 'Missing project';
+    projects.find((p) => p.id === id)?.name ?? t('stacks.missingProject');
 
   function change(index: number, patch: Partial<StackMember>) {
     setRows(rows.map((r, i) => (i === index ? { ...r, ...patch } : r)));
@@ -285,7 +285,7 @@ function StackDialog({
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!rows.length) {
-      setError('Add at least one project to the stack.');
+      setError(t('stacks.needOne'));
       return;
     }
     setSaving(true);
@@ -320,8 +320,8 @@ function StackDialog({
   }
   return (
     <Modal
-      title={stack ? 'Edit stack' : 'New stack'}
-      subtitle="Projects start from the top down and stop from the bottom up."
+      title={stack ? t('stacks.editTitle') : t('stacks.newTitle')}
+      subtitle={t('stacks.dialogSubtitle')}
       wide
       onClose={() => {
         if (!saving) onClose();
@@ -329,7 +329,7 @@ function StackDialog({
     >
       <form onSubmit={(event) => void submit(event)} className="project-form">
         <div className="form-field">
-          <label htmlFor="stack-name">Stack name</label>
+          <label htmlFor="stack-name">{t('stacks.name')}</label>
           <input
             id="stack-name"
             autoFocus
@@ -337,12 +337,12 @@ function StackDialog({
             maxLength={100}
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="API and web"
+            placeholder={t('stacks.namePlaceholder')}
             disabled={saving}
           />
         </div>
         <fieldset>
-          <legend>Projects, in start order</legend>
+          <legend>{t('stacks.membersLegend')}</legend>
           {rows.length ? (
             <ol className="stack-editor-list">
               {rows.map((row, index) => {
@@ -378,9 +378,9 @@ function StackDialog({
                       {label}
                     </span>
                     <label className="stack-field">
-                      <span>Wait for</span>
+                      <span>{t('stacks.waitFor')}</span>
                       <select
-                        aria-label={`What to wait for after ${label}`}
+                        aria-label={t('stacks.waitForLabel', { name: label })}
                         value={kind}
                         disabled={saving}
                         onChange={(event) => {
@@ -393,19 +393,19 @@ function StackDialog({
                           });
                         }}
                       >
-                        {(Object.keys(WAIT_LABELS) as WaitKind[]).map((k) => (
+                        {WAIT_KINDS.map((k) => (
                           <option key={k} value={k}>
-                            {WAIT_LABELS[k]}
+                            {t(`stacks.wait.${k}`)}
                           </option>
                         ))}
                       </select>
                     </label>
                     {kind === 'delay' ? (
                       <label className="stack-field stack-seconds">
-                        <span>Seconds</span>
+                        <span>{t('stacks.seconds')}</span>
                         <input
                           type="number"
-                          aria-label={`Delay after ${label}, in seconds`}
+                          aria-label={t('stacks.delayLabel', { name: label })}
                           min={1}
                           max={3600}
                           required
@@ -422,10 +422,10 @@ function StackDialog({
                       <span className="stack-field stack-seconds" />
                     ) : (
                       <label className="stack-field stack-seconds">
-                        <span>Timeout (s)</span>
+                        <span>{t('stacks.timeout')}</span>
                         <input
                           type="number"
-                          aria-label={`Timeout for ${label}, in seconds`}
+                          aria-label={t('stacks.timeoutLabel', { name: label })}
                           min={1}
                           max={3600}
                           required
@@ -443,21 +443,21 @@ function StackDialog({
                     )}
                     <span className="stack-row-actions">
                       <IconButton
-                        label={`Move ${label} up`}
+                        label={t('stacks.moveUp', { name: label })}
                         disabled={saving || index === 0}
                         onClick={() => move(index, index - 1)}
                       >
                         <ArrowUp size={13} />
                       </IconButton>
                       <IconButton
-                        label={`Move ${label} down`}
+                        label={t('stacks.moveDown', { name: label })}
                         disabled={saving || index === rows.length - 1}
                         onClick={() => move(index, index + 1)}
                       >
                         <ArrowDown size={13} />
                       </IconButton>
                       <IconButton
-                        label={`Take ${label} out of the stack`}
+                        label={t('stacks.takeOut', { name: label })}
                         disabled={saving}
                         onClick={() =>
                           setRows(rows.filter((_, i) => i !== index))
@@ -471,19 +471,17 @@ function StackDialog({
               })}
             </ol>
           ) : (
-            <p className="stack-sub">
-              No projects yet. Add the first one below.
-            </p>
+            <p className="stack-sub">{t('stacks.noMembersYet')}</p>
           )}
           {available.length ? (
             <div className="stack-add">
               <select
-                aria-label="Project to add"
+                aria-label={t('stacks.addLabel')}
                 value={adding}
                 disabled={saving}
                 onChange={(event) => add(event.target.value)}
               >
-                <option value="">Add a project…</option>
+                <option value="">{t('stacks.addPlaceholder')}</option>
                 {available.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -492,10 +490,7 @@ function StackDialog({
               </select>
             </div>
           ) : null}
-          <small>
-            “Port is open” waits until the project listens on a port. “Exits
-            with code 0” suits a setup step, such as migrations.
-          </small>
+          <small>{t('stacks.waitHelp')}</small>
         </fieldset>
         {error ? <div className="inline-error">{error}</div> : null}
         <div className="form-footer">
@@ -508,7 +503,7 @@ function StackDialog({
                 onClick={() => void remove()}
               >
                 <Trash2 size={14} />
-                Delete this stack
+                {t('stacks.deleteConfirm')}
               </button>
             ) : (
               <button
@@ -518,7 +513,7 @@ function StackDialog({
                 onClick={() => setConfirmDelete(true)}
               >
                 <Trash2 size={14} />
-                Delete stack
+                {t('stacks.delete')}
               </button>
             )
           ) : null}
@@ -529,7 +524,7 @@ function StackDialog({
             disabled={saving}
             onClick={onClose}
           >
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             type="submit"
@@ -537,7 +532,7 @@ function StackDialog({
             disabled={saving || !desktop}
           >
             {saving ? <LoaderCircle size={14} className="spin" /> : null}
-            Save stack
+            {t('stacks.save')}
           </button>
         </div>
       </form>
@@ -555,7 +550,7 @@ export default function StacksSection() {
       <div className="stacks-head">
         <h2 id="stacks-heading">
           <Layers size={15} />
-          Stacks
+          {t('stacks.title')}
         </h2>
         <button
           className="button button-secondary"
@@ -563,7 +558,7 @@ export default function StacksSection() {
           onClick={() => setEditing('new')}
         >
           <Plus size={15} />
-          New stack
+          {t('stacks.new')}
         </button>
       </div>
       {stacks.length ? (
@@ -577,10 +572,7 @@ export default function StacksSection() {
           ))}
         </div>
       ) : (
-        <p className="stacks-empty">
-          Start several projects in order with one click, such as an API and
-          then the web app that uses it.
-        </p>
+        <p className="stacks-empty">{t('stacks.empty')}</p>
       )}
       {editing ? (
         <StackDialog

@@ -20,6 +20,8 @@ const app = spawn(path.join(root, 'src-tauri', 'target', 'debug', 'oluza-shell.e
     ...process.env,
     APPDATA: data,
     OLUZA_SHELL_TEST_DATA_DIR: data,
+    // English, so the accessible names the checks use stay the same.
+    OLUZA_SHELL_LANG: 'en',
     WEBVIEW2_USER_DATA_FOLDER: path.join(out, 'webview'),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
   },

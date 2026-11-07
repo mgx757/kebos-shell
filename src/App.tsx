@@ -38,6 +38,7 @@ import {
   StripeMeter,
 } from './components/ui';
 import { formatMemory } from './types';
+import { t, useLanguage } from './i18n';
 
 /** Column and row sizes; `minmax(0, …)` lets a panel shrink below its content. */
 const stageTracks = (layout: Layout, col: number, row: number) =>
@@ -58,6 +59,8 @@ const paneArea = (layout: Layout, pane: number) => ({
 
 export default function App() {
   const state = useWorkspace();
+  // Re-renders the whole interface when the language changes.
+  useLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
   const [quitOpen, setQuitOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -176,22 +179,11 @@ export default function App() {
   const navItems: {
     page: Page;
     label: string;
-    short: string;
     icon: typeof SquareTerminal;
   }[] = [
-    {
-      page: 'terminal',
-      label: 'Terminal',
-      short: 'Terminal',
-      icon: SquareTerminal,
-    },
-    { page: 'sessions', label: 'Sessions', short: 'Sessions', icon: Rows3 },
-    {
-      page: 'projects',
-      label: 'Projects',
-      short: 'Projects',
-      icon: FolderKanban,
-    },
+    { page: 'terminal', label: t('rail.terminal'), icon: SquareTerminal },
+    { page: 'sessions', label: t('rail.sessions'), icon: Rows3 },
+    { page: 'projects', label: t('rail.projects'), icon: FolderKanban },
   ];
   return (
     <div className="application">
@@ -203,7 +195,11 @@ export default function App() {
             OLUZA <b>Shell</b>
           </span>
         </div>
-        <div className="top-tabs" role="tablist" aria-label="Terminal sessions">
+        <div
+          className="top-tabs"
+          role="tablist"
+          aria-label={t('app.sessionTabs')}
+        >
           {sessions.map((session) => (
             <SessionTab
               key={session.id}
@@ -219,8 +215,8 @@ export default function App() {
         <div className="session-add">
           <button
             className={`add-tab ${menuOpen ? 'active' : ''}`}
-            title="New session and layout"
-            aria-label="New session menu"
+            title={t('app.newSessionTitle')}
+            aria-label={t('app.newSessionMenu')}
             aria-expanded={menuOpen}
             data-session-toggle
             onClick={toggleMenu}
@@ -233,14 +229,14 @@ export default function App() {
         <div className="titlebar-drag" data-tauri-drag-region />
         <div className="window-controls">
           <IconButton
-            label="Minimize window"
+            label={t('app.minimize')}
             disabled={!desktop}
             onClick={() => void windowAction('minimize')}
           >
             <Minus size={15} />
           </IconButton>
           <IconButton
-            label="Maximize or restore window"
+            label={t('app.maximize')}
             disabled={!desktop}
             onClick={() => void windowAction('maximize')}
           >
@@ -248,7 +244,7 @@ export default function App() {
           </IconButton>
           <IconButton
             className="window-close"
-            label="Close window"
+            label={t('app.close')}
             disabled={!desktop}
             onClick={() => void windowAction('close')}
           >
@@ -258,7 +254,7 @@ export default function App() {
       </header>
 
       <div className="application-body">
-        <nav className="rail" aria-label="Main navigation">
+        <nav className="rail" aria-label={t('rail.label')}>
           <div className="rail-group">
             {navItems.map((item) => (
               <button
@@ -273,7 +269,7 @@ export default function App() {
                 }}
               >
                 <item.icon size={20} strokeWidth={1.75} />
-                <span aria-hidden="true">{item.short}</span>
+                <span aria-hidden="true">{item.label}</span>
                 {item.page === 'sessions' && sessions.length ? (
                   <em className="rail-count">{sessions.length}</em>
                 ) : null}
@@ -288,24 +284,24 @@ export default function App() {
           </div>
           <div className="rail-group">
             <button
-              title="About & Updates"
-              aria-label="About & Updates"
+              title={t('rail.aboutLabel')}
+              aria-label={t('rail.aboutLabel')}
               aria-current={state.page === 'about' ? 'page' : undefined}
               className={`rail-item ${state.page === 'about' ? 'active' : ''}`}
               onClick={() => workspace.navigate('about')}
             >
               <CircleQuestionMark size={20} strokeWidth={1.75} />
-              <span aria-hidden="true">About</span>
+              <span aria-hidden="true">{t('rail.about')}</span>
             </button>
             <button
-              title="Settings & Security"
-              aria-label="Settings & Security"
+              title={t('rail.settingsLabel')}
+              aria-label={t('rail.settingsLabel')}
               aria-current={state.page === 'settings' ? 'page' : undefined}
               className={`rail-item ${state.page === 'settings' ? 'active' : ''}`}
               onClick={() => workspace.navigate('settings')}
             >
               <Settings size={20} strokeWidth={1.75} />
-              <span aria-hidden="true">Settings</span>
+              <span aria-hidden="true">{t('rail.settings')}</span>
             </button>
           </div>
         </nav>
@@ -314,28 +310,26 @@ export default function App() {
           {!desktop ? (
             <div className="preview-banner">
               <i />
-              <strong>Browser preview</strong>
-              <span>
-                Terminals and project controls work in the desktop app.
-              </span>
+              <strong>{t('app.browserPreview')}</strong>
+              <span>{t('app.browserPreviewNote')}</span>
               <code>npm run desktop</code>
             </div>
           ) : null}
           {!state.ready ? (
             <div className="loading-state">
               <BrandMark size={56} striped />
-              <p>Opening your workspace…</p>
+              <p>{t('app.opening')}</p>
             </div>
           ) : state.fatalError ? (
             <div className="empty-state">
               <AlertCircle size={30} />
-              <h1>Your workspace didn’t open</h1>
+              <h1>{t('app.openFailed')}</h1>
               <p>{state.fatalError}</p>
               <button
                 className="button button-primary"
                 onClick={() => location.reload()}
               >
-                Try again
+                {t('app.tryAgain')}
               </button>
             </div>
           ) : (
@@ -387,13 +381,13 @@ export default function App() {
                         />
                         <h2>
                           {state.layout === 1
-                            ? 'Start with a command line'
-                            : `Panel ${pane + 1} is free`}
+                            ? t('emptyPanel.singleTitle')
+                            : t('emptyPanel.freeTitle', { panel: pane + 1 })}
                         </h2>
                         <p>
                           {state.layout === 1
-                            ? 'Open a shell to begin. It keeps running while you switch pages.'
-                            : 'Open an independent shell here, or move an existing one in.'}
+                            ? t('emptyPanel.singleBody')
+                            : t('emptyPanel.freeBody')}
                         </p>
                         <div className="empty-actions">
                           <button
@@ -408,7 +402,7 @@ export default function App() {
                             ) : (
                               <ShellIcon small />
                             )}
-                            New PowerShell session
+                            {t('emptyPanel.newPowershell')}
                           </button>
                           <button
                             className="button button-secondary"
@@ -417,12 +411,12 @@ export default function App() {
                               void workspace.createSession('cmd', pane)
                             }
                           >
-                            Open Command Prompt
+                            {t('emptyPanel.openCmd')}
                           </button>
                         </div>
                         {sessions.some((s) => !state.panes.includes(s.id)) ? (
                           <select
-                            aria-label={`Assign an existing session to panel ${pane + 1}`}
+                            aria-label={t('emptyPanel.assign', { panel: pane + 1 })}
                             defaultValue=""
                             onChange={(e) => {
                               if (e.target.value)
@@ -430,7 +424,7 @@ export default function App() {
                             }}
                           >
                             <option value="" disabled>
-                              Move an open session here…
+                              {t('emptyPanel.moveHere')}
                             </option>
                             {sessions
                               .filter((s) => !state.panes.includes(s.id))
@@ -444,17 +438,20 @@ export default function App() {
                         {state.layout === 1 ? (
                           <div
                             className="shortcut-row"
-                            aria-label="Keyboard shortcuts"
+                            aria-label={t('emptyPanel.shortcuts')}
                           >
                             <span>
-                              <Kbd>Ctrl Shift T</Kbd>New session
+                              <Kbd>Ctrl Shift T</Kbd>
+                              {t('emptyPanel.newSession')}
                             </span>
                             <span>
-                              <Kbd>Ctrl Shift W</Kbd>Close session
+                              <Kbd>Ctrl Shift W</Kbd>
+                              {t('emptyPanel.closeSession')}
                             </span>
                             <span>
                               <Kbd>Ctrl Shift C</Kbd>
-                              <Kbd>V</Kbd>Copy, paste
+                              <Kbd>V</Kbd>
+                              {t('emptyPanel.copyPaste')}
                             </span>
                           </div>
                         ) : null}
@@ -478,28 +475,28 @@ export default function App() {
         <div className="status-group">
           <span className="status-item">
             <i className={desktop ? 'status-dot' : 'status-dot offline'} />
-            {desktop ? 'Local workspace' : 'Browser preview'}
+            {desktop ? t('status.localWorkspace') : t('app.browserPreview')}
           </span>
           <span className="status-item">
-            {runningShells} {runningShells === 1 ? 'shell' : 'shells'} running
+            {t('status.shellsRunning', { count: runningShells })}
           </span>
         </div>
         <div className="status-group">
-          <span className="status-item" title="System CPU">
-            CPU
+          <span className="status-item" title={t('status.systemCpu')}>
+            {t('status.cpu')}
             <StripeMeter
               value={measured ? state.resources.cpu : 0}
-              label="System CPU"
+              label={t('status.systemCpu')}
             />
             <b>{measured ? `${state.resources.cpu.toFixed(0)}%` : '—'}</b>
           </span>
-          <span className="status-item" title="System memory">
-            RAM
+          <span className="status-item" title={t('status.systemMemory')}>
+            {t('status.ram')}
             <StripeMeter
               value={measured ? memoryPercent : 0}
-              label="System memory"
+              label={t('status.systemMemory')}
             />
-            <b className="status-wide">
+            <b className="status-wide" dir="ltr">
               {measured
                 ? `${formatMemory(state.resources.usedMemory)} · ${memoryPercent.toFixed(0)}%`
                 : '—'}
@@ -508,10 +505,10 @@ export default function App() {
           <span className={`status-item ${state.info?.elevated ? 'warn' : ''}`}>
             <ShieldCheck size={12} />
             {state.info?.elevated
-              ? 'Inherited administrator'
-              : 'Standard permissions'}
+              ? t('permission.inherited')
+              : t('status.standard')}
           </span>
-          <span className="status-item muted">
+          <span className="status-item muted" dir="ltr">
             v{state.info?.version ?? '0.1.0'}
           </span>
         </div>
@@ -529,7 +526,7 @@ export default function App() {
           )}
           <span>{state.toast.message}</span>
           <IconButton
-            label="Dismiss notification"
+            label={t('app.dismiss')}
             onClick={workspace.dismissToast}
           >
             <X size={14} />
@@ -538,14 +535,13 @@ export default function App() {
       ) : null}
       {quitOpen ? (
         <Modal
-          title="Close your workspace?"
-          subtitle={`${running} active ${running === 1 ? 'process' : 'processes'} will be stopped.`}
+          title={t('quit.title')}
+          subtitle={t('quit.subtitle', { count: running })}
           onClose={() => setQuitOpen(false)}
         >
           <div className="confirm-body">
             <p>
-              Terminal sessions and project processes will end. Your project
-              list is kept for next time.
+              {t('quit.body')}
             </p>
           </div>
           <div className="form-footer">
@@ -553,13 +549,13 @@ export default function App() {
               className="button button-secondary"
               onClick={() => setQuitOpen(false)}
             >
-              Keep working
+              {t('quit.keep')}
             </button>
             <button
               className="button button-danger"
               onClick={() => void quit()}
             >
-              Close workspace
+              {t('quit.confirm')}
             </button>
           </div>
         </Modal>

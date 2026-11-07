@@ -101,6 +101,8 @@ const appEnv = {
   ...process.env,
   APPDATA: data,
   OLUZA_SHELL_TEST_DATA_DIR: data,
+  // English, so the accessible names the checks use stay the same.
+  OLUZA_SHELL_LANG: 'en',
   OLUZA_SHELL_UPDATE_URL: `http://127.0.0.1:${server.address().port}/latest.json`,
   OLUZA_SHELL_UPDATE_PUBKEY: (await readFile(`${key}.pub`, 'utf8')).trim(),
   WEBVIEW2_USER_DATA_FOLDER: path.join(result, 'webview'),

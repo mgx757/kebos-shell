@@ -122,6 +122,8 @@ async function once(run) {
       ...process.env,
       APPDATA: path.join(result, 'appdata'),
       OLUZA_SHELL_TEST_DATA_DIR: path.join(result, 'appdata'),
+      // English, so the accessible names the checks use stay the same.
+      OLUZA_SHELL_LANG: 'en',
       WEBVIEW2_USER_DATA_FOLDER: path.join(result, 'webview'),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
     },

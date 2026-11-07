@@ -199,7 +199,10 @@ fn csproj_commands(dir: &Path, out: &mut Vec<CommandSuggestion>) {
     files.sort();
     for file in files.into_iter().take(2) {
         let name = file[..file.len() - ".csproj".len()].to_string();
-        if file.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) {
+        if file
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        {
             out.push(suggestion(format!("dotnet run --project {file}"), &name));
         }
     }
@@ -245,7 +248,8 @@ mod tests {
         pub struct Dir(PathBuf);
         impl Dir {
             pub fn with(files: &[(&str, &str)]) -> Self {
-                let path = std::env::temp_dir().join(format!("oluza-detect-{}", uuid::Uuid::new_v4()));
+                let path =
+                    std::env::temp_dir().join(format!("oluza-detect-{}", uuid::Uuid::new_v4()));
                 std::fs::create_dir_all(&path).unwrap();
                 for (name, text) in files {
                     std::fs::write(path.join(name), text).unwrap();
@@ -275,7 +279,10 @@ mod tests {
     #[test]
     fn package_scripts_prefer_dev_start_and_serve() {
         let dir = folder(&[("package.json", PACKAGE)]);
-        assert_eq!(commands(&dir, true, false), ["npm run dev", "npm run start"]);
+        assert_eq!(
+            commands(&dir, true, false),
+            ["npm run dev", "npm run start"]
+        );
         assert_eq!(detect_in(dir.path(), true, false)[0].name, "web");
     }
 
@@ -291,7 +298,11 @@ mod tests {
             assert_eq!(commands(&dir, true, false)[0], expected, "{lock}");
         }
         // pnpm wins over yarn.
-        let dir = folder(&[("package.json", PACKAGE), ("yarn.lock", ""), ("pnpm-lock.yaml", "")]);
+        let dir = folder(&[
+            ("package.json", PACKAGE),
+            ("yarn.lock", ""),
+            ("pnpm-lock.yaml", ""),
+        ]);
         assert_eq!(commands(&dir, true, false)[0], "corepack pnpm run dev");
     }
 
@@ -316,7 +327,10 @@ mod tests {
             ("go.mod", ""),
             ("manage.py", ""),
             ("App.csproj", ""),
-            ("Makefile", "VAR := 1\n.PHONY: dev\ndev:\n\techo hi\nbuild:\n\tx\n"),
+            (
+                "Makefile",
+                "VAR := 1\n.PHONY: dev\ndev:\n\techo hi\nbuild:\n\tx\n",
+            ),
             (
                 "pyproject.toml",
                 "[project]\nname = \"x\"\n[project.scripts]\nserver = \"x:main\"\n",
@@ -331,21 +345,33 @@ mod tests {
             "make dev",
             "server",
         ] {
-            assert!(found.iter().any(|c| c == expected), "{expected} in {found:?}");
+            assert!(
+                found.iter().any(|c| c == expected),
+                "{expected} in {found:?}"
+            );
         }
         assert!(!found.iter().any(|c| c == "make build"));
     }
 
     #[test]
     fn a_file_over_1_mib_is_ignored() {
-        let big = format!("{{\"scripts\":{{\"dev\":\"{}\"}}}}", "x".repeat(1024 * 1024));
+        let big = format!(
+            "{{\"scripts\":{{\"dev\":\"{}\"}}}}",
+            "x".repeat(1024 * 1024)
+        );
         let dir = folder(&[("package.json", &big)]);
         assert!(commands(&dir, true, false).is_empty());
     }
 
     #[test]
     fn only_an_existing_drive_folder_is_accepted() {
-        for bad in ["", "relative", r"\\server\share", r"C:\..\x", r"C:\no\such\folder\here"] {
+        for bad in [
+            "",
+            "relative",
+            r"\\server\share",
+            r"C:\..\x",
+            r"C:\no\such\folder\here",
+        ] {
             assert!(detect_project_commands(bad).is_err(), "{bad}");
         }
         let dir = folder(&[]);

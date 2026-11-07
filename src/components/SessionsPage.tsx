@@ -3,15 +3,16 @@ import { desktop } from '../api';
 import { containmentLabel, shellLabel } from '../types';
 import { workspace, useWorkspace } from '../workspace';
 import { Badge, BrandMark, IconButton, ShellIcon } from './ui';
+import { t } from '../i18n';
 
 function since(startedAt: number) {
   if (!startedAt) return '—';
   const ms = startedAt < 1e12 ? startedAt * 1000 : startedAt;
   const minutes = Math.max(0, Math.round((Date.now() - ms) / 60000));
-  if (minutes < 1) return 'Just now';
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 1) return t('time.justNow');
+  if (minutes < 60) return t('time.minutes', { minutes });
   const hours = Math.floor(minutes / 60);
-  return `${hours} h ${minutes % 60} min`;
+  return t('time.hoursMinutes', { hours, minutes: minutes % 60 });
 }
 
 export default function SessionsPage({ onNew }: { onNew: () => void }) {
@@ -28,16 +29,18 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
               {sessions.length.toString().padStart(2, '0')}
             </span>
             <div>
-              <h1>Sessions</h1>
+              <h1>{t('sessions.title')}</h1>
               <p>
-                {running} running, {sessions.length - running} exited. Every
-                shell stays alive while you move around the app.
+                {t('sessions.summary', {
+                  running,
+                  exited: sessions.length - running,
+                })}
               </p>
             </div>
           </div>
           <button className="button button-primary" onClick={onNew}>
             <Plus size={16} />
-            New session
+            {t('sessions.new')}
           </button>
         </header>
         {sessions.length ? (
@@ -45,12 +48,12 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
             <table className="session-table">
               <thead>
                 <tr>
-                  <th>Session</th>
-                  <th>Shell</th>
-                  <th>Run as</th>
-                  <th>Uptime</th>
-                  <th>Status</th>
-                  <th aria-label="Actions" />
+                  <th>{t('sessions.columns.session')}</th>
+                  <th>{t('sessions.columns.shell')}</th>
+                  <th>{t('sessions.columns.runAs')}</th>
+                  <th>{t('sessions.columns.uptime')}</th>
+                  <th>{t('sessions.columns.status')}</th>
+                  <th aria-label={t('sessions.columns.actions')} />
                 </tr>
               </thead>
               <tbody>
@@ -63,7 +66,10 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
                           <ShellIcon shell={session.shell} />
                           <div>
                             <strong>{session.name}</strong>
-                            <span title={session.cwd ?? session.directory}>
+                            <span
+                              dir="ltr"
+                              title={session.cwd ?? session.directory}
+                            >
                               {session.cwd ?? session.directory}
                             </span>
                           </div>
@@ -74,7 +80,9 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
                           {shellLabel(session.shell)}
                         </span>
                         <span className="cell-sub">
-                          {session.pid ? `PID ${session.pid}` : 'No process'}
+                          {session.pid
+                            ? t('sessions.pid', { pid: session.pid })
+                            : t('sessions.noProcess')}
                           {session.pid && session.containment !== 'job'
                             ? ` · ${containmentLabel(session.containment)}`
                             : ''}
@@ -89,10 +97,10 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
                           }
                         >
                           {session.permission === 'user'
-                            ? 'User'
+                            ? t('permission.user')
                             : session.permission === 'administrator'
-                              ? 'Administrator'
-                              : 'Inherited admin'}
+                              ? t('permission.administrator')
+                              : t('permission.inheritedShort')}
                         </Badge>
                       </td>
                       <td className="cell-mono">
@@ -109,9 +117,11 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
                           <i />
                           {session.status === 'running'
                             ? pane >= 0
-                              ? `Running in panel ${pane + 1}`
-                              : 'Running'
-                            : `Exited (${session.exitCode ?? '—'})`}
+                              ? t('sessions.runningInPanel', { panel: pane + 1 })
+                              : t('status.running')
+                            : t('sessions.exited', {
+                                code: session.exitCode ?? '—',
+                              })}
                         </Badge>
                       </td>
                       <td>
@@ -120,11 +130,11 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
                             className="button button-quiet"
                             onClick={() => workspace.selectSession(session.id)}
                           >
-                            Open
-                            <ArrowUpRight size={14} />
+                            {t('sessions.open')}
+                            <ArrowUpRight size={14} className="flip-rtl" />
                           </button>
                           <IconButton
-                            label={`Close ${session.name}`}
+                            label={t('sessions.close', { name: session.name })}
                             onClick={() =>
                               void workspace.closeSession(session.id)
                             }
@@ -142,10 +152,9 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
         ) : (
           <div className="empty-state">
             <BrandMark size={72} striped tile={false} />
-            <h2>No shells open</h2>
+            <h2>{t('sessions.emptyTitle')}</h2>
             <p>
-              Start a PowerShell or Command Prompt session. It keeps running
-              while you work in other pages.
+              {t('sessions.emptyBody')}
             </p>
             <button
               disabled={!desktop}
@@ -153,13 +162,12 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
               onClick={onNew}
             >
               <Plus size={16} />
-              Create your first session
+              {t('sessions.createFirst')}
             </button>
           </div>
         )}
         <p className="page-note">
-          Closing a session ends its process. Sessions aren’t restored after
-          the app exits.
+          {t('sessions.note')}
         </p>
       </div>
     </div>

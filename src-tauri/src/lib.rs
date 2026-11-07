@@ -18,6 +18,7 @@ mod envfile;
 mod error;
 #[cfg(windows)]
 mod history;
+mod i18n;
 mod job;
 mod logs;
 mod models;
@@ -76,6 +77,12 @@ fn bootstrap(state: AppHandleState<'_>) -> Bootstrap {
 #[tauri::command]
 fn get_settings(state: AppHandleState<'_>) -> Settings {
     state.get_settings()
+}
+
+/// The language the interface is shown in, after a settings change.
+#[tauri::command]
+fn get_language() -> i18n::Lang {
+    i18n::current()
 }
 
 #[tauri::command]
@@ -194,10 +201,11 @@ fn get_project_history(
 /// Suggests launch commands for a folder. Read-only.
 #[tauri::command]
 async fn detect_project_commands(dir: String) -> AppResult<Vec<detect::CommandSuggestion>> {
-    let result = tauri::async_runtime::spawn_blocking(move || detect::detect_project_commands(&dir))
-        .await
-        .map_err(|e| AppError::io(e.to_string()))
-        .and_then(|result| result);
+    let result =
+        tauri::async_runtime::spawn_blocking(move || detect::detect_project_commands(&dir))
+            .await
+            .map_err(|e| AppError::io(e.to_string()))
+            .and_then(|result| result);
     error::reported("detect_project_commands", result)
 }
 
@@ -459,6 +467,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             bootstrap,
             get_settings,
+            get_language,
             save_settings,
             refresh_shells,
             rename_session,

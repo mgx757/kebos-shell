@@ -24,6 +24,8 @@ const app = spawn(executable, [], {
   env: {
     ...process.env,
     OLUZA_SHELL_TEST_DATA_DIR: path.join(output, 'data'),
+    // English, so the accessible names the checks use stay the same.
+    OLUZA_SHELL_LANG: 'en',
     WEBVIEW2_USER_DATA_FOLDER: path.join(output, 'webview'),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9339',
   },

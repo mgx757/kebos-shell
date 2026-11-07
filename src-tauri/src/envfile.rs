@@ -8,7 +8,14 @@ use serde::Serialize;
 use std::path::Path;
 
 const MAX_ENTRIES: usize = 200;
-const SECRET_WORDS: [&str; 6] = ["KEY", "SECRET", "TOKEN", "PASSWORD", "PRIVATE", "CREDENTIAL"];
+const SECRET_WORDS: [&str; 6] = [
+    "KEY",
+    "SECRET",
+    "TOKEN",
+    "PASSWORD",
+    "PRIVATE",
+    "CREDENTIAL",
+];
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -166,8 +173,9 @@ pub fn list_env_files(dir: &str) -> AppResult<Vec<String>> {
 /// The variables of one `.env` file (at most 1 MiB, 200 variables).
 pub fn read_env_file(path: &str) -> AppResult<Vec<ImportedVar>> {
     let file = check_env_file(path)?;
-    let text = read_small(file)
-        .ok_or_else(|| AppError::invalid("This file can't be read as text, or it is over 1 MiB."))?;
+    let text = read_small(file).ok_or_else(|| {
+        AppError::invalid("This file can't be read as text, or it is over 1 MiB.")
+    })?;
     Ok(parse(&text)
         .into_iter()
         .take(MAX_ENTRIES)
@@ -206,7 +214,10 @@ mod tests {
     #[test]
     fn quotes_and_escapes() {
         assert_eq!(one(r#"A="x y # not a comment""#), "x y # not a comment");
-        assert_eq!(one(r#"A="line\nbreak\t\"q\" \\ \$""#), "line\nbreak\t\"q\" \\ $");
+        assert_eq!(
+            one(r#"A="line\nbreak\t\"q\" \\ \$""#),
+            "line\nbreak\t\"q\" \\ $"
+        );
         assert_eq!(one(r"A='raw \n stays'"), r"raw \n stays");
         assert_eq!(one(r#"A="v" # comment"#), "v");
         assert_eq!(one(r#"A="""#), "");
@@ -233,7 +244,14 @@ mod tests {
 
     #[test]
     fn secret_names_are_recognized() {
-        for name in ["API_KEY", "db_password", "GITHUB_TOKEN", "MY_SECRET", "PRIVATE_URL", "AWS_CREDENTIALS"] {
+        for name in [
+            "API_KEY",
+            "db_password",
+            "GITHUB_TOKEN",
+            "MY_SECRET",
+            "PRIVATE_URL",
+            "AWS_CREDENTIALS",
+        ] {
             assert!(looks_secret(name), "{name}");
         }
         for name in ["PORT", "NODE_ENV", "DATABASE_URL"] {
@@ -253,7 +271,13 @@ mod tests {
 
     #[test]
     fn only_env_files_on_a_drive_are_read() {
-        for bad in ["", r"\\server\share\.env", r"C:\x\notes.txt", r"C:\..\.env", "rel\\.env"] {
+        for bad in [
+            "",
+            r"\\server\share\.env",
+            r"C:\x\notes.txt",
+            r"C:\..\.env",
+            "rel\\.env",
+        ] {
             assert!(read_env_file(bad).is_err(), "{bad}");
         }
     }

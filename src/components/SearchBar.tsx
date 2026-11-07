@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { SearchAddon, ISearchOptions } from '@xterm/addon-search';
 import { CaseSensitive, ChevronDown, ChevronUp, X } from 'lucide-react';
 import { IconButton } from './ui';
+import { t } from '../i18n';
 
 /** Amber marks the current match; the rest stay quiet. */
 const DECORATIONS: ISearchOptions['decorations'] = {
@@ -53,17 +54,17 @@ export default function SearchBar({
   const status = !query
     ? ''
     : found.count === 0
-      ? 'No matches'
+      ? t('search.none')
       : found.index < 0
-        ? `${found.count}+ matches`
-        : `${found.index + 1} of ${found.count}`;
+        ? t('search.atLeast', { count: found.count })
+        : t('search.position', { index: found.index + 1, count: found.count });
 
   return (
     <div className="terminal-search" role="search">
       <input
         ref={input}
-        aria-label="Search terminal"
-        placeholder="Search"
+        aria-label={t('search.label')}
+        placeholder={t('search.placeholder')}
         spellCheck={false}
         value={query}
         onChange={(event) => setQuery(event.target.value)}
@@ -80,7 +81,7 @@ export default function SearchBar({
         {status}
       </span>
       <IconButton
-        label="Match case"
+        label={t('search.matchCase')}
         aria-pressed={caseSensitive}
         className={caseSensitive ? 'pressed' : ''}
         onClick={() => {
@@ -92,13 +93,13 @@ export default function SearchBar({
       >
         <CaseSensitive size={15} />
       </IconButton>
-      <IconButton label="Previous match" onClick={() => go(true)}>
+      <IconButton label={t('search.previous')} onClick={() => go(true)}>
         <ChevronUp size={15} />
       </IconButton>
-      <IconButton label="Next match" onClick={() => go(false)}>
+      <IconButton label={t('search.next')} onClick={() => go(false)}>
         <ChevronDown size={15} />
       </IconButton>
-      <IconButton label="Close search" onClick={onClose}>
+      <IconButton label={t('search.close')} onClick={onClose}>
         <X size={14} />
       </IconButton>
     </div>

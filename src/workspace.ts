@@ -17,6 +17,7 @@ import type {
   UpdateInfo,
 } from './types';
 import { SPLIT_EQUAL, SPLIT_MAX, SPLIT_MIN, defaultSettings } from './types';
+import { setLanguage, t } from './i18n';
 
 interface WorkspaceState {
   ready: boolean;
@@ -50,9 +51,7 @@ interface WorkspaceState {
 
 function announceUpdate(found: UpdateInfo) {
   update({ update: found });
-  workspace.notify(
-    `OLUZA Shell ${found.version} is available. Open Settings to install it.`,
-  );
+  workspace.notify(t('updates.available', { version: found.version }));
 }
 
 let state: WorkspaceState = {
@@ -174,12 +173,10 @@ async function restoreSessions() {
   const notes = [];
   if (restored.administratorSessions)
     notes.push(
-      `${restored.administratorSessions} administrator ${restored.administratorSessions === 1 ? 'session was' : 'sessions were'} not restored.`,
+      t('restore.administrator', { count: restored.administratorSessions }),
     );
   if (restored.failed)
-    notes.push(
-      `${restored.failed} ${restored.failed === 1 ? 'session' : 'sessions'} could not be started.`,
-    );
+    notes.push(t('restore.failed', { count: restored.failed }));
   if (notes.length) workspace.notify(notes.join(' '));
 }
 
@@ -248,6 +245,7 @@ export const workspace = {
         api.bootstrap(),
         api.getSettings(),
       ]);
+      setLanguage(data.info.language);
       const sessions = data.sessions.map((s) => latestSessions.get(s.id) ?? s);
       const { stackStatuses, ...rest } = data;
       update({
@@ -409,6 +407,7 @@ export const workspace = {
   saveSettings(patch: Partial<Settings>) {
     const saved = settingsChain.then(async () => {
       const settings = await api.saveSettings({ ...state.settings, ...patch });
+      if (patch.language) setLanguage(await api.getLanguage());
       update({ settings });
     });
     settingsChain = saved.catch(() => {});
@@ -417,7 +416,7 @@ export const workspace = {
   async saveProject(project: Project) {
     const projects = await api.saveProject(project);
     update({ projects });
-    workspace.notify('Project saved. Ready when you are.');
+    workspace.notify(t('projects.saved'));
   },
   async removeProject(id: string) {
     const projects = await api.removeProject(id);
@@ -430,7 +429,7 @@ export const workspace = {
       })),
       sessions: state.sessions.filter((s) => s.projectId !== id),
     });
-    workspace.notify('Project removed. Your files are untouched.');
+    workspace.notify(t('projects.removed'));
   },
   async projectAction(id: string, action: 'start' | 'stop' | 'restart') {
     if (state.busyProjects.includes(id)) return;
@@ -454,13 +453,13 @@ export const workspace = {
     const stacks = await api.saveStack(stack);
     const { [stack.id]: _old, ...stackStatuses } = state.stackStatuses;
     update({ stacks, stackStatuses });
-    workspace.notify('Stack saved.');
+    workspace.notify(t('stacks.saved'));
   },
   async removeStack(id: string) {
     const stacks = await api.removeStack(id);
     const { [id]: _old, ...stackStatuses } = state.stackStatuses;
     update({ stacks, stackStatuses });
-    workspace.notify('Stack deleted. Its projects are untouched.');
+    workspace.notify(t('stacks.deleted'));
   },
   async stackAction(id: string, action: 'start' | 'stop' | 'restart') {
     if (state.busyStacks.includes(id)) return;

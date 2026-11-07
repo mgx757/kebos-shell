@@ -420,6 +420,8 @@ pub struct AppInfo {
     pub platform: String,
     pub storage_error: Option<String>,
     pub settings_error: Option<String>,
+    /// The language the interface is shown in, from the `language` setting.
+    pub language: crate::i18n::Lang,
 }
 
 #[derive(Serialize)]

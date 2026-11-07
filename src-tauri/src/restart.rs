@@ -12,6 +12,7 @@
 use crate::{
     engine::{now, Engine, ExitEvent},
     error::AppResult,
+    i18n::{tr, Text},
     models::{Restart, RestartState, SessionInfo},
     threads,
 };
@@ -282,10 +283,11 @@ impl Supervisor {
                 engine.set_restart(&next.id, Some(attempt), RestartState::Idle, None);
                 engine.note_session(
                     &next.id,
-                    &format!(
-                        "restarted after exit code {code} — attempt {attempt} of {}",
-                        self.policy.backoff.len()
-                    ),
+                    &tr(Text::Restarted {
+                        code,
+                        attempt,
+                        of: self.policy.backoff.len(),
+                    }),
                 );
             }
             Ok(None) => {}
@@ -296,7 +298,12 @@ impl Supervisor {
                     "automatic restart failed; gave up"
                 );
                 self.entries.lock().remove(project_id);
-                engine.note_session(&failed.id, &format!("could not restart: {error}"));
+                engine.note_session(
+                    &failed.id,
+                    &tr(Text::RestartFailed {
+                        error: &error.message,
+                    }),
+                );
                 engine.set_restart(&failed.id, None, RestartState::GaveUp, None);
             }
         }

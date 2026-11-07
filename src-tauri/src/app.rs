@@ -4,6 +4,7 @@ use crate::{
     alerts::{Alert, Alerts, Host as AlertsHost, ProjectRules},
     engine::{Engine, EngineEvent, EventSink, FrameSink, LaunchOptions},
     error::{AppError, AppResult, ErrorCode},
+    i18n,
     logs::{LogContents, LogStore, RunLogInfo},
     models::{
         AppInfo, AttachedOutput, Bootstrap, EnvVar, Permission, Project, ResourceSnapshot, Restart,
@@ -75,6 +76,7 @@ impl AppState {
         layout.attach(Arc::downgrade(&engine));
         let store = ProjectStore::open(data.join("projects.json"))?;
         let settings = SettingsStore::open(data.join("settings.json"));
+        i18n::apply(settings.settings.language);
         let supervisor = Supervisor::install(&engine, policy);
         let state = Arc::new_cyclic(|weak: &Weak<AppState>| Self {
             alerts: Arc::new(Alerts::new(Arc::new(AlertHost(weak.clone())))),
@@ -130,6 +132,7 @@ impl AppState {
                 platform: "Windows / ConPTY".into(),
                 storage_error: store.load_error.clone(),
                 settings_error: self.settings.lock().load_error.clone(),
+                language: i18n::current(),
             },
             projects: store.projects.clone(),
             stacks: store.stacks.clone(),
@@ -146,6 +149,7 @@ impl AppState {
 
     pub fn save_settings(&self, settings: Settings) -> AppResult<Settings> {
         let saved = self.settings.lock().save(settings)?;
+        i18n::apply(saved.language);
         if !saved.restore_sessions {
             self.layout.discard();
         }

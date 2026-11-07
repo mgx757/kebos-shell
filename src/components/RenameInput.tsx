@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Session } from '../types';
 import { workspace } from '../workspace';
+import { t } from '../i18n';
 
 /** Inline rename: Enter or leaving the field saves, Escape cancels. */
 export function RenameInput({
@@ -29,7 +30,7 @@ export function RenameInput({
     <input
       ref={input}
       className={className}
-      aria-label={`Rename ${session.name}`}
+      aria-label={t('rename.label', { name: session.name })}
       value={draft}
       maxLength={60}
       spellCheck={false}
@@ -92,7 +93,7 @@ export function SessionMenu({
           onRename();
         }}
       >
-        Rename
+        {t('rename.menu')}
       </button>
     </div>
   );

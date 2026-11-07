@@ -22,20 +22,28 @@ import type {
   StackStatus,
   UpdateInfo,
 } from './types';
-import { toAppError } from './errors';
+import { errorMessage as plainMessage, toAppError } from './errors';
+import { currentLanguage, t, type Language } from './i18n';
 
-export { AppError, errorMessage } from './errors';
+export { AppError } from './errors';
+
+/**
+ * The text to show for an error. In English it is the back end's message, the
+ * most specific one; in another language, the text for its error code. The
+ * English message stays the fallback for a code the frontend doesn't know.
+ */
+export function errorMessage(error: unknown): string {
+  return plainMessage(error, (code) =>
+    currentLanguage() === 'en' ? undefined : t(`errors.codes.${code}`),
+  );
+}
 export type { ErrorCode } from './errors';
 
 export const desktop = isTauri();
 
 function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   if (!desktop)
-    return Promise.reject(
-      new Error(
-        'Open the Windows desktop app to use this feature. Run npm run desktop.',
-      ),
-    );
+    return Promise.reject(new Error(t('errors.desktopOnly')));
   // The back end rejects with { code, message }; callers get an AppError.
   return invoke<T>(command, args).catch((error: unknown) => {
     throw toAppError(error);
@@ -48,6 +56,7 @@ export const api = {
     call<HistorySample[]>('get_project_history', { projectId }),
   refreshShells: () => call<ShellEntry[]>('refresh_shells'),
   getSettings: () => call<Settings>('get_settings'),
+  getLanguage: () => call<Language>('get_language'),
   saveSettings: (settings: Settings) =>
     call<Settings>('save_settings', { settings }),
   createSession: (shell: Shell, permission: Permission = 'user') =>
@@ -176,7 +185,7 @@ export async function connectEvents(
     subscriptions.forEach((s) => {
       if (s.status === 'fulfilled') s.value();
     });
-    throw new Error('Could not connect to desktop events. Restart the app.');
+    throw new Error(t('errors.events'));
   }
   return () => {
     stopVisibility();

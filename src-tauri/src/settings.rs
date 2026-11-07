@@ -3,6 +3,7 @@
 //! preserved and never written, and the defaults apply until it is repaired.
 use crate::{
     error::{AppError, AppResult},
+    i18n::Language,
     models::Shell,
     security::has_traversal,
     storage::{preserved, write_atomic},
@@ -18,7 +19,8 @@ use std::{
 /// Version 2 added `showToolWslDistributions`; version 1 files load with it off.
 /// Version 3 added `notifications`; older files load with it on.
 /// Version 4 added `automaticUpdates`; older files load with it on.
-pub const SCHEMA_VERSION: u32 = 4;
+/// Version 5 added `language`; older files load with `system`.
+pub const SCHEMA_VERSION: u32 = 5;
 
 const FONT_SIZE: std::ops::RangeInclusive<u32> = 10..=24;
 const SCROLLBACK: std::ops::RangeInclusive<u32> = 1_000..=100_000;
@@ -42,6 +44,9 @@ pub struct Settings {
     /// Look for an update at most once a day, at start-up.
     #[serde(default = "turned_on")]
     pub automatic_updates: bool,
+    /// `system`, `en` or `ar`.
+    #[serde(default)]
+    pub language: Language,
 }
 
 fn turned_on() -> bool {
@@ -60,6 +65,7 @@ impl Default for Settings {
             show_tool_wsl_distributions: false,
             notifications: true,
             automatic_updates: true,
+            language: Language::System,
         }
     }
 }
@@ -202,7 +208,8 @@ mod tests {
                 "restoreSessions": true,
                 "showToolWslDistributions": false,
                 "notifications": true,
-                "automaticUpdates": true
+                "automaticUpdates": true,
+                "language": "system"
             })
         );
         assert!(!file.exists());
@@ -225,6 +232,7 @@ mod tests {
                 show_tool_wsl_distributions: true,
                 notifications: false,
                 automatic_updates: false,
+                language: Language::Ar,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -320,13 +328,13 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 4"));
+            .contains("\"schemaVersion\": 5"));
         assert!(store.settings.notifications);
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn a_version_3_file_loads_with_automatic_updates_on_and_saves_as_version_4() {
+    fn a_version_3_file_loads_with_automatic_updates_on_and_saves_as_version_5() {
         let root = folder();
         let file = root.join("settings.json");
         let old = r#"{"schemaVersion":3,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showToolWslDistributions":true,"notifications":false}}"#;
@@ -338,8 +346,43 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
         store.save(store.settings.clone()).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 4"));
+        assert!(saved.contains("\"schemaVersion\": 5"));
         assert!(saved.contains("\"automaticUpdates\": true"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_4_file_loads_with_the_system_language_and_saves_as_version_5() {
+        let root = folder();
+        let file = root.join("settings.json");
+        let old = r#"{"schemaVersion":4,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showToolWslDistributions":false,"notifications":true,"automaticUpdates":false}}"#;
+        fs::write(&file, old).unwrap();
+        let mut store = SettingsStore::open(file.clone());
+        assert_eq!(store.load_error, None);
+        assert_eq!(store.settings.language, Language::System);
+        assert!(!store.settings.automatic_updates);
+        assert_eq!(fs::read_to_string(&file).unwrap(), old);
+        store
+            .save(Settings {
+                language: Language::En,
+                ..store.settings.clone()
+            })
+            .unwrap();
+        let saved = fs::read_to_string(&file).unwrap();
+        assert!(saved.contains("\"schemaVersion\": 5"));
+        assert!(saved.contains("\"language\": \"en\""));
+        assert_eq!(SettingsStore::open(file).settings.language, Language::En);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_unknown_language_refuses_the_file() {
+        let root = folder();
+        let file = root.join("settings.json");
+        let bad = r#"{"schemaVersion":5,"settings":{"fontSize":13,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"language":"fr"}}"#;
+        fs::write(&file, bad).unwrap();
+        let store = SettingsStore::open(file);
+        assert!(store.load_error.is_some());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -368,7 +411,8 @@ mod tests {
                 "loadPowershellProfile": false,
                 "restoreSessions": true,
                 "showToolWslDistributions": false,
-                "notifications": true
+                "notifications": true,
+                "language": "ar"
             }
         })
     }

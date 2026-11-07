@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import type { Shell } from '../types';
 import { isWsl } from '../types';
+import { t } from '../i18n';
 
 export function IconButton({
   label,
@@ -103,7 +104,7 @@ export function Modal({
             <h2>{title}</h2>
             {subtitle ? <p>{subtitle}</p> : null}
           </div>
-          <IconButton label="Close dialog" onClick={onClose}>
+          <IconButton label={t('common.closeDialog')} onClick={onClose}>
             <X size={18} />
           </IconButton>
         </header>

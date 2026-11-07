@@ -170,7 +170,7 @@ kbd {
   justify-content: center;
   gap: 10px;
   color: var(--paper);
-  border-right: 1px solid var(--line);
+  border-inline-end: 1px solid var(--line);
 }
 .brand-name {
   display: none;
@@ -190,7 +190,7 @@ kbd {
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
-  padding-left: 6px;
+  padding-inline-start: 6px;
 }
 .top-tabs::-webkit-scrollbar {
   display: none;
@@ -202,7 +202,8 @@ kbd {
   gap: 8px;
   min-width: 0;
   max-width: 220px;
-  padding: 0 8px 0 12px;
+  padding-block: 0;
+  padding-inline: 12px 8px;
   color: var(--paper-3);
   font-size: 13px;
   font-weight: 500;
@@ -216,8 +217,8 @@ kbd {
   /* the cursor bar */
   content: '';
   position: absolute;
-  left: 10px;
-  right: 10px;
+  inset-inline-start: 10px;
+  inset-inline-end: 10px;
   bottom: -1px;
   height: 2px;
   border-radius: 2px 2px 0 0;
@@ -334,7 +335,7 @@ kbd {
   flex-direction: column;
   justify-content: space-between;
   padding: 10px 0 12px;
-  border-right: 1px solid var(--line);
+  border-inline-end: 1px solid var(--line);
   background: var(--ink-1);
 }
 .rail-group {
@@ -372,17 +373,20 @@ kbd {
 .rail-item.active::before {
   content: '';
   position: absolute;
-  left: -8px;
+  inset-inline-start: -8px;
   top: 12px;
   bottom: 12px;
   width: 3px;
-  border-radius: 0 3px 3px 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 3px;
+  border-end-end-radius: 3px;
+  border-end-start-radius: 0;
   background: var(--amber);
 }
 .rail-count {
   position: absolute;
   top: 5px;
-  right: 9px;
+  inset-inline-end: 9px;
   min-width: 17px;
   height: 17px;
   padding: 0 4px;
@@ -400,7 +404,7 @@ kbd {
 .rail-live {
   position: absolute;
   top: 9px;
-  right: 15px;
+  inset-inline-end: 15px;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -438,7 +442,7 @@ kbd {
   font-weight: 600;
 }
 .preview-banner code {
-  margin-left: auto;
+  margin-inline-start: auto;
   padding: 2px 8px;
   border-radius: 5px;
   background: rgba(0, 0, 0, 0.3);
@@ -536,8 +540,8 @@ kbd {
   cursor: col-resize;
 }
 .split-horizontal {
-  left: 0;
-  right: 0;
+  inset-inline-start: 0;
+  inset-inline-end: 0;
   height: 4px;
   cursor: row-resize;
 }
@@ -581,7 +585,7 @@ kbd {
   content: '';
   position: absolute;
   top: 0;
-  left: 12px;
+  inset-inline-start: 12px;
   width: 44px;
   height: 2px;
   border-radius: 0 0 2px 2px;
@@ -606,7 +610,8 @@ kbd {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 8px 0 12px;
+  padding-block: 0;
+  padding-inline: 12px 8px;
   border-bottom: 1px solid var(--line);
   background: linear-gradient(to bottom, var(--ink-1), var(--ink-0));
 }
@@ -619,7 +624,8 @@ kbd {
 .panel-session select {
   min-width: 0;
   max-width: 240px;
-  padding: 3px 22px 3px 4px;
+  padding-block: 3px;
+  padding-inline: 4px 22px;
   border: 0;
   border-radius: 5px;
   font-weight: 600;
@@ -661,7 +667,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-right: 6px;
+  margin-inline-end: 6px;
   font-size: 11.5px;
   color: var(--paper-3);
   white-space: nowrap;
@@ -683,7 +689,8 @@ kbd {
   flex: 1;
   min-height: 0;
   display: flex;
-  padding: 4px 2px 2px 8px;
+  padding-block: 4px 2px;
+  padding-inline: 8px 2px;
 }
 .terminal-content {
   flex: 1;
@@ -865,8 +872,8 @@ kbd {
 .display-count::after {
   content: '';
   position: absolute;
-  left: 0.03em;
-  right: 0.06em;
+  inset-inline-start: 0.03em;
+  inset-inline-end: 0.06em;
   bottom: -0.16em;
   height: 0.07em;
   background: var(--amber);
@@ -898,7 +905,7 @@ kbd {
 }
 .session-table th {
   padding: 11px 16px;
-  text-align: left;
+  text-align: start;
   font-size: 12px;
   font-weight: 500;
   color: var(--paper-3);
@@ -974,7 +981,7 @@ kbd {
   min-width: 0;
 }
 .sys-cell + .sys-cell {
-  border-left: 1px solid var(--line);
+  border-inline-start: 1px solid var(--line);
 }
 .sys-label {
   display: flex;
@@ -991,7 +998,7 @@ kbd {
   line-height: 1.1;
 }
 .sys-value small {
-  margin-left: 6px;
+  margin-inline-start: 6px;
   font-size: 13px;
   font-weight: 400;
   color: var(--paper-3);
@@ -1062,7 +1069,8 @@ kbd {
   gap: 8px;
   width: 280px;
   height: 36px;
-  padding: 0 6px 0 12px;
+  padding-block: 0;
+  padding-inline: 12px 6px;
   border-radius: var(--r-md);
   border: 1px solid var(--line);
   background: var(--ink-1);
@@ -1140,13 +1148,14 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
   direction: rtl;
-  text-align: left;
+  text-align: start;
 }
 .project-command {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 4px 4px 4px 12px;
+  padding-block: 4px;
+  padding-inline: 12px 4px;
   border-radius: var(--r-md);
   background: var(--ink-0);
   border: 1px solid var(--line);
@@ -1372,7 +1381,7 @@ kbd {
   margin-top: 12px;
   padding: 14px 16px;
   border-radius: var(--r-md);
-  border-left: 3px solid var(--amber);
+  border-inline-start: 3px solid var(--amber);
   background: var(--amber-wash);
   font-size: 13px;
   color: var(--paper-2);
@@ -1577,7 +1586,7 @@ kbd {
   letter-spacing: 0.02em;
 }
 .button .kbd {
-  margin-left: 2px;
+  margin-inline-start: 2px;
 }
 
 .icon-button {
@@ -1887,7 +1896,7 @@ kbd {
   border-radius: var(--r-md);
   border: 1px solid var(--line);
   background: var(--ink-2);
-  text-align: left;
+  text-align: start;
   transition:
     border-color 0.12s,
     background 0.12s;
@@ -1920,7 +1929,7 @@ kbd {
 .card-check {
   position: absolute;
   top: 10px;
-  right: 10px;
+  inset-inline-end: 10px;
   display: grid;
   place-items: center;
   width: 18px;
@@ -1940,7 +1949,7 @@ kbd {
   gap: 10px;
   padding: 8px 10px;
   border-radius: 8px;
-  text-align: left;
+  text-align: start;
   font-size: 13px;
   font-weight: 500;
   color: var(--paper-2);
@@ -2110,13 +2119,14 @@ kbd {
 
 .toast {
   position: fixed;
-  right: 18px;
+  inset-inline-end: 18px;
   bottom: calc(var(--statusbar) + 14px);
   display: flex;
   align-items: center;
   gap: 10px;
   max-width: 440px;
-  padding: 8px 8px 8px 14px;
+  padding-block: 8px;
+  padding-inline: 14px 8px;
   border-radius: var(--r-md);
   background: var(--ink-4);
   box-shadow: var(--shadow-pop);
@@ -2174,7 +2184,8 @@ kbd {
   justify-content: space-between;
   align-items: flex-start;
   gap: 16px;
-  padding: 20px 20px 0 24px;
+  padding-block: 20px 0;
+  padding-inline: 24px 20px;
 }
 .modal-heading h2 {
   font-size: 18px;
@@ -2293,7 +2304,8 @@ kbd {
   box-shadow: 0 0 0 3px var(--amber-wash);
 }
 .command-input span {
-  padding: 9px 0 0 12px;
+  padding-block: 9px 0;
+  padding-inline: 12px 0;
   font-family: var(--font-mono);
   font-weight: 700;
   color: var(--amber);
@@ -2426,8 +2438,9 @@ kbd {
 .log-picker {
   min-width: 0;
   max-width: 340px;
-  margin-left: 6px;
-  padding: 4px 24px 4px 8px;
+  margin-inline-start: 6px;
+  padding-block: 4px;
+  padding-inline: 8px 24px;
   border: 1px solid var(--line);
   border-radius: 6px;
   font-size: 13px;
@@ -2827,4 +2840,33 @@ kbd {
   .stack-editor-row .stack-field {
     grid-column: 2 / -1;
   }
+}
+
+/* Right to left: what logical properties can't express. */
+[dir='rtl'] .switch.on i {
+  transform: translateX(-18px);
+}
+[dir='rtl'] .palette-list li.selected {
+  box-shadow: inset -2px 0 0 var(--amber);
+}
+[dir='rtl'] .panel-session select,
+[dir='rtl'] .log-picker {
+  background-position: 10px 52%;
+}
+/* Arrows and chevrons that point along the text. */
+[dir='rtl'] .flip-rtl {
+  transform: scaleX(-1);
+}
+/* Always left to right: terminals, paths, commands, ports, versions, variable
+   names and values, and code. */
+.xterm,
+code,
+kbd,
+.mono,
+.panel-path,
+.project-path,
+.project-command,
+.command-input {
+  direction: ltr;
+  unicode-bidi: isolate;
 }

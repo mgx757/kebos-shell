@@ -463,7 +463,10 @@ mod tests {
         let layout = parse(v3.as_bytes()).unwrap();
         assert_eq!(layout.schema_version, SCHEMA_VERSION);
         assert_eq!((layout.col_split, layout.row_split), (500, 500));
-        let v4 = v3.replace(r#""schemaVersion":3"#, r#""schemaVersion":4,"colSplit":300,"rowSplit":700"#);
+        let v4 = v3.replace(
+            r#""schemaVersion":3"#,
+            r#""schemaVersion":4,"colSplit":300,"rowSplit":700"#,
+        );
         let kept = parse(v4.as_bytes()).unwrap();
         assert_eq!((kept.col_split, kept.row_split), (300, 700));
         // Out of range dividers make the file unusable.

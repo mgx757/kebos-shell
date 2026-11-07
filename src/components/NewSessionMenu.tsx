@@ -13,20 +13,26 @@ import { workspace, useWorkspace } from '../workspace';
 import type { Layout, Permission, Shell } from '../types';
 import { shellChoices, shellDetail, shellLabel } from '../types';
 import { Kbd, ShellIcon } from './ui';
+import { t } from '../i18n';
 
 export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
   const { layout, creating, info, settings, shells } = useWorkspace();
   const [shell, setShell] = useState<Shell>(settings.defaultShell);
   const [permission, setPermission] = useState<Permission>('user');
-  const [menuLeft, setMenuLeft] = useState(80);
+  const [menuStart, setMenuStart] = useState(80);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => workspace.refreshShells(), []);
   useEffect(() => {
     const position = () => {
       const anchor = ref.current?.parentElement?.getBoundingClientRect();
-      setMenuLeft(
-        Math.max(80, Math.min(anchor?.left ?? 80, window.innerWidth - 340)),
-      );
+      // Measured from the inline start: the right edge in right-to-left.
+      const rtl = document.documentElement.dir === 'rtl';
+      const start = anchor
+        ? rtl
+          ? window.innerWidth - anchor.right
+          : anchor.left
+        : 80;
+      setMenuStart(Math.max(80, Math.min(start, window.innerWidth - 340)));
     };
     position();
     window.addEventListener('resize', position);
@@ -54,20 +60,20 @@ export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
     };
   }, [onClose]);
   const layouts: { value: Layout; label: string; icon: typeof PanelTop }[] = [
-    { value: 1, label: 'Single panel', icon: PanelTop },
-    { value: 2, label: 'Split 2', icon: Columns2 },
-    { value: 4, label: 'Split 4', icon: Grid2X2 },
+    { value: 1, label: t('layout.single'), icon: PanelTop },
+    { value: 2, label: t('layout.split2'), icon: Columns2 },
+    { value: 4, label: t('layout.split4'), icon: Grid2X2 },
   ];
   return (
     <div
       className="session-menu"
-      style={{ left: menuLeft }}
+      style={{ insetInlineStart: menuStart }}
       ref={ref}
       role="dialog"
-      aria-label="New session"
+      aria-label={t('newSession.label')}
     >
       <div className="menu-group">
-        <h3 className="menu-label">Shell</h3>
+        <h3 className="menu-label">{t('newSession.shell')}</h3>
         <div className="shell-cards">
           {shellChoices(shells, undefined, settings.showToolWslDistributions).map((item) => (
             <button
@@ -80,7 +86,7 @@ export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
               <ShellIcon shell={item.id} />
               <strong>{item.label}</strong>
               <small>
-                {item.available ? shellDetail(item.id) : 'Not installed'}
+                {item.available ? shellDetail(item.id) : t('newSession.notInstalled')}
               </small>
               {shell === item.id ? (
                 <span className="card-check">
@@ -92,7 +98,7 @@ export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
         </div>
       </div>
       <div className="menu-group">
-        <h3 className="menu-label">Run as</h3>
+        <h3 className="menu-label">{t('newSession.runAs')}</h3>
         <div className="permission-list">
           <button
             className={`permission-row ${permission === 'user' ? 'chosen' : ''}`}
@@ -101,11 +107,11 @@ export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
           >
             <ShieldCheck size={16} />
             <span>
-              {info?.elevated ? 'Inherited administrator' : 'User'}
+              {info?.elevated ? t('permission.inherited') : t('permission.user')}
               <small>
                 {info?.elevated
-                  ? 'App was launched elevated'
-                  : 'Current Windows account'}
+                  ? t('newSession.launchedElevated')
+                  : t('newSession.currentAccount')}
               </small>
             </span>
             <i className="radio" />
@@ -117,14 +123,15 @@ export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
           >
             <Shield size={16} />
             <span>
-              Administrator<small>Windows UAC approval required</small>
+              {t('permission.administrator')}
+              <small>{t('newSession.uacRequired')}</small>
             </span>
             <i className="radio" />
           </button>
         </div>
       </div>
       <div className="menu-group menu-group-row">
-        <h3 className="menu-label">Layout</h3>
+        <h3 className="menu-label">{t('newSession.layout')}</h3>
         <div className="layout-options">
           {layouts.map((item) => (
             <button
@@ -151,16 +158,18 @@ export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
         >
           {creating ? <LoaderCircle size={14} className="spin" /> : null}
           {permission === 'administrator'
-            ? 'Create administrator session'
-            : 'Create session'}
+            ? t('newSession.createAdministrator')
+            : t('newSession.create')}
         </button>
         {desktop ? (
           <span className="menu-hint">
-            <Kbd>Ctrl Shift T</Kbd> opens {shellLabel(settings.defaultShell)}{' '}
-            directly
+            <Kbd>Ctrl Shift T</Kbd>{' '}
+            {t('newSession.shortcutHint', {
+              shell: shellLabel(settings.defaultShell),
+            })}
           </span>
         ) : (
-          <span className="menu-hint">Available in the Windows desktop app</span>
+          <span className="menu-hint">{t('newSession.desktopOnly')}</span>
         )}
       </div>
     </div>

@@ -5,6 +5,7 @@ import type { Session } from '../types';
 import { useWorkspace, workspace } from '../workspace';
 import { RenameInput, SessionMenu } from './RenameInput';
 import { ShellIcon } from './ui';
+import { t } from '../i18n';
 
 /** Further than this and a press on a tab is a drag, not a click. */
 const DRAG_THRESHOLD = 6;
@@ -81,7 +82,7 @@ export default function SessionTab({
       {renaming ? (
         <RenameInput session={session} className="tab-rename" />
       ) : (
-        <span className="tab-name">{session.name}</span>
+        <bdi className="tab-name">{session.name}</bdi>
       )}
       {session.permission !== 'user' ? (
         <Shield size={12} className="tab-shield" aria-hidden="true" />
@@ -92,8 +93,8 @@ export default function SessionTab({
       />
       <button
         type="button"
-        aria-label={`Close ${session.name} tab`}
-        title="Close session"
+        aria-label={t('tab.close', { name: session.name })}
+        title={t('tab.closeSession')}
         onClick={(event) => {
           event.stopPropagation();
           void workspace.closeSession(session.id);

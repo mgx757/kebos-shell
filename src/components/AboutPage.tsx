@@ -4,6 +4,7 @@ import { api, desktop, errorMessage } from '../api';
 import { about, openSourceLibraries } from '../about';
 import { useWorkspace, workspace } from '../workspace';
 import { BrandMark, Modal, Switch } from './ui';
+import { formatDateTime, t } from '../i18n';
 
 function ExternalLink({ url, children }: { url: string; children: string }) {
   return (
@@ -36,13 +37,13 @@ function UpdateSection() {
   async function check() {
     setBusy(true);
     setError(null);
-    setStatus('Checking…');
+    setStatus(t('updates.checking'));
     try {
       const found = await api.checkForUpdates();
       workspace.setUpdate(found);
       void api.lastUpdateCheck().then(setLastCheck, () => undefined);
       setStatus(
-        found ? null : `You have the latest version, ${info?.version}.`,
+        found ? null : t('updates.latest', { version: info?.version ?? '' }),
       );
     } catch (e) {
       setStatus(null);
@@ -54,10 +55,10 @@ function UpdateSection() {
     setConfirming(false);
     setBusy(true);
     setError(null);
-    setStatus('Downloading and verifying the update…');
+    setStatus(t('updates.downloading'));
     try {
       await api.downloadUpdate();
-      setStatus('Starting the installer…');
+      setStatus(t('updates.installing'));
       await api.installUpdate();
     } catch (e) {
       setStatus(null);
@@ -67,18 +68,15 @@ function UpdateSection() {
   }
   return (
     <section className="settings-block">
-      <h2 className="block-title">Updates</h2>
+      <h2 className="block-title">{t('updates.title')}</h2>
       <div className="settings-list">
         <div className="settings-row settings-control">
           <div>
-            <h3>Automatic update checks</h3>
-            <p>
-              Look for a new version once a day when the app starts. Updates are
-              never installed without asking you.
-            </p>
+            <h3>{t('updates.automatic')}</h3>
+            <p>{t('updates.automaticNote')}</p>
           </div>
           <Switch
-            label="Automatic update checks"
+            label={t('updates.automatic')}
             checked={settings.automaticUpdates}
             onChange={(automaticUpdates) => {
               setError(null);
@@ -91,18 +89,27 @@ function UpdateSection() {
         <div className="settings-row settings-control">
           <div>
             <h3>
-              {update ? `Version ${update.version} is available` : 'Version'}
+              {update
+                ? t('updates.versionAvailable', { version: update.version })
+                : t('updates.version')}
             </h3>
             <p role="status">
-              {status ?? (update ? '' : `This is version ${info?.version}.`)}
+              {status ??
+                (update
+                  ? ''
+                  : t('updates.thisVersion', { version: info?.version ?? '' }))}
             </p>
             <p>
               {lastCheck
-                ? `Last checked ${new Date(lastCheck * 1000).toLocaleString()}.`
-                : 'Not checked yet.'}
+                ? t('updates.lastChecked', {
+                    when: formatDateTime(new Date(lastCheck * 1000)),
+                  })
+                : t('updates.notChecked')}
             </p>
             {update?.notes ? (
-              <pre className="update-notes">{update.notes}</pre>
+              <pre className="update-notes" dir="auto">
+                {update.notes}
+              </pre>
             ) : null}
           </div>
           {update ? (
@@ -113,7 +120,7 @@ function UpdateSection() {
                 running.length ? setConfirming(true) : void install()
               }
             >
-              Install and restart
+              {t('updates.install')}
             </button>
           ) : (
             <button
@@ -122,7 +129,7 @@ function UpdateSection() {
               onClick={() => void check()}
             >
               <RefreshCw size={14} />
-              Check for updates
+              {t('updates.check')}
             </button>
           )}
         </div>
@@ -134,12 +141,12 @@ function UpdateSection() {
       ) : null}
       {confirming ? (
         <Modal
-          title="Install the update?"
-          subtitle={`${running.length} active ${running.length === 1 ? 'process' : 'processes'} will stop.`}
+          title={t('updates.confirmTitle')}
+          subtitle={t('updates.confirmSubtitle', { count: running.length })}
           onClose={() => setConfirming(false)}
         >
           <div className="confirm-body">
-            <p>These will stop, and OLUZA Shell will restart:</p>
+            <p>{t('updates.confirmBody')}</p>
             <ul className="update-stops">
               {running.map((session) => (
                 <li key={session.id}>{session.name}</li>
@@ -151,13 +158,13 @@ function UpdateSection() {
               className="button button-secondary"
               onClick={() => setConfirming(false)}
             >
-              Keep working
+              {t('quit.keep')}
             </button>
             <button
               className="button button-danger"
               onClick={() => void install()}
             >
-              Install and restart
+              {t('updates.install')}
             </button>
           </div>
         </Modal>
@@ -175,39 +182,36 @@ export default function AboutPage() {
         <header className="page-head">
           <div className="page-title">
             <div>
-              <h1>About &amp; Updates</h1>
-              <p>
-                The version you run, how to update it, and who makes{' '}
-                {about.appName}.
-              </p>
+              <h1>{t('about.title')}</h1>
+              <p>{t('about.intro', { app: about.appName })}</p>
             </div>
           </div>
         </header>
 
         <section className="settings-block">
-          <h2 className="block-title">About</h2>
+          <h2 className="block-title">{t('about.section')}</h2>
           <div className="about-card">
             <BrandMark size={64} striped />
             <div className="about-name">
               <strong>{about.appName}</strong>
-              <span>by {about.company}</span>
+              <span>{t('about.by', { company: about.company })}</span>
             </div>
             <dl className="about-facts">
               <div>
-                <dt>Version</dt>
-                <dd>{version}</dd>
+                <dt>{t('updates.version')}</dt>
+                <dd dir="ltr">{version}</dd>
               </div>
               <div>
-                <dt>Developer</dt>
+                <dt>{t('about.developer')}</dt>
                 <dd>{about.developer}</dd>
               </div>
               <div>
-                <dt>Company</dt>
+                <dt>{t('about.company')}</dt>
                 <dd>{about.company}</dd>
               </div>
               <div>
-                <dt>Terminal engine</dt>
-                <dd>Windows ConPTY, Rust and xterm.js</dd>
+                <dt>{t('about.engine')}</dt>
+                <dd>{t('about.engineValue')}</dd>
               </div>
             </dl>
           </div>
@@ -216,42 +220,48 @@ export default function AboutPage() {
         <UpdateSection />
 
         <section className="settings-block">
-          <h2 className="block-title">Links</h2>
+          <h2 className="block-title">{t('about.links')}</h2>
           <ul className="about-links">
             <li>
-              <ExternalLink url={about.releasesUrl}>Releases</ExternalLink>
-              <span>{about.releasesUrl}</span>
+              <ExternalLink url={about.releasesUrl}>
+                {t('about.releases')}
+              </ExternalLink>
+              <span dir="ltr">{about.releasesUrl}</span>
             </li>
             <li>
               <ExternalLink url={about.securityUrl}>
-                Report a security issue
+                {t('about.security')}
               </ExternalLink>
-              <span>{about.securityUrl}</span>
+              <span dir="ltr">{about.securityUrl}</span>
             </li>
           </ul>
         </section>
 
         <section className="settings-block">
-          <h2 className="block-title">License and credits</h2>
-          <p className="about-text">{about.license}</p>
-          <p className="about-text">{about.licenseNote}</p>
+          <h2 className="block-title">{t('about.license')}</h2>
+          <p className="about-text">
+            {t('about.copyright', { company: about.company })}
+          </p>
+          <p className="about-text">
+            {t('about.licenseNote', { app: about.appName })}
+          </p>
           <ul className="about-credits">
             {about.credits.map((credit) => (
               <li key={credit.name}>
                 <strong>{credit.name}</strong>
-                <span>{credit.detail}</span>
+                <span>{t(credit.detail)}</span>
               </li>
             ))}
           </ul>
         </section>
 
         <section className="settings-block">
-          <h2 className="block-title">Open-source libraries</h2>
-          <ul className="about-libraries" aria-label="Open-source libraries">
+          <h2 className="block-title">{t('about.libraries')}</h2>
+          <ul className="about-libraries" aria-label={t('about.libraries')}>
             {openSourceLibraries.map((library) => (
               <li key={`${library.kind}-${library.name}`}>
                 <strong>{library.name}</strong>
-                <span>{library.version}</span>
+                <span dir="ltr">{library.version}</span>
                 <em>{library.license}</em>
               </li>
             ))}

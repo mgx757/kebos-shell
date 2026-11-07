@@ -199,6 +199,8 @@ async function once(run, profile, prime = false) {
       ...process.env,
       APPDATA: data,
       OLUZA_SHELL_TEST_DATA_DIR: data,
+      // English, so the accessible names the checks use stay the same.
+      OLUZA_SHELL_LANG: 'en',
       WEBVIEW2_USER_DATA_FOLDER: profile,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
     },
