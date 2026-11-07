@@ -452,6 +452,147 @@ try {
   checks.push(
     'Restart "If it fails": waiting countdown shown, gave up after 3 failed restarts with the last exit code',
   );
+  // v1.2: detection chips, stack start/stop order, and a divider drag.
+  const detectDir = path.join(result, 'detect project');
+  await mkdir(detectDir, { recursive: true });
+  await writeFile(
+    path.join(detectDir, 'package.json'),
+    JSON.stringify({ name: 'detect-me', scripts: { dev: 'node -v' } }),
+  );
+  await page.getByRole('button', { name: 'Add project', exact: true }).click();
+  await page.getByLabel('Project directory', { exact: true }).fill(detectDir);
+  const chips = page.getByRole('group', { name: 'Suggested commands' });
+  await chips.waitFor();
+  await chips.getByRole('button').first().click();
+  assert.match(
+    await page.getByLabel('Launch command', { exact: true }).inputValue(),
+    /dev/,
+  );
+  assert(
+    (await page.getByLabel('Project name', { exact: true }).inputValue())
+      .length,
+  );
+  await page.screenshot({ path: path.join(result, 'detection-chips.png') });
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Cancel' })
+    .click();
+  checks.push(
+    'Choosing a folder shows detected command chips that fill the form',
+  );
+
+  await page.getByRole('button', { name: 'Add project', exact: true }).click();
+  await page.getByLabel('Project name', { exact: true }).fill('Second project');
+  await page.getByLabel('Project directory', { exact: true }).fill(fixture);
+  await page
+    .getByLabel('Launch command', { exact: true })
+    .fill('node -e "setTimeout(() => {}, 60000)"');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Add project', exact: true })
+    .click();
+  await page
+    .getByRole('heading', { name: 'Second project', exact: true })
+    .waitFor();
+  await page.getByRole('button', { name: 'New stack', exact: true }).click();
+  await page.getByLabel('Stack name', { exact: true }).fill('Smoke stack');
+  for (const name of ['Smoke project', 'Second project']) {
+    await page
+      .getByLabel('Project to add', { exact: true })
+      .selectOption({ label: name });
+  }
+  await page
+    .getByLabel('What to wait for after Smoke project', { exact: true })
+    .selectOption('started');
+  await page.getByRole('button', { name: 'Save stack', exact: true }).click();
+  const stackCard = page
+    .getByRole('group', { name: 'Stack Smoke stack' })
+    .or(page.locator('[aria-label="Stack Smoke stack"]'));
+  await stackCard
+    .getByRole('button', { name: 'Start all', exact: true })
+    .click();
+  await waitFor(
+    async () => {
+      const d = await ipc(page, 'bootstrap');
+      return ['Smoke project', 'Second project'].every((n) => {
+        const p = d.projects.find((x) => x.name === n);
+        return d.sessions.some(
+          (x) => x.projectId === p.id && x.status === 'running',
+        );
+      });
+    },
+    'stack members running',
+    60000,
+  );
+  await page.screenshot({ path: path.join(result, 'stack-running.png') });
+  await stackCard
+    .getByRole('button', { name: 'Stop all', exact: true })
+    .click();
+  await waitFor(
+    async () => {
+      const d = await ipc(page, 'bootstrap');
+      return !d.sessions.some((x) => x.projectId && x.status === 'running');
+    },
+    'stack members stopped',
+    60000,
+  );
+  await page
+    .getByRole('button', { name: 'Edit stack Smoke stack', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Delete stack', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Delete this stack', exact: true })
+    .click();
+  await page
+    .getByRole('button', { name: 'Remove Second project', exact: true })
+    .click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Remove project', exact: true })
+    .click();
+  await page
+    .getByRole('heading', { name: 'Second project', exact: true })
+    .waitFor({ state: 'detached' });
+  checks.push(
+    'Stack created through the editor; Start all runs both members, Stop all stops them',
+  );
+
+  await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'New session menu', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Split 2', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const divider = page.getByRole('separator', { name: 'Resize columns' });
+  await divider.waitFor();
+  const before = await divider.getAttribute('aria-valuenow');
+  const dividerBox = await divider.boundingBox();
+  await page.mouse.move(
+    dividerBox.x + dividerBox.width / 2,
+    dividerBox.y + dividerBox.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    dividerBox.x + dividerBox.width / 2 + 120,
+    dividerBox.y + dividerBox.height / 2,
+    {
+      steps: 6,
+    },
+  );
+  await page.mouse.up();
+  const after = await divider.getAttribute('aria-valuenow');
+  assert.notEqual(after, before);
+  await divider.dblclick();
+  assert.equal(await divider.getAttribute('aria-valuenow'), '50');
+  await page
+    .getByRole('button', { name: 'New session menu', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Single panel', exact: true }).click();
+  await page.keyboard.press('Escape');
+  checks.push(
+    'Dragging a split divider changes its size; double-click resets to 50%',
+  );
+
   const rejected = await page.evaluate(async () => {
     const { invoke } = await import('/node_modules/@tauri-apps/api/core.js');
     try {

@@ -2,6 +2,17 @@
 
 Built from the verification records in `docs/`. Newest first.
 
+## 1.2.0
+
+Start a whole setup at once, and a simpler terminal.
+
+- **Stacks.** Group projects into a stack, such as an API and then the web app, and start them in order. Each project can wait for its port to open, for a setup step to exit with code 0, for a delay, or for nothing. If one fails, the rest are not started and you can stop the ones that did. Stop all runs in reverse order. Stacks have their own section above the projects and commands in the palette.
+- **Detected commands.** Choosing a project folder suggests how to run it (npm, pnpm, yarn, bun, Cargo, Docker or Podman Compose, Python, Go, .NET, Make). Click a suggestion to fill the command.
+- **Import .env.** Bring variables in from a `.env` file with a preview. Names that look like keys, tokens or passwords are stored as secrets in Credential Manager. Values are never logged.
+- **Resizable panels.** Drag the dividers in 2- and 4-panel layouts. Double-click a divider to reset it; use the arrow keys when it is focused. Sizes are remembered.
+- **Rename from the panel.** Double-click a session name, or use the right-click menu or the palette.
+- **Terminal pages removed.** Back to one terminal view; extra sessions stay as tabs. Your pages are merged into one list on upgrade.
+
 ## 1.1.0
 
 A roomier terminal and a clearer picture of your machine.

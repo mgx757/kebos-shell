@@ -65,7 +65,10 @@ try {
   }
   assert(page, 'Release must serve packaged assets, independent of Vite');
   page.on('pageerror', (error) => errors.push(String(error)));
-  await page.getByRole('tab', { name: /PowerShell/ }).first().waitFor();
+  await page
+    .getByRole('tab', { name: /PowerShell/ })
+    .first()
+    .waitFor();
   assert.equal(await page.locator('.preview-banner').count(), 0);
   assert.equal(await page.locator('.terminal-page-heading').count(), 0);
   const data = await page.evaluate(() =>
@@ -75,7 +78,22 @@ try {
     data.info.version,
     JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version,
   );
+  // The profile may restore a layout focused on another shell: use PowerShell.
+  await page
+    .getByRole('tab', { name: /PowerShell/ })
+    .first()
+    .click();
   const id = await page.locator('.top-tab.active').getAttribute('data-tab-id');
+  // Typing before the shell has drawn its prompt loses keys: wait for it.
+  await page.waitForFunction(
+    () =>
+      /PS [^\n]*>/.test(
+        document.querySelector('.terminal-slot:not(.slot-hidden) .xterm-rows')
+          ?.textContent ?? '',
+      ),
+    null,
+    { timeout: 30000 },
+  );
   await page
     .locator('.terminal-panel.panel-focused .xterm-helper-textarea')
     .first()
@@ -90,10 +108,10 @@ try {
         id,
       });
       // The prompt's folder report can land between the CR and LF before it; it
-    // draws nothing, so the text is compared as a terminal would show it.
-    return new TextDecoder()
-      .decode(new Uint8Array(frame, 8))
-      .replace(/\x1b\]9;9;[^\x07\x1b]*(\x07|\x1b\\)/g, '');
+      // draws nothing, so the text is compared as a terminal would show it.
+      return new TextDecoder()
+        .decode(new Uint8Array(frame, 8))
+        .replace(/\x1b\]9;9;[^\x07\x1b]*(\x07|\x1b\\)/g, '');
     }, id);
     if (text.includes('OLUZA_RELEASE_OK\r\n')) {
       found = true;
@@ -101,6 +119,10 @@ try {
     }
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
+  if (!found)
+    await page.screenshot({
+      path: path.join(output, 'release-typing-failed.png'),
+    });
   assert(found, 'Packaged terminal must execute keyboard input');
   await page.screenshot({ path: path.join(output, 'release-terminal.png') });
   await page
