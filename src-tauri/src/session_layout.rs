@@ -25,7 +25,12 @@ use std::{
 
 /// Version 2 (1.1) had terminal pages; version 3 is flat again, so a version 2
 /// file is flattened into one list of tabs and the panels of its current page.
-pub const SCHEMA_VERSION: u32 = 3;
+/// Version 4 adds the divider positions.
+pub const SCHEMA_VERSION: u32 = 4;
+/// Divider positions are the first column's or row's share in thousandths.
+pub const SPLIT_MIN: u16 = 150;
+pub const SPLIT_MAX: u16 = 850;
+pub const SPLIT_EQUAL: u16 = 500;
 const PANES: usize = 4;
 /// The engine's limit on running sessions.
 const MAX_TABS: usize = 32;
@@ -40,6 +45,8 @@ pub struct Arrangement {
     pub panes: [Option<String>; PANES],
     pub layout: u8,
     pub focused_pane: u8,
+    pub col_split: u16,
+    pub row_split: u16,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -59,6 +66,8 @@ pub struct SavedLayout {
     pub panes: [Option<usize>; PANES],
     pub layout: u8,
     pub focused_pane: u8,
+    pub col_split: u16,
+    pub row_split: u16,
     /// Open when this was written, and deliberately left out of `tabs`.
     pub administrator_sessions: usize,
 }
@@ -73,6 +82,8 @@ pub struct RestoredLayout {
     pub panes: Vec<Option<String>>,
     pub layout: u8,
     pub focused_pane: u8,
+    pub col_split: u16,
+    pub row_split: u16,
     pub administrator_sessions: usize,
     /// Saved tabs that could not be started (a shell that was uninstalled).
     pub failed: usize,
@@ -85,6 +96,8 @@ fn valid_tab_name(name: &str) -> bool {
 fn usable(layout: &SavedLayout) -> bool {
     matches!(layout.layout, 1 | 2 | 4)
         && usize::from(layout.focused_pane) < PANES
+        && (SPLIT_MIN..=SPLIT_MAX).contains(&layout.col_split)
+        && (SPLIT_MIN..=SPLIT_MAX).contains(&layout.row_split)
         && layout.tabs.len() <= MAX_TABS
         && layout.tabs.iter().all(|t| valid_tab_name(&t.name))
         && layout
@@ -133,6 +146,11 @@ fn migrate(from: u32, mut value: Value) -> Option<Value> {
                 Value::Array(tabs.into_iter().map(|(_, _, tab)| tab).collect()),
             );
         }
+        // Dividers start out equal.
+        3 => {
+            fields.insert("colSplit".into(), SPLIT_EQUAL.into());
+            fields.insert("rowSplit".into(), SPLIT_EQUAL.into());
+        }
         _ => return None,
     }
     fields.insert("schemaVersion".into(), (from + 1).into());
@@ -145,15 +163,16 @@ fn parse(data: &[u8]) -> Option<SavedLayout> {
     if !(1..=SCHEMA_VERSION).contains(&found) {
         return None;
     }
+    let mut from = found;
     if found == 1 {
+        from = 3;
         // Version 1 is already the shape of version 3.
         value
             .as_object_mut()?
-            .insert("schemaVersion".into(), SCHEMA_VERSION.into());
-    } else {
-        for version in found..SCHEMA_VERSION {
-            value = migrate(version, value)?;
-        }
+            .insert("schemaVersion".into(), 3.into());
+    }
+    for version in from..SCHEMA_VERSION {
+        value = migrate(version, value)?;
     }
     serde_json::from_value(value).ok().filter(usable)
 }
@@ -191,6 +210,8 @@ pub fn compose(arrangement: &Arrangement, sessions: &[SessionInfo]) -> SavedLayo
         panes,
         layout: arrangement.layout,
         focused_pane: arrangement.focused_pane,
+        col_split: arrangement.col_split,
+        row_split: arrangement.row_split,
         administrator_sessions: sessions
             .iter()
             .filter(|s| {
@@ -330,6 +351,8 @@ mod tests {
             panes: panes.map(|p| p.map(String::from)),
             layout: 2,
             focused_pane: 1,
+            col_split: 400,
+            row_split: 600,
         }
     }
 
@@ -354,6 +377,7 @@ mod tests {
         assert_eq!(layout.tabs[1].cwd, r"C:\start");
         assert_eq!(layout.panes, [Some(1), Some(0), None, None]);
         assert_eq!((layout.layout, layout.focused_pane), (2, 1));
+        assert_eq!((layout.col_split, layout.row_split), (400, 600));
     }
 
     #[test]
@@ -434,12 +458,25 @@ mod tests {
     }
 
     #[test]
+    fn a_version_3_file_gets_equal_dividers() {
+        let v3 = r#"{"schemaVersion":3,"tabs":[],"panes":[null,null,null,null],"layout":2,"focusedPane":0,"administratorSessions":0}"#;
+        let layout = parse(v3.as_bytes()).unwrap();
+        assert_eq!(layout.schema_version, SCHEMA_VERSION);
+        assert_eq!((layout.col_split, layout.row_split), (500, 500));
+        let v4 = v3.replace(r#""schemaVersion":3"#, r#""schemaVersion":4,"colSplit":300,"rowSplit":700"#);
+        let kept = parse(v4.as_bytes()).unwrap();
+        assert_eq!((kept.col_split, kept.row_split), (300, 700));
+        // Out of range dividers make the file unusable.
+        assert!(parse(v4.replace("300", "100").as_bytes()).is_none());
+    }
+
+    #[test]
     fn an_unusable_file_is_set_aside_not_lost() {
         let good = r#"{"schemaVersion":1,"tabs":[],"panes":[null,null,null,null],"layout":1,"focusedPane":0,"administratorSessions":0}"#;
         assert!(parse(good.as_bytes()).is_some());
         for bad in [
             "{ not json".to_string(),
-            good.replace(r#""schemaVersion":1"#, r#""schemaVersion":4"#),
+            good.replace(r#""schemaVersion":1"#, r#""schemaVersion":5"#),
             good.replace(r#""layout":1"#, r#""layout":3"#),
             good.replace(r#""focusedPane":0"#, r#""focusedPane":4"#),
             good.replace("[null,null,null,null]", "[0,null,null,null]"),

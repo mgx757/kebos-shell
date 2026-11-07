@@ -501,6 +501,7 @@ kbd {
   white-space: nowrap;
 }
 .terminal-stage {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: grid;
@@ -515,6 +516,41 @@ kbd {
 }
 .terminal-stage.layout-4 {
   grid-template: 1fr 1fr / 1fr 1fr;
+}
+.split-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.split-divider {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  border-radius: 2px;
+}
+.split-vertical {
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  cursor: col-resize;
+}
+.split-horizontal {
+  left: 0;
+  right: 0;
+  height: 4px;
+  cursor: row-resize;
+}
+/* A wider hit area than the 4 px gap, without moving the panels. */
+.split-divider::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+.split-divider:hover,
+.split-divider:focus-visible {
+  background: var(--amber);
+  outline: none;
 }
 .terminal-slot {
   min-width: 0;

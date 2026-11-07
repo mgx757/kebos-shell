@@ -188,6 +188,8 @@ impl AppState {
         let empty = RestoredLayout {
             panes: vec![None; 4],
             layout: 1,
+            col_split: 500,
+            row_split: 500,
             ..RestoredLayout::default()
         };
         if !settings.restore_sessions || !self.engine.list().is_empty() {
@@ -235,6 +237,8 @@ impl AppState {
             .collect();
         restored.layout = saved.layout;
         restored.focused_pane = saved.focused_pane;
+        restored.col_split = saved.col_split;
+        restored.row_split = saved.row_split;
         Ok(restored)
     }
 

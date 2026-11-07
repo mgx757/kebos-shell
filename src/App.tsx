@@ -25,6 +25,7 @@ import NewSessionMenu from './components/NewSessionMenu';
 import ProjectsPage from './components/ProjectsPage';
 import AboutPage from './components/AboutPage';
 import SessionsPage from './components/SessionsPage';
+import SplitDividers from './components/SplitDividers';
 import SessionTab from './components/SessionTab';
 import SettingsPage from './components/SettingsPage';
 import TerminalView from './components/TerminalView';
@@ -37,6 +38,18 @@ import {
   StripeMeter,
 } from './components/ui';
 import { formatMemory } from './types';
+
+/** Column and row sizes; `minmax(0, …)` lets a panel shrink below its content. */
+const stageTracks = (layout: Layout, col: number, row: number) =>
+  layout === 1
+    ? undefined
+    : {
+        gridTemplateColumns: `minmax(0, ${col}fr) minmax(0, ${1000 - col}fr)`,
+        gridTemplateRows:
+          layout === 4
+            ? `minmax(0, ${row}fr) minmax(0, ${1000 - row}fr)`
+            : '1fr',
+      };
 
 const paneArea = (layout: Layout, pane: number) => ({
   gridColumn: layout === 1 ? 1 : (pane % 2) + 1,
@@ -331,7 +344,10 @@ export default function App() {
                 className={`terminal-page ${!onTerminal ? 'page-hidden' : ''}`}
                 aria-hidden={!onTerminal}
               >
-                <div className={`terminal-stage layout-${state.layout}`}>
+                <div
+                  className={`terminal-stage layout-${state.layout}`}
+                  style={stageTracks(state.layout, state.colSplit, state.rowSplit)}
+                >
                   {sessions.map((session) => {
                     const pane = state.panes.indexOf(session.id);
                     const shown = pane >= 0 && pane < state.layout;
@@ -352,6 +368,11 @@ export default function App() {
                       </div>
                     );
                   })}
+                  <SplitDividers
+                    layout={state.layout}
+                    colSplit={state.colSplit}
+                    rowSplit={state.rowSplit}
+                  />
                   {Array.from({ length: state.layout }, (_, pane) =>
                     !state.panes[pane] ? (
                       <div

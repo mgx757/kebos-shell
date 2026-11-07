@@ -475,6 +475,8 @@ fn arrangement(tabs: &[&SessionInfo], panes: [Option<&SessionInfo>; 4], layout: 
         panes: panes.map(|p| p.map(|s| s.id.clone())),
         layout,
         focused_pane: 1,
+        col_split: 500,
+        row_split: 500,
     }
 }
 

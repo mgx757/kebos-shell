@@ -16,7 +16,7 @@ import type {
   StackStatus,
   UpdateInfo,
 } from './types';
-import { defaultSettings } from './types';
+import { SPLIT_EQUAL, SPLIT_MAX, SPLIT_MIN, defaultSettings } from './types';
 
 interface WorkspaceState {
   ready: boolean;
@@ -35,6 +35,8 @@ interface WorkspaceState {
   layout: Layout;
   panes: (string | null)[];
   focusedPane: number;
+  colSplit: number;
+  rowSplit: number;
   creating: boolean;
   /** The session whose search bar is open. */
   searching: string | null;
@@ -79,6 +81,8 @@ let state: WorkspaceState = {
   layout: 1,
   panes: [null, null, null, null],
   focusedPane: 0,
+  colSplit: SPLIT_EQUAL,
+  rowSplit: SPLIT_EQUAL,
   creating: false,
   searching: null,
   renaming: null,
@@ -106,6 +110,8 @@ function reportArrangement() {
     panes: state.panes,
     layout: state.layout,
     focusedPane: state.focusedPane,
+    colSplit: state.colSplit,
+    rowSplit: state.rowSplit,
   };
   const text = JSON.stringify(arrangement);
   if (text === reported) return;
@@ -162,6 +168,8 @@ async function restoreSessions() {
       panes: visiblePanes(restored),
       layout: restored.layout,
       focusedPane: restored.focusedPane,
+      colSplit: restored.colSplit,
+      rowSplit: restored.rowSplit,
     });
   const notes = [];
   if (restored.administratorSessions)
@@ -302,6 +310,13 @@ export const workspace = {
   },
   focusPane(focusedPane: number) {
     if (focusedPane !== state.focusedPane) update({ focusedPane });
+  },
+  /** Moves a divider; `value` is in thousandths and is kept within 15-85%. */
+  setSplit(axis: 'col' | 'row', value: number) {
+    const next = Math.round(Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, value)));
+    if (axis === 'col') {
+      if (next !== state.colSplit) update({ colSplit: next });
+    } else if (next !== state.rowSplit) update({ rowSplit: next });
   },
   setLayout(layout: Layout) {
     const available = state.sessions.filter((s) => !s.projectId);

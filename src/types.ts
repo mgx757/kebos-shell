@@ -41,13 +41,22 @@ export interface SessionArrangement {
   panes: (string | null)[];
   layout: Layout;
   focusedPane: number;
+  colSplit: number;
+  rowSplit: number;
 }
+
+/** Divider positions are the first column's or row's share, in thousandths. */
+export const SPLIT_MIN = 150;
+export const SPLIT_MAX = 850;
+export const SPLIT_EQUAL = 500;
 
 export interface RestoredLayout {
   sessions: Session[];
   panes: (string | null)[];
   layout: Layout;
   focusedPane: number;
+  colSplit: number;
+  rowSplit: number;
   /** Open when the app last closed, and never brought back. */
   administratorSessions: number;
   /** Saved tabs that could not be started. */
