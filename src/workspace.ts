@@ -90,6 +90,8 @@ let toastTimeout: ReturnType<typeof setTimeout> | undefined;
 /** Saves run one at a time, so the last change made is the one that sticks. */
 let settingsChain: Promise<unknown> = Promise.resolve();
 let scanned = false;
+/** When the last 1 s system sample arrived. */
+let liveSystemAt = 0;
 /** Set once the start-up tabs exist, so nothing saves over the last layout. */
 let reporting = false;
 let reported = '';
@@ -206,7 +208,19 @@ export const workspace = {
               upsertSession(session);
           }
         },
-        (resources) => update({ resources }),
+        (resources) =>
+          // A live system sample from the last 3 s is newer than the 2 s one.
+          update({
+            resources:
+              Date.now() - liveSystemAt < 3000
+                ? {
+                    ...resources,
+                    cpu: state.resources.cpu,
+                    usedMemory: state.resources.usedMemory,
+                    totalMemory: state.resources.totalMemory,
+                  }
+                : resources,
+          }),
         (shells) => {
           scanned = true;
           update({ shells });
@@ -214,6 +228,10 @@ export const workspace = {
         (notice) => workspace.notify(notice, true),
         () => update({ page: 'projects' }),
         announceUpdate,
+        (usage) => {
+          liveSystemAt = Date.now();
+          update({ resources: { ...state.resources, ...usage } });
+        },
       );
       void api.pendingUpdate().then((found) => {
         if (found) announceUpdate(found);

@@ -4,11 +4,12 @@
 //! while the window is visible and every 10 s while it is hidden or minimized.
 //! While visible it also checks listening ports between samples, which keeps a
 //! new port within 2 s of opening however long a sample takes.
+//! Global CPU and memory have their own 1 s sampler (`start_system`).
 //! Restart decisions never depend on it: they come from the exit hook.
 use crate::{
     engine::{now, Engine, TreeUsage},
     history::HistorySample,
-    models::{ProjectResource, ResourceSnapshot, SessionInfo, SessionStatus},
+    models::{ProjectResource, ResourceSnapshot, SessionInfo, SessionStatus, SystemUsage},
     ports, threads,
 };
 use parking_lot::{Condvar, Mutex};
@@ -22,6 +23,7 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 pub const VISIBLE_INTERVAL: Duration = Duration::from_secs(2);
 pub const HIDDEN_INTERVAL: Duration = Duration::from_secs(10);
 const PORT_INTERVAL: Duration = Duration::from_secs(1);
+const SYSTEM_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Share of the whole machine used by `cpu_time` over `wall`, in percent.
 fn cpu_percent(cpu_time: Duration, wall: Duration, cpus: usize) -> f32 {
@@ -56,15 +58,20 @@ impl MonitorControl {
         }
     }
 
+    fn is_active(&self) -> bool {
+        *self.active.lock()
+    }
+
     /// Sleeps until the next check, or until the window becomes visible.
     fn sleep(&self) {
+        self.sleep_for(PORT_INTERVAL);
+    }
+
+    /// Like `sleep`, with `visible` as the wait while the window is visible.
+    fn sleep_for(&self, visible: Duration) {
         let mut active = self.active.lock();
         let was_active = *active;
-        let interval = if was_active {
-            PORT_INTERVAL
-        } else {
-            HIDDEN_INTERVAL
-        };
+        let interval = if was_active { visible } else { HIDDEN_INTERVAL };
         let deadline = Instant::now() + interval;
         self.changed
             .wait_while_until(&mut active, |active| *active == was_active, deadline);
@@ -109,6 +116,74 @@ pub fn start(
         }
     })?;
     Ok(control)
+}
+
+/// Samples global CPU and memory every second while the window is visible and
+/// sends them in their own small event; the per-project sample stays at 2 s.
+pub fn start_system(
+    engine: &Arc<Engine>,
+    control: &Arc<MonitorControl>,
+    emit: impl Fn(SystemUsage) + Send + 'static,
+) -> std::io::Result<()> {
+    let weak = Arc::downgrade(engine);
+    let control = control.clone();
+    threads::spawn("oluza-system-usage", move || {
+        let mut system = System::new();
+        loop {
+            let Some(engine) = weak.upgrade() else {
+                break;
+            };
+            if engine.shutting_down.load(Ordering::Relaxed) {
+                break;
+            }
+            drop(engine);
+            if control.is_active() {
+                if let Err(error) = threads::catch("the system usage sampler", || {
+                    emit(system_usage(&mut system));
+                }) {
+                    tracing::debug!(%error, "system usage sample failed");
+                }
+            }
+            control.sleep_for(SYSTEM_INTERVAL);
+        }
+    })?;
+    Ok(())
+}
+
+/// Global CPU from sysinfo, memory from `GlobalMemoryStatusEx`.
+fn system_usage(system: &mut System) -> SystemUsage {
+    system.refresh_cpu_usage();
+    let (used_memory, total_memory) = physical_memory().unwrap_or_else(|| {
+        system.refresh_memory();
+        (system.used_memory(), system.total_memory())
+    });
+    SystemUsage {
+        cpu: system.global_cpu_usage(),
+        used_memory,
+        total_memory,
+    }
+}
+
+/// (used, total) physical memory in bytes.
+#[cfg(windows)]
+fn physical_memory() -> Option<(u64, u64)> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: an all-zero MEMORYSTATUSEX is valid; the length is set before the call.
+    let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    status.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+    // SAFETY: `status` is writable and its length is set.
+    if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 {
+        return None;
+    }
+    Some((
+        status.ullTotalPhys.saturating_sub(status.ullAvailPhys),
+        status.ullTotalPhys,
+    ))
+}
+
+#[cfg(not(windows))]
+fn physical_memory() -> Option<(u64, u64)> {
+    None
 }
 
 type RunningProject = (SessionInfo, Option<TreeUsage>);
@@ -350,6 +425,36 @@ mod tests {
         assert!(cheap > 10, "{cheap}");
         // Processes start and stop between the two calls; allow some drift.
         assert!(cheap.abs_diff(full) <= full / 10 + 5, "{cheap} vs {full}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn system_usage_reports_physical_memory() {
+        let mut system = System::new();
+        let usage = system_usage(&mut system);
+        assert!(usage.total_memory > 1 << 30, "{usage:?}");
+        assert!(usage.used_memory > 0 && usage.used_memory <= usage.total_memory);
+    }
+
+    /// The 1 s system sampler's own CPU, as a share of the machine.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn bench_system_usage_1s() {
+        let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let mut system = System::new();
+        let (wall, cpu) = (Instant::now(), crate::job::current_thread_cpu());
+        for _ in 0..20 {
+            system_usage(&mut system);
+            thread::sleep(SYSTEM_INTERVAL);
+        }
+        let used = crate::job::current_thread_cpu() - cpu;
+        let percent = used.as_secs_f64() / wall.elapsed().as_secs_f64() * 100.0 / cpus as f64;
+        println!(
+            "BENCH_RESULT {}",
+            serde_json::json!({ "bench": "system-usage", "cpuPercentOfMachine": percent, "cpus": cpus })
+        );
+        assert!(percent < 2.0, "{percent}");
     }
 
     /// The monitor's own CPU with 10 projects running (`npm run bench:core`),

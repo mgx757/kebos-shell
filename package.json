@@ -16,6 +16,7 @@
     "test:release": "node scripts/smoke-release.mjs",
     "test:admin": "node scripts/smoke-admin.mjs",
     "test:update": "node scripts/smoke-update.mjs",
+    "libraries": "node scripts/gen-libraries.mjs",
     "format": "prettier --write src scripts tests vite.config.ts package.json && cargo fmt --manifest-path src-tauri/Cargo.toml",
     "tauri": "tauri",
     "bench:core": "node scripts/bench-core.mjs",

@@ -2067,6 +2067,9 @@ kbd {
   font-variant-numeric: tabular-nums;
   min-width: 34px;
 }
+.status-item b.status-wide {
+  min-width: 92px;
+}
 .status-item.warn {
   color: var(--amber);
 }
@@ -2510,4 +2513,64 @@ kbd {
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.4;
+}
+
+/* About & Updates */
+.about-text {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--paper-2);
+}
+.about-links,
+.about-credits,
+.about-libraries {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.about-links li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+.about-links a {
+  color: var(--paper);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.about-links span,
+.about-credits span,
+.about-libraries span,
+.about-libraries em {
+  color: var(--paper-3);
+  font-size: 12.5px;
+  font-style: normal;
+}
+.about-credits li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 13px;
+}
+.about-libraries {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 6px 18px;
+}
+.about-libraries li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 10px;
+  font-size: 13px;
+}
+.about-libraries strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.about-libraries em {
+  grid-column: 1 / -1;
 }

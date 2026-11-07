@@ -9,7 +9,7 @@ export type SessionPermission = Permission | 'inherited-administrator';
 export type SessionStatus = 'starting' | 'running' | 'exited';
 export type Containment = 'job' | 'best-effort' | 'wsl-best-effort';
 export type RestartState = 'idle' | 'waiting' | 'gave-up';
-export type Page = 'terminal' | 'sessions' | 'projects' | 'settings';
+export type Page = 'terminal' | 'sessions' | 'projects' | 'settings' | 'about';
 export type Layout = 1 | 2 | 4;
 
 export interface Session {
@@ -134,6 +134,8 @@ export interface Resources {
   projects: ProjectResource[];
   sampledAt: number;
 }
+/** Global CPU and memory, sent every second in their own event. */
+export type SystemUsage = Pick<Resources, 'cpu' | 'usedMemory' | 'totalMemory'>;
 export interface AppInfo {
   version: string;
   storagePath: string;

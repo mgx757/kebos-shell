@@ -249,6 +249,15 @@ pub struct AttachedOutput {
     pub truncated: bool,
 }
 
+/// Global CPU and memory, sampled every second in its own small event.
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemUsage {
+    pub cpu: f32,
+    pub used_memory: u64,
+    pub total_memory: u64,
+}
+
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceSnapshot {

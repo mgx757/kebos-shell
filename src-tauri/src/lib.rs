@@ -290,6 +290,12 @@ fn pending_update(updates: State<'_, Updates>) -> Option<UpdateInfo> {
     updates.held_info()
 }
 
+/// Unix time of the last update check, if there was one.
+#[tauri::command]
+fn last_update_check(updates: State<'_, Updates>) -> Option<u64> {
+    updates.last_checked()
+}
+
 /// Downloads the update the last check found, and keeps it if its signature holds.
 #[tauri::command]
 async fn download_update(app: AppHandle) -> AppResult<()> {
@@ -370,6 +376,10 @@ pub fn run() {
                 }
             })?;
             let handle = app.handle().clone();
+            monitor::start_system(&state.engine, &monitor, move |usage| {
+                let _ = handle.emit_to("main", "system-usage", usage);
+            })?;
+            let handle = app.handle().clone();
             state.attach_notifier(Box::new(move |alert| toast::show(&handle, alert)));
             let updater_state = state.clone();
             app.manage(state);
@@ -412,6 +422,7 @@ pub fn run() {
             open_url,
             check_for_updates,
             pending_update,
+            last_update_check,
             download_update,
             install_update
         ])

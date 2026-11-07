@@ -4,6 +4,7 @@ import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
+  CircleQuestionMark,
   FolderKanban,
   LoaderCircle,
   Minus,
@@ -22,6 +23,7 @@ import { workspace, useWorkspace } from './workspace';
 import CommandPalette from './components/CommandPalette';
 import NewSessionMenu from './components/NewSessionMenu';
 import ProjectsPage from './components/ProjectsPage';
+import AboutPage from './components/AboutPage';
 import SessionsPage from './components/SessionsPage';
 import SessionTab from './components/SessionTab';
 import SettingsPage from './components/SettingsPage';
@@ -59,7 +61,7 @@ export default function App() {
   const activeId = state.panes[state.focusedPane];
   const onTerminal = state.page === 'terminal';
   const defaultShell = state.settings.defaultShell;
-  const measured = state.resources.sampledAt > 0;
+  const measured = state.resources.totalMemory > 0;
   const memoryPercent = state.resources.totalMemory
     ? (state.resources.usedMemory / state.resources.totalMemory) * 100
     : 0;
@@ -124,10 +126,7 @@ export default function App() {
         event.preventDefault();
         void workspace.closeSession(activeId);
       }
-      if (
-        activeId &&
-        (event.code === 'PageUp' || event.code === 'PageDown')
-      ) {
+      if (activeId && (event.code === 'PageUp' || event.code === 'PageDown')) {
         event.preventDefault();
         workspace.moveSession(activeId, event.code === 'PageUp' ? -1 : 1);
       }
@@ -152,7 +151,9 @@ export default function App() {
     const target = event.target as HTMLElement;
     // Bare drag regions are already handled by Tauri itself.
     if (target.hasAttribute('data-tauri-drag-region')) return;
-    if (target.closest('button, [role="tab"], .session-add, .window-controls')) {
+    if (
+      target.closest('button, [role="tab"], .session-add, .window-controls')
+    ) {
       return;
     }
     void windowAction('maximize');
@@ -173,14 +174,31 @@ export default function App() {
     short: string;
     icon: typeof SquareTerminal;
   }[] = [
-    { page: 'terminal', label: 'Terminal', short: 'Terminal', icon: SquareTerminal },
+    {
+      page: 'terminal',
+      label: 'Terminal',
+      short: 'Terminal',
+      icon: SquareTerminal,
+    },
     { page: 'sessions', label: 'Sessions', short: 'Sessions', icon: Rows3 },
-    { page: 'projects', label: 'Projects', short: 'Projects', icon: FolderKanban },
+    {
+      page: 'projects',
+      label: 'Projects',
+      short: 'Projects',
+      icon: FolderKanban,
+    },
   ];
   const terminalPages = (
-    <div className="rail-pages" key="terminal-pages" role="group" aria-label="Terminal pages">
+    <div
+      className="rail-pages"
+      key="terminal-pages"
+      role="group"
+      aria-label="Terminal pages"
+    >
       {state.pages.map((page, index) => {
-        const count = sessions.filter((s) => state.pageOf[s.id] === page.id).length;
+        const count = sessions.filter(
+          (s) => state.pageOf[s.id] === page.id,
+        ).length;
         const current = index === state.currentPage;
         return (
           <button
@@ -281,35 +299,47 @@ export default function App() {
       <div className="application-body">
         <nav className="rail" aria-label="Main navigation">
           <div className="rail-group">
-            {navItems.map((item) => (
-              <button
-                key={item.page}
-                title={item.label}
-                aria-label={item.label}
-                aria-current={state.page === item.page ? 'page' : undefined}
-                className={`rail-item ${state.page === item.page ? 'active' : ''}`}
-                onClick={() => {
-                  workspace.navigate(item.page);
-                  setMenuOpen(false);
-                }}
-              >
-                <item.icon size={20} strokeWidth={1.75} />
-                <span aria-hidden="true">{item.short}</span>
-                {item.page === 'sessions' && sessions.length ? (
-                  <em className="rail-count">{sessions.length}</em>
-                ) : null}
-                {item.page === 'projects' &&
-                state.sessions.some(
-                  (s) => s.projectId && s.status === 'running',
-                ) ? (
-                  <em className="rail-live" />
-                ) : null}
-              </button>
-            )).flatMap((button, index) =>
-              index === 0 ? [button, terminalPages] : [button],
-            )}
+            {navItems
+              .map((item) => (
+                <button
+                  key={item.page}
+                  title={item.label}
+                  aria-label={item.label}
+                  aria-current={state.page === item.page ? 'page' : undefined}
+                  className={`rail-item ${state.page === item.page ? 'active' : ''}`}
+                  onClick={() => {
+                    workspace.navigate(item.page);
+                    setMenuOpen(false);
+                  }}
+                >
+                  <item.icon size={20} strokeWidth={1.75} />
+                  <span aria-hidden="true">{item.short}</span>
+                  {item.page === 'sessions' && sessions.length ? (
+                    <em className="rail-count">{sessions.length}</em>
+                  ) : null}
+                  {item.page === 'projects' &&
+                  state.sessions.some(
+                    (s) => s.projectId && s.status === 'running',
+                  ) ? (
+                    <em className="rail-live" />
+                  ) : null}
+                </button>
+              ))
+              .flatMap((button, index) =>
+                index === 0 ? [button, terminalPages] : [button],
+              )}
           </div>
           <div className="rail-group">
+            <button
+              title="About & Updates"
+              aria-label="About & Updates"
+              aria-current={state.page === 'about' ? 'page' : undefined}
+              className={`rail-item ${state.page === 'about' ? 'active' : ''}`}
+              onClick={() => workspace.navigate('about')}
+            >
+              <CircleQuestionMark size={20} strokeWidth={1.75} />
+              <span aria-hidden="true">About</span>
+            </button>
             <button
               title="Settings & Security"
               aria-label="Settings & Security"
@@ -385,7 +415,11 @@ export default function App() {
                         key={`empty-${pane}`}
                         style={paneArea(state.layout, pane)}
                       >
-                        <BrandMark size={state.layout === 4 ? 52 : 84} striped tile={false} />
+                        <BrandMark
+                          size={state.layout === 4 ? 52 : 84}
+                          striped
+                          tile={false}
+                        />
                         <h2>
                           {state.layout === 1
                             ? 'Start with a command line'
@@ -443,7 +477,10 @@ export default function App() {
                           </select>
                         ) : null}
                         {state.layout === 1 ? (
-                          <div className="shortcut-row" aria-label="Keyboard shortcuts">
+                          <div
+                            className="shortcut-row"
+                            aria-label="Keyboard shortcuts"
+                          >
                             <span>
                               <Kbd>Ctrl Shift T</Kbd>New session
                             </span>
@@ -466,6 +503,7 @@ export default function App() {
               ) : null}
               {state.page === 'projects' ? <ProjectsPage /> : null}
               {state.page === 'settings' ? <SettingsPage /> : null}
+              {state.page === 'about' ? <AboutPage /> : null}
             </>
           )}
         </main>
@@ -484,19 +522,33 @@ export default function App() {
         <div className="status-group">
           <span className="status-item" title="System CPU">
             CPU
-            <StripeMeter value={measured ? state.resources.cpu : 0} label="System CPU" />
+            <StripeMeter
+              value={measured ? state.resources.cpu : 0}
+              label="System CPU"
+            />
             <b>{measured ? `${state.resources.cpu.toFixed(0)}%` : '—'}</b>
           </span>
           <span className="status-item" title="System memory">
             RAM
-            <StripeMeter value={measured ? memoryPercent : 0} label="System memory" />
-            <b>{measured ? formatMemory(state.resources.usedMemory) : '—'}</b>
+            <StripeMeter
+              value={measured ? memoryPercent : 0}
+              label="System memory"
+            />
+            <b className="status-wide">
+              {measured
+                ? `${formatMemory(state.resources.usedMemory)} · ${memoryPercent.toFixed(0)}%`
+                : '—'}
+            </b>
           </span>
           <span className={`status-item ${state.info?.elevated ? 'warn' : ''}`}>
             <ShieldCheck size={12} />
-            {state.info?.elevated ? 'Inherited administrator' : 'Standard permissions'}
+            {state.info?.elevated
+              ? 'Inherited administrator'
+              : 'Standard permissions'}
           </span>
-          <span className="status-item muted">v{state.info?.version ?? '0.1.0'}</span>
+          <span className="status-item muted">
+            v{state.info?.version ?? '0.1.0'}
+          </span>
         </div>
       </footer>
 
@@ -511,7 +563,10 @@ export default function App() {
             <CheckCircle2 size={17} />
           )}
           <span>{state.toast.message}</span>
-          <IconButton label="Dismiss notification" onClick={workspace.dismissToast}>
+          <IconButton
+            label="Dismiss notification"
+            onClick={workspace.dismissToast}
+          >
             <X size={14} />
           </IconButton>
         </div>
@@ -535,7 +590,10 @@ export default function App() {
             >
               Keep working
             </button>
-            <button className="button button-danger" onClick={() => void quit()}>
+            <button
+              className="button button-danger"
+              onClick={() => void quit()}
+            >
               Close workspace
             </button>
           </div>

@@ -203,14 +203,11 @@ try {
   assert.equal(manifestRequests, 1);
   pass('the check at start-up finds 1.0.1 and says so');
 
-  await page
-    .getByRole('button', { name: 'Settings', exact: false })
-    .first()
-    .click();
+  await page.getByRole('button', { name: 'About & Updates' }).first().click();
   await page.getByRole('heading', { name: 'Updates' }).waitFor();
   await page.getByText('Version 1.0.1 is available').waitFor();
   await page.getByText('Fixes from the test server.').waitFor();
-  pass('Settings shows the new version and its notes');
+  pass('About & Updates shows the new version and its notes');
 
   assert.equal(await refusal(page, 'download_update'), null);
   pass('a correctly signed update downloads and verifies');
@@ -257,10 +254,7 @@ try {
   assert.equal(manifestRequests, before);
   pass('a second start in the same day does not check');
 
-  await page
-    .getByRole('button', { name: 'Settings', exact: false })
-    .first()
-    .click();
+  await page.getByRole('button', { name: 'About & Updates' }).first().click();
   await page.getByRole('switch', { name: 'Automatic update checks' }).click();
   await waitFor(async () => {
     const file = JSON.parse(
@@ -276,10 +270,7 @@ try {
   pass('the switch turns automatic checks off');
 
   // The button doesn't depend on the switch.
-  await page
-    .getByRole('button', { name: 'Settings', exact: false })
-    .first()
-    .click();
+  await page.getByRole('button', { name: 'About & Updates' }).first().click();
   serving = { bytes, signature: good, version: '1.0.1' };
   await page.getByRole('button', { name: 'Check for updates' }).click();
   await page.getByText('Version 1.0.1 is available').waitFor();

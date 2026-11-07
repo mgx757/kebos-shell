@@ -11,7 +11,15 @@ use crate::{
 use parking_lot::Mutex;
 use semver::Version;
 use serde::Serialize;
-use std::{fs, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Error as UpdaterError, Update, Updater, UpdaterExt};
 
@@ -77,6 +85,8 @@ struct Pending {
 pub struct Updates {
     /// Holds the Unix time of the last automatic check.
     marker: PathBuf,
+    /// When the last check that reached the server finished (0: none this run).
+    checked: AtomicU64,
     pending: Mutex<Option<Pending>>,
 }
 
@@ -84,6 +94,7 @@ impl Updates {
     pub fn new(data: &std::path::Path) -> Self {
         Self {
             marker: data.join("last-update-check"),
+            checked: AtomicU64::new(0),
             pending: Mutex::new(None),
         }
     }
@@ -91,6 +102,12 @@ impl Updates {
     /// Anything unreadable in the file only means another check.
     fn last_check(&self) -> Option<u64> {
         fs::read_to_string(&self.marker).ok()?.trim().parse().ok()
+    }
+
+    /// The time of the latest check, automatic or asked for, if any.
+    pub fn last_checked(&self) -> Option<u64> {
+        let manual = self.checked.load(Ordering::Relaxed);
+        self.last_check().max(Some(manual).filter(|&at| at > 0))
     }
 
     fn record_check(&self, at: u64) {
@@ -179,7 +196,9 @@ pub async fn check(app: &AppHandle) -> AppResult<Option<UpdateInfo>> {
         tracing::warn!("update check failed: {error}");
         AppError::io("Could not check for updates. Check your connection and try again.")
     })?;
-    Ok(app.state::<Updates>().hold(found))
+    let updates = app.state::<Updates>();
+    updates.checked.store(now(), Ordering::Relaxed);
+    Ok(updates.hold(found))
 }
 
 /// Fetches the held update. It is kept only if its signature verifies.
@@ -304,6 +323,19 @@ mod tests {
             fs::write(&updates.marker, damage).unwrap();
             assert_eq!(updates.last_check(), None, "{damage}");
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_last_check_is_the_later_of_the_saved_and_the_manual_one() {
+        let root = std::env::temp_dir().join(format!("oluza-updates-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let updates = Updates::new(&root);
+        assert_eq!(updates.last_checked(), None);
+        updates.record_check(1_800_000_000);
+        assert_eq!(updates.last_checked(), Some(1_800_000_000));
+        updates.checked.store(1_800_000_500, Ordering::Relaxed);
+        assert_eq!(updates.last_checked(), Some(1_800_000_500));
         fs::remove_dir_all(root).unwrap();
     }
 

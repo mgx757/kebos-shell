@@ -13,6 +13,7 @@ import type {
   SessionArrangement,
   Settings,
   Shell,
+  SystemUsage,
   ShellEntry,
   Permission,
   UpdateInfo,
@@ -77,6 +78,7 @@ export const api = {
   openUrl: (url: string) => call<void>('open_url', { url }),
   checkForUpdates: () => call<UpdateInfo | null>('check_for_updates'),
   pendingUpdate: () => call<UpdateInfo | null>('pending_update'),
+  lastUpdateCheck: () => call<number | null>('last_update_check'),
   downloadUpdate: () => call<void>('download_update'),
   installUpdate: () => call<void>('install_update'),
 };
@@ -131,6 +133,7 @@ export async function connectEvents(
   onNotice: (message: string) => void,
   onOpenProjects: () => void,
   onUpdate: (update: UpdateInfo) => void,
+  onSystem: (usage: SystemUsage) => void,
 ) {
   const subscriptions = await Promise.allSettled([
     listen<Session>('session-changed', ({ payload }) => onSession(payload)),
@@ -139,9 +142,10 @@ export async function connectEvents(
     listen<string>('notice', ({ payload }) => onNotice(payload)),
     listen<null>('open-projects', () => onOpenProjects()),
     listen<UpdateInfo>('update-available', ({ payload }) => onUpdate(payload)),
+    listen<SystemUsage>('system-usage', ({ payload }) => onSystem(payload)),
   ]);
-  // The back end samples resources every 2 s while the window is visible and
-  // every 10 s while it is hidden or minimized.
+  // The back end samples projects every 2 s and global CPU and memory every
+  // 1 s while the window is visible, and every 10 s while it is hidden.
   const reportVisibility = () =>
     void call<void>('set_monitor_active', {
       active: document.visibilityState === 'visible',
