@@ -319,6 +319,32 @@ export const ar: Messages = {
       en: 'English',
       ar: 'العربية',
     },
+    appearance: {
+      title: 'المظهر',
+      theme: 'سمة التطبيق',
+      themeNote: 'سمة النظام تتبع إعداد ويندوز الفاتح أو الداكن.',
+      system: 'النظام',
+      dark: 'داكن (Ink)',
+      light: 'فاتح (Paper)',
+      scheme: 'ألوان الطرفية',
+      schemeNote: 'تُطبَّق فورًا على كل طرفية مفتوحة.',
+      schemes: {
+        ink: 'Ink',
+        paper: 'Paper (فاتح)',
+        'one-dark': 'One Dark',
+        'solarized-dark': 'Solarized Dark',
+        'solarized-light': 'Solarized Light',
+        dracula: 'Dracula',
+      },
+      import: 'استيراد نظام ألوان',
+      importNote:
+        'نظام ألوان Windows Terminal بصيغة JSON: ١٦ لونًا مع الخلفية والنص والمؤشر والتحديد.',
+      importButton: 'استيراد النظام',
+      importInvalid:
+        'نظام ألوان غير صالح. يلزمه اسم و١٦ لونًا وخلفية ولون نص ومؤشر وتحديد (background وforeground وcursorColor وselectionBackground)، كلها بصيغة #rrggbb.',
+      previewLabel: 'معاينة ألوان الطرفية',
+      previewSelected: 'نص محدد',
+    },
     terminal: {
       title: 'الطرفية',
       chooseDirectory: 'اختيار المجلد الافتراضي',

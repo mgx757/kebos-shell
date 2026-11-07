@@ -17,6 +17,7 @@ import { RenameInput, SessionMenu } from './RenameInput';
 import SearchBar from './SearchBar';
 import { IconButton, ShellIcon } from './ui';
 import { t } from '../i18n';
+import { activeScheme, xtermTheme } from '../theme';
 
 interface Props {
   session: Session;
@@ -32,31 +33,6 @@ interface Props {
   note?: string;
 }
 
-/* Warm palette matched to the ink / paper / amber identity. */
-const terminalTheme = {
-  background: '#07080B',
-  foreground: '#E9E4DA',
-  cursor: '#FFB020',
-  cursorAccent: '#07080B',
-  selectionBackground: '#4A3A1A',
-  selectionForeground: '#FFF6E5',
-  black: '#1B1F28',
-  red: '#FF7A68',
-  green: '#93D79A',
-  yellow: '#FFC657',
-  blue: '#86ACFF',
-  magenta: '#D6A2FF',
-  cyan: '#74D4CF',
-  white: '#E9E4DA',
-  brightBlack: '#77726A',
-  brightRed: '#FFA193',
-  brightGreen: '#B5E8B9',
-  brightYellow: '#FFDB8F',
-  brightBlue: '#AFC8FF',
-  brightMagenta: '#E6C4FF',
-  brightCyan: '#A0E8E4',
-  brightWhite: '#FFFFFF',
-};
 
 const permissionLabel = (p: Session['permission']) =>
   p === 'user'
@@ -77,7 +53,7 @@ export default function TerminalView({
   note,
 }: Props) {
   const { settings, searching } = useWorkspace();
-  const { fontSize, scrollback } = settings;
+  const { fontSize, scrollback, terminalScheme, customScheme } = settings;
   const [search, setSearch] = useState<SearchAddon | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
@@ -114,7 +90,7 @@ export default function TerminalView({
       // Search counts its matches through decorations, a proposed API.
       allowProposedApi: true,
       disableStdin: readOnly,
-      theme: terminalTheme,
+      theme: xtermTheme(activeScheme(currentSettings())),
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -264,6 +240,15 @@ export default function TerminalView({
 
   // Both apply to open terminals at once. A new font size changes how many cells
   // fit, so the terminal is measured again.
+  // A new colour scheme applies to every open terminal at once.
+  useEffect(() => {
+    const term = terminalRef.current;
+    if (term)
+      term.options.theme = xtermTheme(
+        activeScheme({ terminalScheme, customScheme }),
+      );
+  }, [terminalScheme, customScheme]);
+
   useEffect(() => {
     const term = terminalRef.current;
     if (!term) return;

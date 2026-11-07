@@ -300,6 +300,32 @@ export const en = {
       en: 'English',
       ar: 'العربية',
     },
+    appearance: {
+      title: 'Appearance',
+      theme: 'App theme',
+      themeNote: 'System follows the Windows light or dark setting.',
+      system: 'System',
+      dark: 'Dark (Ink)',
+      light: 'Light (Paper)',
+      scheme: 'Terminal colours',
+      schemeNote: 'Applies to every open terminal right away.',
+      schemes: {
+        ink: 'Ink',
+        paper: 'Paper (light)',
+        'one-dark': 'One Dark',
+        'solarized-dark': 'Solarized Dark',
+        'solarized-light': 'Solarized Light',
+        dracula: 'Dracula',
+      },
+      import: 'Import a colour scheme',
+      importNote:
+        'A Windows Terminal scheme as JSON: 16 colours, background, foreground, cursor and selection.',
+      importButton: 'Import scheme',
+      importInvalid:
+        'Not a valid scheme. It needs a name, the 16 colours, and a background, foreground, cursorColor and selectionBackground, all as #rrggbb.',
+      previewLabel: 'Preview of the terminal colours',
+      previewSelected: 'selected text',
+    },
     terminal: {
       title: 'Terminal',
       chooseDirectory: 'Choose default directory',

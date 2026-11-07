@@ -20,10 +20,70 @@ use std::{
 /// Version 3 added `notifications`; older files load with it on.
 /// Version 4 added `automaticUpdates`; older files load with it on.
 /// Version 5 added `language`; older files load with `system`.
-pub const SCHEMA_VERSION: u32 = 5;
+/// Version 6 added `theme`, `terminalScheme` and `customScheme`; older files load
+/// with `system`, `ink` and no imported scheme.
+pub const SCHEMA_VERSION: u32 = 6;
 
 const FONT_SIZE: std::ops::RangeInclusive<u32> = 10..=24;
 const SCROLLBACK: std::ops::RangeInclusive<u32> = 1_000..=100_000;
+
+/// The app theme; `system` follows the Windows light or dark setting.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Dark,
+    Light,
+}
+
+/// A terminal colour scheme imported from Windows Terminal. Every colour is
+/// `#rrggbb`.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CustomScheme {
+    pub name: String,
+    pub background: String,
+    pub foreground: String,
+    pub cursor: String,
+    pub selection: String,
+    /// black, red, green, yellow, blue, purple, cyan, white, then the bright ones.
+    pub ansi: Vec<String>,
+}
+
+const BUILT_IN_SCHEMES: [&str; 6] = [
+    "ink",
+    "paper",
+    "one-dark",
+    "solarized-dark",
+    "solarized-light",
+    "dracula",
+];
+
+fn is_hex_colour(text: &str) -> bool {
+    text.len() == 7
+        && text.starts_with('#')
+        && text[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn validate_scheme(scheme: &CustomScheme) -> AppResult<()> {
+    let name = scheme.name.trim();
+    let colours_ok = [
+        &scheme.background,
+        &scheme.foreground,
+        &scheme.cursor,
+        &scheme.selection,
+    ]
+    .into_iter()
+    .chain(scheme.ansi.iter())
+    .all(|c| is_hex_colour(c));
+    if name.is_empty() || name.chars().count() > 60 || scheme.ansi.len() != 16 || !colours_ok {
+        return Err(AppError::invalid(
+            "A colour scheme needs a name, 16 colours, a background, a foreground, a cursor and a selection, all as #rrggbb.",
+        ));
+    }
+    Ok(())
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -47,6 +107,18 @@ pub struct Settings {
     /// `system`, `en` or `ar`.
     #[serde(default)]
     pub language: Language,
+    /// `system`, `dark` or `light`.
+    #[serde(default)]
+    pub theme: Theme,
+    /// A built-in scheme id, or `custom` for the imported one.
+    #[serde(default = "default_scheme")]
+    pub terminal_scheme: String,
+    #[serde(default)]
+    pub custom_scheme: Option<CustomScheme>,
+}
+
+fn default_scheme() -> String {
+    "ink".into()
 }
 
 fn turned_on() -> bool {
@@ -66,6 +138,9 @@ impl Default for Settings {
             notifications: true,
             automatic_updates: true,
             language: Language::System,
+            theme: Theme::System,
+            terminal_scheme: default_scheme(),
+            custom_scheme: None,
         }
     }
 }
@@ -86,6 +161,17 @@ fn validate_values(settings: &Settings) -> AppResult<()> {
         return Err(AppError::invalid(
             "Scrollback must be between 1,000 and 100,000 lines.",
         ));
+    }
+    if let Some(scheme) = &settings.custom_scheme {
+        validate_scheme(scheme)?;
+    }
+    let chosen = settings.terminal_scheme.as_str();
+    if chosen == "custom" {
+        if settings.custom_scheme.is_none() {
+            return Err(AppError::invalid("No imported colour scheme is saved."));
+        }
+    } else if !BUILT_IN_SCHEMES.contains(&chosen) {
+        return Err(AppError::invalid("Unknown terminal colour scheme."));
     }
     let directory = &settings.default_directory;
     if !directory.is_empty() && !Path::new(directory).is_absolute() {
@@ -185,6 +271,17 @@ mod tests {
     use crate::proptest_support::{any_json, damaged};
     use proptest::{collection::vec, prelude::*};
 
+    fn sample_scheme() -> CustomScheme {
+        CustomScheme {
+            name: "Mine".into(),
+            background: "#101010".into(),
+            foreground: "#eeeeee".into(),
+            cursor: "#ffffff".into(),
+            selection: "#334455".into(),
+            ansi: (0..16).map(|i| format!("#{i:02x}{i:02x}{i:02x}")).collect(),
+        }
+    }
+
     fn folder() -> PathBuf {
         let root = std::env::temp_dir().join(format!("oluza-settings-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
@@ -209,7 +306,10 @@ mod tests {
                 "showToolWslDistributions": false,
                 "notifications": true,
                 "automaticUpdates": true,
-                "language": "system"
+                "language": "system",
+                "theme": "system",
+                "terminalScheme": "ink",
+                "customScheme": null
             })
         );
         assert!(!file.exists());
@@ -233,6 +333,9 @@ mod tests {
                 notifications: false,
                 automatic_updates: false,
                 language: Language::Ar,
+                theme: Theme::Light,
+                terminal_scheme: "custom".into(),
+                custom_scheme: Some(sample_scheme()),
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -328,13 +431,13 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 5"));
+            .contains("\"schemaVersion\": 6"));
         assert!(store.settings.notifications);
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn a_version_3_file_loads_with_automatic_updates_on_and_saves_as_version_5() {
+    fn a_version_3_file_loads_with_automatic_updates_on_and_saves_as_version_6() {
         let root = folder();
         let file = root.join("settings.json");
         let old = r#"{"schemaVersion":3,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showToolWslDistributions":true,"notifications":false}}"#;
@@ -346,13 +449,13 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
         store.save(store.settings.clone()).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 5"));
+        assert!(saved.contains("\"schemaVersion\": 6"));
         assert!(saved.contains("\"automaticUpdates\": true"));
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn a_version_4_file_loads_with_the_system_language_and_saves_as_version_5() {
+    fn a_version_4_file_loads_with_the_system_language_and_saves_as_version_6() {
         let root = folder();
         let file = root.join("settings.json");
         let old = r#"{"schemaVersion":4,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showToolWslDistributions":false,"notifications":true,"automaticUpdates":false}}"#;
@@ -369,9 +472,61 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 5"));
+        assert!(saved.contains("\"schemaVersion\": 6"));
         assert!(saved.contains("\"language\": \"en\""));
         assert_eq!(SettingsStore::open(file).settings.language, Language::En);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_5_file_loads_with_system_theme_and_ink_scheme_and_saves_as_version_6() {
+        let root = folder();
+        let file = root.join("settings.json");
+        let old = r#"{"schemaVersion":5,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showToolWslDistributions":false,"notifications":true,"automaticUpdates":false,"language":"ar"}}"#;
+        fs::write(&file, old).unwrap();
+        let mut store = SettingsStore::open(file.clone());
+        assert_eq!(store.load_error, None);
+        assert_eq!(store.settings.theme, Theme::System);
+        assert_eq!(store.settings.terminal_scheme, "ink");
+        assert_eq!(store.settings.custom_scheme, None);
+        assert_eq!(fs::read_to_string(&file).unwrap(), old);
+        store
+            .save(Settings {
+                theme: Theme::Light,
+                terminal_scheme: "dracula".into(),
+                ..store.settings.clone()
+            })
+            .unwrap();
+        let saved = fs::read_to_string(&file).unwrap();
+        assert!(saved.contains("\"schemaVersion\": 6"));
+        let reopened = SettingsStore::open(file).settings;
+        assert_eq!(reopened.theme, Theme::Light);
+        assert_eq!(reopened.language, Language::Ar);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn colour_schemes_are_validated() {
+        let root = folder();
+        let mut store = SettingsStore::open(root.join("settings.json"));
+        let with = |scheme: &str, custom: Option<CustomScheme>| Settings {
+            terminal_scheme: scheme.into(),
+            custom_scheme: custom,
+            ..Settings::default()
+        };
+        assert!(store.save(with("custom", Some(sample_scheme()))).is_ok());
+        assert!(store.save(with("solarized-light", None)).is_ok());
+        assert!(store.save(with("custom", None)).is_err());
+        assert!(store.save(with("neon", None)).is_err());
+        let mut short = sample_scheme();
+        short.ansi.pop();
+        assert!(store.save(with("custom", Some(short))).is_err());
+        let mut bad = sample_scheme();
+        bad.selection = "#12345".into();
+        assert!(store.save(with("ink", Some(bad))).is_err());
+        let mut named = sample_scheme();
+        named.background = "red".into();
+        assert!(store.save(with("custom", Some(named))).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 

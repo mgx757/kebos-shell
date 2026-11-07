@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
   CheckCircle2,
@@ -15,6 +15,11 @@ import { shellChoices } from '../types';
 import { useWorkspace, workspace } from '../workspace';
 import { Badge, Switch } from './ui';
 import { t } from '../i18n';
+import {
+  activeScheme,
+  builtInSchemeIds,
+  parseWindowsTerminalScheme,
+} from '../theme';
 
 /** A number that saves as soon as it is in range, so changes apply live. */
 function NumberSetting({
@@ -291,6 +296,154 @@ function LanguageSettings() {
   );
 }
 
+function SchemePreview({ settings }: { settings: Settings }) {
+  const scheme = activeScheme(settings);
+  return (
+    <div
+      className="scheme-preview"
+      dir="ltr"
+      role="img"
+      aria-label={t('settings.appearance.previewLabel')}
+      style={{ background: scheme.background, color: scheme.foreground }}
+    >
+      <div>
+        <span style={{ color: scheme.ansi[2] }}>PS C:\work&gt;</span> git status
+      </div>
+      <div>
+        <span style={{ color: scheme.ansi[1] }}>error</span>{' '}
+        <span style={{ color: scheme.ansi[3] }}>warning</span>{' '}
+        <span style={{ color: scheme.ansi[4] }}>info</span>{' '}
+        <span style={{ color: scheme.ansi[5] }}>debug</span>{' '}
+        <span style={{ color: scheme.ansi[6] }}>trace</span>
+      </div>
+      <div className="scheme-swatches">
+        {scheme.ansi.map((colour, index) => (
+          <span key={index} style={{ background: colour }} />
+        ))}
+      </div>
+      <div>
+        <span style={{ background: scheme.selection }}>
+          {t('settings.appearance.previewSelected')}
+        </span>{' '}
+        <span
+          className="scheme-cursor"
+          style={{ background: scheme.cursor }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function AppearanceSettings() {
+  const { settings } = useWorkspace();
+  const [error, setError] = useState<string | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  function save(patch: Partial<Settings>) {
+    setError(null);
+    workspace.saveSettings(patch).catch((e) => setError(errorMessage(e)));
+  }
+  async function importScheme(chosen: File | undefined) {
+    if (!chosen) return;
+    setError(null);
+    const parsed =
+      chosen.size > 64 * 1024
+        ? null
+        : parseWindowsTerminalScheme(await chosen.text());
+    if (!parsed) {
+      setError(t('settings.appearance.importInvalid'));
+      return;
+    }
+    save({ customScheme: parsed, terminalScheme: 'custom' });
+  }
+  return (
+    <section className="settings-block">
+      <h2 className="block-title">{t('settings.appearance.title')}</h2>
+      <div className="settings-list">
+        <div className="settings-row settings-control">
+          <div>
+            <h3>
+              <label htmlFor="setting-theme">
+                {t('settings.appearance.theme')}
+              </label>
+            </h3>
+            <p>{t('settings.appearance.themeNote')}</p>
+          </div>
+          <select
+            id="setting-theme"
+            className="setting-select"
+            value={settings.theme}
+            onChange={(event) =>
+              save({ theme: event.target.value as Settings['theme'] })
+            }
+          >
+            <option value="system">{t('settings.appearance.system')}</option>
+            <option value="dark">{t('settings.appearance.dark')}</option>
+            <option value="light">{t('settings.appearance.light')}</option>
+          </select>
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>
+              <label htmlFor="setting-scheme">
+                {t('settings.appearance.scheme')}
+              </label>
+            </h3>
+            <p>{t('settings.appearance.schemeNote')}</p>
+          </div>
+          <select
+            id="setting-scheme"
+            className="setting-select"
+            value={settings.terminalScheme}
+            onChange={(event) => save({ terminalScheme: event.target.value })}
+          >
+            {builtInSchemeIds.map((id) => (
+              <option key={id} value={id}>
+                {t(`settings.appearance.schemes.${id}`)}
+              </option>
+            ))}
+            {settings.customScheme && (
+              <option value="custom">{settings.customScheme.name}</option>
+            )}
+          </select>
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>{t('settings.appearance.import')}</h3>
+            <p>{t('settings.appearance.importNote')}</p>
+          </div>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => file.current?.click()}
+          >
+            {t('settings.appearance.importButton')}
+          </button>
+          <input
+            ref={file}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            aria-label={t('settings.appearance.importButton')}
+            onChange={(event) => {
+              const chosen = event.target.files?.[0];
+              event.target.value = '';
+              void importScheme(chosen);
+            }}
+          />
+        </div>
+        <div className="settings-row">
+          <SchemePreview settings={settings} />
+        </div>
+      </div>
+      {error ? (
+        <div className="inline-error settings-error" role="alert">
+          {error}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 export default function SettingsPage() {
   const { info } = useWorkspace();
   async function openDiagnostics() {
@@ -313,6 +466,8 @@ export default function SettingsPage() {
         </header>
 
         <LanguageSettings />
+
+        <AppearanceSettings />
 
         <TerminalSettings />
 

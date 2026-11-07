@@ -39,6 +39,7 @@ import {
 } from './components/ui';
 import { formatMemory } from './types';
 import { t, useLanguage } from './i18n';
+import { applyTheme } from './theme';
 
 /** Column and row sizes; `minmax(0, …)` lets a panel shrink below its content. */
 const stageTracks = (layout: Layout, col: number, row: number) =>
@@ -61,6 +62,9 @@ export default function App() {
   const state = useWorkspace();
   // Re-renders the whole interface when the language changes.
   useLanguage();
+  // The app theme applies at once; `system` follows Windows.
+  const theme = state.settings.theme;
+  useEffect(() => applyTheme(theme), [theme]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [quitOpen, setQuitOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);

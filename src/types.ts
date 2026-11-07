@@ -1,4 +1,5 @@
 import { t, type Language } from './i18n';
+import type { CustomScheme } from './theme';
 
 /** A shell id (`Shell` in src-tauri/src/models.rs). */
 export type Shell =
@@ -224,6 +225,11 @@ export interface Settings {
   automaticUpdates: boolean;
   /** `system` is Arabic when the Windows display language is Arabic. */
   language: 'system' | Language;
+  /** `system` follows the Windows light or dark setting. */
+  theme: 'system' | 'dark' | 'light';
+  /** A built-in scheme id, or `custom` for the imported one. */
+  terminalScheme: string;
+  customScheme: CustomScheme | null;
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
@@ -241,6 +247,9 @@ export const defaultSettings: Settings = {
   notifications: true,
   automaticUpdates: true,
   language: 'system',
+  theme: 'system',
+  terminalScheme: 'ink',
+  customScheme: null,
 };
 /** One shell the back end looked for. */
 export interface ShellEntry {
