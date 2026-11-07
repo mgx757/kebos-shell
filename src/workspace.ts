@@ -6,7 +6,6 @@ import type {
   Page,
   Project,
   Resources,
-  RestoredLayout,
   Session,
   Settings,
   Shell,
@@ -15,6 +14,8 @@ import type {
   UpdateInfo,
 } from './types';
 import { defaultSettings } from './types';
+import * as model from './pages';
+import type { Pages, TerminalPage } from './pages';
 
 interface WorkspaceState {
   ready: boolean;
@@ -26,6 +27,11 @@ interface WorkspaceState {
   shells: ShellEntry[];
   resources: Resources;
   page: Page;
+  /** Terminal pages; `layout`, `panes` and `focusedPane` are the current one's. */
+  pages: TerminalPage[];
+  currentPage: number;
+  /** Session id to the id of its terminal page. */
+  pageOf: Record<string, number>;
   layout: Layout;
   panes: (string | null)[];
   focusedPane: number;
@@ -65,6 +71,9 @@ let state: WorkspaceState = {
     sampledAt: 0,
   },
   page: 'terminal',
+  pages: model.initialPages().pages,
+  currentPage: 0,
+  pageOf: {},
   layout: 1,
   panes: [null, null, null, null],
   focusedPane: 0,
@@ -87,11 +96,21 @@ let reported = '';
 /** Tells the back end when the tabs or panels change; it does the saving. */
 function reportArrangement() {
   if (!reporting) return;
+  const tabs = terminalOrder();
   const arrangement = {
-    tabs: state.sessions.filter((s) => !s.projectId).map((s) => s.id),
-    panes: state.panes,
-    layout: state.layout,
-    focusedPane: state.focusedPane,
+    tabs,
+    tabPages: tabs.map((id) =>
+      Math.max(
+        0,
+        state.pages.findIndex((p) => p.id === state.pageOf[id]),
+      ),
+    ),
+    pages: state.pages.map(({ panes, layout, focusedPane }) => ({
+      panes,
+      layout,
+      focusedPane,
+    })),
+    currentPage: state.currentPage,
   };
   const text = JSON.stringify(arrangement);
   if (text === reported) return;
@@ -99,9 +118,35 @@ function reportArrangement() {
   void api.updateSessionLayout(arrangement).catch(() => {});
 }
 function update(patch: Partial<WorkspaceState>) {
-  state = { ...state, ...patch };
+  const next = { ...state, ...patch };
+  const page = next.pages[next.currentPage] ?? next.pages[0];
+  state = {
+    ...next,
+    layout: page.layout,
+    panes: page.panes,
+    focusedPane: page.focusedPane,
+  };
   listeners.forEach((fn) => fn());
   reportArrangement();
+}
+/** Terminal session ids, in tab order. */
+function terminalOrder(sessions = state.sessions) {
+  return sessions.filter((s) => !s.projectId).map((s) => s.id);
+}
+function pagesNow(): Pages {
+  return {
+    pages: state.pages,
+    current: state.currentPage,
+    pageOf: state.pageOf,
+  };
+}
+function applyPages(m: Pages, patch: Partial<WorkspaceState> = {}) {
+  update({
+    ...patch,
+    pages: m.pages,
+    currentPage: m.current,
+    pageOf: m.pageOf,
+  });
 }
 function message(error: unknown) {
   return errorMessage(error);
@@ -114,33 +159,12 @@ function upsertSession(session: Session) {
   update({ sessions: [...sessions, latest] });
 }
 
-/**
- * A panel left empty next to tabs that are in hidden panels (or lost theirs to a
- * tab that couldn't start) would greet the user with nothing to look at.
- */
-function visiblePanes({ panes, layout, sessions }: RestoredLayout) {
-  const filled = [...panes];
-  for (let pane = 0; pane < layout; pane++) {
-    if (filled[pane]) continue;
-    const shown = filled.slice(0, layout);
-    const spare = sessions.find((s) => !shown.includes(s.id));
-    if (!spare) break;
-    const hidden = filled.indexOf(spare.id);
-    if (hidden >= 0) filled[hidden] = null;
-    filled[pane] = spare.id;
-  }
-  return filled;
-}
-
 /** Brings the saved tabs back and says, once, what could not come back. */
 async function restoreSessions() {
   const restored = await api.restoreSessions();
   if (restored.sessions.length)
-    update({
+    applyPages(model.fromRestored(restored), {
       sessions: [...state.sessions, ...restored.sessions],
-      panes: visiblePanes(restored),
-      layout: restored.layout,
-      focusedPane: restored.focusedPane,
     });
   const notes = [];
   if (restored.administratorSessions)
@@ -199,6 +223,11 @@ export const workspace = {
         api.getSettings(),
       ]);
       const sessions = data.sessions.map((s) => latestSessions.get(s.id) ?? s);
+      // Open before a reload of the window: they all go on the first page.
+      const adopted = model.adopt(
+        model.initialPages(),
+        terminalOrder(sessions),
+      );
       update({
         ...data,
         // The scan may have finished, and its event arrived, before this reply.
@@ -206,12 +235,9 @@ export const workspace = {
         settings,
         sessions,
         ready: true,
-        panes: [
-          sessions.find((s) => !s.projectId)?.id ?? null,
-          null,
-          null,
-          null,
-        ],
+        pages: adopted.pages,
+        currentPage: adopted.current,
+        pageOf: adopted.pageOf,
       });
       if (data.info.storageError)
         workspace.notify(data.info.storageError, true);
@@ -248,28 +274,35 @@ export const workspace = {
     update({ page });
   },
   focusPane(focusedPane: number) {
-    if (focusedPane !== state.focusedPane) update({ focusedPane });
+    if (focusedPane !== state.focusedPane)
+      applyPages(model.focusPane(pagesNow(), focusedPane));
   },
   setLayout(layout: Layout) {
-    const available = state.sessions.filter((s) => !s.projectId);
-    const panes = [...state.panes];
-    for (let i = 0; i < layout; i++) {
-      if (!panes[i])
-        panes[i] = available.find((s) => !panes.includes(s.id))?.id ?? null;
-    }
-    update({
-      layout,
-      panes,
-      focusedPane: Math.min(state.focusedPane, layout - 1),
+    applyPages(model.setLayout(pagesNow(), layout, terminalOrder()), {
       page: 'terminal',
     });
   },
-  selectSession(id: string, pane = state.focusedPane) {
-    const panes = [...state.panes];
-    const otherPane = panes.indexOf(id);
-    if (otherPane >= 0 && otherPane !== pane) panes[otherPane] = panes[pane];
-    panes[pane] = id;
-    update({ panes, focusedPane: pane, page: 'terminal' });
+  /**
+   * Shows a session: on its own page or, given a panel, in that panel of the
+   * page on screen.
+   */
+  selectSession(id: string, pane?: number) {
+    applyPages(model.showSession(pagesNow(), id, terminalOrder(), pane), {
+      page: 'terminal',
+    });
+  },
+  /** Shows terminal page `index` (0-based). */
+  goToPage(index: number) {
+    applyPages(model.goToPage(pagesNow(), index), { page: 'terminal' });
+  },
+  addPage() {
+    applyPages(model.addPage(pagesNow()), { page: 'terminal' });
+  },
+  /** Moves a session to page `index`; one past the last makes a new page. */
+  moveToPage(id: string, index: number) {
+    applyPages(model.moveToPage(pagesNow(), id, index, terminalOrder()), {
+      page: 'terminal',
+    });
   },
   async createSession(
     shell: Shell,
@@ -277,13 +310,17 @@ export const workspace = {
     permission: Permission = 'user',
   ) {
     if (state.creating) return;
-    const emptyPane = state.panes.slice(0, state.layout).findIndex((id) => !id);
-    const targetPane = pane ?? (emptyPane >= 0 ? emptyPane : state.focusedPane);
     update({ creating: true });
     try {
       const session = await api.createSession(shell, permission);
       upsertSession(session);
-      workspace.selectSession(session.id, targetPane);
+      const now = pagesNow();
+      applyPages(
+        pane === undefined
+          ? model.placeSession(now, session.id)
+          : model.showSession(now, session.id, terminalOrder(), pane),
+        { page: 'terminal' },
+      );
     } catch (error) {
       workspace.notify(message(error), true);
     } finally {
@@ -312,24 +349,25 @@ export const workspace = {
     sessions.splice(to, 0, moved);
     update({ sessions });
   },
-  /** Moves a tab one place, past any project sessions, which have no tab. */
+  /** Moves a tab one place among the tabs of its page. */
   moveSession(id: string, step: -1 | 1) {
-    const tabs = state.sessions.filter((s) => !s.projectId);
-    const neighbour = tabs[tabs.findIndex((s) => s.id === id) + step];
-    if (neighbour) workspace.moveSessionTo(id, neighbour.id);
+    const now = pagesNow();
+    const tabs = model.sessionsOn(
+      now,
+      model.pageIndexOf(now, id),
+      terminalOrder(),
+    );
+    const neighbour = tabs[tabs.indexOf(id) + step];
+    if (neighbour) workspace.moveSessionTo(id, neighbour);
   },
   async closeSession(id: string) {
     try {
       await api.closeSession(id);
       const sessions = state.sessions.filter((s) => s.id !== id);
-      const panes = state.panes.map((p) => (p === id ? null : p));
-      const index = state.panes.indexOf(id);
-      if (index >= 0)
-        panes[index] =
-          sessions.find((s) => !s.projectId && !panes.includes(s.id))?.id ??
-          null;
       latestSessions.delete(id);
-      update({ sessions, panes });
+      applyPages(model.dropSession(pagesNow(), id, terminalOrder(sessions)), {
+        sessions,
+      });
     } catch (error) {
       workspace.notify(message(error), true);
     }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::session_layout::PageArrangement;
 use std::{fs, thread, time::Duration};
 
 struct Fixture {
@@ -469,13 +470,57 @@ fn a_secret_without_a_stored_value_is_refused_whatever_the_frontend_claims() {
     assert_eq!(code(f.state.save_project(project)), ErrorCode::InvalidInput);
 }
 
-fn arrangement(tabs: &[&SessionInfo], panes: [Option<&SessionInfo>; 4], layout: u8) -> Arrangement {
-    Arrangement {
-        tabs: tabs.iter().map(|s| s.id.clone()).collect(),
+fn page_of(panes: [Option<&SessionInfo>; 4], layout: u8) -> PageArrangement {
+    PageArrangement {
         panes: panes.map(|p| p.map(|s| s.id.clone())),
         layout,
         focused_pane: 1,
     }
+}
+
+fn arrangement(tabs: &[&SessionInfo], panes: [Option<&SessionInfo>; 4], layout: u8) -> Arrangement {
+    Arrangement {
+        tabs: tabs.iter().map(|s| s.id.clone()).collect(),
+        tab_pages: vec![0; tabs.len()],
+        pages: vec![page_of(panes, layout)],
+        current_page: 0,
+    }
+}
+
+#[test]
+fn two_terminal_pages_come_back_after_a_restart() {
+    let f = fixture();
+    let data = f.root.join("data");
+    let s = &f.state;
+    let spawn = || s.create_session(Shell::Cmd, "user", None).unwrap();
+    let (a, b, c) = (spawn(), spawn(), spawn());
+    s.update_session_layout(Arrangement {
+        tabs: vec![a.id.clone(), b.id.clone(), c.id.clone()],
+        tab_pages: vec![0, 0, 1],
+        pages: vec![
+            page_of([Some(&a), Some(&b), None, None], 2),
+            page_of([Some(&c), None, None, None], 4),
+        ],
+        current_page: 1,
+    });
+    s.save_layout_on_exit();
+    s.engine.shutdown();
+
+    let state = AppState::open(&data, f.root.to_string_lossy().into(), Arc::new(|_| {})).unwrap();
+    let restored = state.restore_sessions().unwrap();
+    assert_eq!(restored.sessions.len(), 3);
+    assert_eq!(restored.session_pages, [0, 0, 1]);
+    assert_eq!(restored.pages.len(), 2);
+    assert_eq!(restored.current_page, 1);
+    assert_eq!((restored.pages[0].layout, restored.pages[1].layout), (2, 4));
+    let ids: Vec<_> = restored
+        .sessions
+        .iter()
+        .map(|s| Some(s.id.clone()))
+        .collect();
+    assert_eq!(restored.pages[0].panes[..2], ids[..2]);
+    assert_eq!(restored.pages[1].panes[0], ids[2]);
+    state.engine.shutdown();
 }
 
 #[test]
@@ -510,10 +555,11 @@ fn tabs_come_back_named_in_their_folders_and_panels_after_a_restart() {
     // Home, because its folder went away.
     assert_eq!(restored.sessions[0].directory, f.root.to_string_lossy());
     assert_eq!(restored.sessions[1].directory, kept.to_string_lossy());
-    assert_eq!(restored.layout, 2);
-    assert_eq!(restored.focused_pane, 1);
-    assert_eq!(restored.panes[0].as_ref(), Some(&restored.sessions[1].id));
-    assert_eq!(restored.panes[1].as_ref(), Some(&restored.sessions[0].id));
+    let page = &restored.pages[0];
+    assert_eq!(page.layout, 2);
+    assert_eq!(page.focused_pane, 1);
+    assert_eq!(page.panes[0].as_ref(), Some(&restored.sessions[1].id));
+    assert_eq!(page.panes[1].as_ref(), Some(&restored.sessions[0].id));
     assert_eq!((restored.failed, restored.administrator_sessions), (0, 0));
     // Nothing but the saved shells started.
     assert_eq!(state.engine.list().len(), 2);
@@ -536,8 +582,14 @@ fn administrator_sessions_are_counted_and_a_missing_shell_is_skipped() {
     assert_eq!(restored.sessions.len(), 1);
     assert_eq!(restored.failed, 1);
     assert_eq!(restored.administrator_sessions, 2);
-    assert_eq!(restored.panes[0], None);
-    assert_eq!(restored.panes[1].as_ref(), Some(&restored.sessions[0].id));
+    // A version 1 file: one page.
+    assert_eq!(restored.pages.len(), 1);
+    assert_eq!(restored.session_pages, [0]);
+    assert_eq!(restored.pages[0].panes[0], None);
+    assert_eq!(
+        restored.pages[0].panes[1].as_ref(),
+        Some(&restored.sessions[0].id)
+    );
 }
 
 #[test]

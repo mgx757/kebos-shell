@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react';
 import type { Layout } from '../types';
 import { shellChoices } from '../types';
 import { workspace, useWorkspace } from '../workspace';
+import { MAX_PAGES } from '../pages';
 import { Modal } from './ui';
 
 interface Command {
@@ -19,8 +20,17 @@ const LAYOUTS: [Layout, string][] = [
 ];
 
 function useCommands(): Command[] {
-  const { shells, sessions, projects, panes, focusedPane, settings } =
-    useWorkspace();
+  const {
+    shells,
+    sessions,
+    projects,
+    panes,
+    focusedPane,
+    settings,
+    pages,
+    currentPage,
+    pageOf,
+  } = useWorkspace();
   return useMemo(() => {
     const active = panes[focusedPane];
     const current = sessions.find((s) => s.id === active && !s.projectId);
@@ -50,6 +60,27 @@ function useCommands(): Command[] {
         group: 'Session',
         run: () => workspace.selectSession(session.id),
       });
+    const pageCount = pages.length;
+    for (let index = 0; index < pageCount; index++)
+      if (index !== currentPage)
+        commands.push({
+          id: `page-${index + 1}`,
+          label: `Go to terminal page ${index + 1}`,
+          group: 'Page',
+          run: () => workspace.goToPage(index),
+        });
+    if (current) {
+      const from = pages.findIndex((p) => p.id === pageOf[current.id]);
+      const targets = Math.min(pageCount + 1, MAX_PAGES);
+      for (let index = 0; index < targets; index++)
+        if (index !== from)
+          commands.push({
+            id: `move-page-${index + 1}`,
+            label: `Move session to page ${index + 1}`,
+            group: 'Page',
+            run: () => workspace.moveToPage(current.id, index),
+          });
+    }
     for (const [layout, label] of LAYOUTS)
       commands.push({
         id: `layout-${layout}`,
@@ -88,7 +119,17 @@ function useCommands(): Command[] {
       },
     );
     return commands;
-  }, [shells, sessions, projects, panes, focusedPane, settings]);
+  }, [
+    shells,
+    sessions,
+    projects,
+    panes,
+    focusedPane,
+    settings,
+    pages,
+    currentPage,
+    pageOf,
+  ]);
 }
 
 /** Every word typed has to appear in the command, in any order. */

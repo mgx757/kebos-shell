@@ -219,12 +219,37 @@ try {
         .length === 5,
     'new-session shortcut',
   );
+  // Four panels were full, so the fifth session opened on a new page 2.
+  const fifth = (await ipc(page, 'bootstrap')).sessions.find(
+    (s) => !s.projectId && !data.sessions.some((d) => d.id === s.id),
+  );
+  const pageButton = (n) =>
+    page.getByRole('button', { name: `Terminal page ${n}`, exact: true });
+  await pageButton(2).waitFor();
+  const showsOnly = async (count, name) =>
+    (await page.getByRole('tab').count()) === count &&
+    (await page.locator('.terminal-slot:not(.slot-hidden)').count()) ===
+      count &&
+    (!name ||
+      (await page.getByRole('tab', { name }).count()) === 1);
+  await waitFor(() => showsOnly(1, fifth.name), 'fifth session on page 2');
+  await pageButton(1).click();
+  await waitFor(() => showsOnly(4), 'page 1 shows its four sessions');
+  await page.keyboard.press('Control+Shift+2');
+  await waitFor(() => showsOnly(1, fifth.name), 'switching shows the fifth');
+  await page.screenshot({ path: path.join(result, 'terminal-page-2.png') });
+  checks.push('Fifth session in a full 4-panel page opens on terminal page 2');
   await page.keyboard.press('Control+Shift+W');
   await waitFor(
     async () =>
       (await ipc(page, 'bootstrap')).sessions.filter((s) => !s.projectId)
         .length === 4,
     'close-session shortcut',
+  );
+  // Page 2 emptied and went; page 1 is back on screen.
+  await waitFor(
+    async () => (await pageButton(2).count()) === 0,
+    'empty page 2 removed',
   );
   assert.equal(await page.getByRole('tab').count(), 4);
   checks.push('Keyboard new/close shortcuts and individual process cleanup');

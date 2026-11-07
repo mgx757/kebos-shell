@@ -35,19 +35,28 @@ export interface Session {
   readiness?: 'starting' | 'ready';
 }
 
-/** The tabs and panels, as `update_session_layout` receives them. */
-export interface SessionArrangement {
-  tabs: string[];
+/** One terminal page's panels, as saved and restored. */
+export interface PageArrangement {
   panes: (string | null)[];
   layout: Layout;
   focusedPane: number;
 }
 
+/** The tabs and pages, as `update_session_layout` receives them. */
+export interface SessionArrangement {
+  tabs: string[];
+  /** Each tab's page index, in tab order. */
+  tabPages: number[];
+  pages: PageArrangement[];
+  currentPage: number;
+}
+
 export interface RestoredLayout {
   sessions: Session[];
-  panes: (string | null)[];
-  layout: Layout;
-  focusedPane: number;
+  /** Each session's page index. */
+  sessionPages: number[];
+  pages: PageArrangement[];
+  currentPage: number;
   /** Open when the app last closed, and never brought back. */
   administratorSessions: number;
   /** Saved tabs that could not be started. */
