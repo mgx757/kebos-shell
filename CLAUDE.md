@@ -3,7 +3,10 @@
 ## Keep usage low
 - Read only the files the current task touches. Use search instead of reading whole files.
 - Pipe long command output through a filter, and never print whole test or build logs. For example: `npm run test:core 2>&1 | Select-String -Pattern "test result|FAILED|panicked|error" | Select-Object -Last 40`.
-- While working, run only the tests for the module you're changing (`cargo test --manifest-path src-tauri/Cargo.toml <module>`). Run the full `test:core` once before each commit, and three times only for the release.
+- **Build first, test at release.** While working on a feature, run only the compiler checks (`npm run check`, clippy) and the tests of the module you changed (`cargo test --manifest-path src-tauri/Cargo.toml <module>`).
+  - Don't run the full `test:core`, the smoke tests or the benchmarks before an ordinary commit.
+  - Run the full suite once, in the release step. Run it three times only for the final release.
+  - Exception: if a change touches shared code (engine, pty, storage migrations), run `test:core` once before that commit.
 - Run benchmarks and the native smoke test only in the release step.
 - Look at screenshots only in the release step, and only the ones for screens that changed.
 - Keep replies short: what changed, what failed, what's next. No recaps of earlier steps.
