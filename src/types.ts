@@ -112,6 +112,20 @@ export interface EnvVar {
   isSet: boolean;
 }
 
+/** A launch command a folder seems to be run with (`detect_project_commands`). */
+export interface CommandSuggestion {
+  label: string;
+  command: string;
+  name: string;
+}
+
+/** One variable read from a `.env` file, for the import preview. */
+export interface ImportedVar {
+  name: string;
+  value: string;
+  secret: boolean;
+}
+
 /** One saved run of a project (`list_project_logs`). Times are Unix seconds. */
 export interface ProjectLogRun {
   logId: string;

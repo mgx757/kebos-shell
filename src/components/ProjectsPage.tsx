@@ -28,7 +28,9 @@ import {
   shellPrompt,
 } from '../types';
 import type {
+  CommandSuggestion,
   HistorySample,
+  ImportedVar,
   EnvVar,
   Project,
   ProjectLogRun,
@@ -119,6 +121,199 @@ function EnvironmentRow({
   );
 }
 
+/** The Import .env panel: the files found, then a preview with checkboxes. */
+interface EnvImport {
+  files: string[] | null;
+  items: (ImportedVar & { checked: boolean })[] | null;
+}
+
+function joinPath(directory: string, file: string): string {
+  return `${directory.replace(/[\\/]+$/, '')}\\${file}`;
+}
+
+/** Imported variables replace rows of the same name and are added otherwise. */
+function mergeImported(rows: EnvRow[], items: ImportedVar[]): EnvRow[] {
+  const next = [...rows];
+  for (const item of items) {
+    const at = next.findIndex(
+      (row) => row.name.trim().toUpperCase() === item.name.toUpperCase(),
+    );
+    const row: EnvRow = {
+      key: at >= 0 ? next[at].key : crypto.randomUUID(),
+      name: item.name,
+      value: item.value,
+      secret: item.secret,
+      isSet: at >= 0 && next[at].isSet,
+      replacing: item.secret,
+    };
+    if (at >= 0) next[at] = row;
+    else if (next.length < 100) next.push(row);
+  }
+  return next;
+}
+
+function EnvImportPanel({
+  directory,
+  state,
+  onChange,
+  onApply,
+}: {
+  directory: string;
+  state: EnvImport;
+  onChange: (state: EnvImport | null) => void;
+  onApply: (items: ImportedVar[]) => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  // Looked up once, when the panel opens.
+  useEffect(() => {
+    if (!desktop || !directory) {
+      onChange({ files: [], items: null });
+      return;
+    }
+    let current = true;
+    api
+      .listEnvFiles(directory)
+      .then((files) => current && onChange({ files, items: null }))
+      .catch(() => current && onChange({ files: [], items: null }));
+    return () => {
+      current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  async function load(path: string) {
+    try {
+      const items = await api.readEnvFile(path);
+      setError(null);
+      onChange({
+        files: state.files,
+        items: items.map((item) => ({ ...item, checked: true })),
+      });
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+  async function choose() {
+    try {
+      const selected = await open({
+        multiple: false,
+        title: 'Choose a .env file',
+        defaultPath: directory || undefined,
+      });
+      if (typeof selected === 'string') await load(selected);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+  const patch = (
+    name: string,
+    change: Partial<ImportedVar & { checked: boolean }>,
+  ) =>
+    onChange({
+      ...state,
+      items: (state.items ?? []).map((item) =>
+        item.name === name ? { ...item, ...change } : item,
+      ),
+    });
+  const picked = (state.items ?? []).filter((item) => item.checked);
+  return (
+    <div className="env-import" role="group" aria-label="Import .env">
+      {state.items ? (
+        <>
+          {state.items.length ? (
+            <ul className="env-import-list">
+              {state.items.map((item) => (
+                <li key={item.name}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={item.checked}
+                      onChange={(event) =>
+                        patch(item.name, { checked: event.target.checked })
+                      }
+                    />
+                    <span className="mono">{item.name}</span>
+                  </label>
+                  <Switch
+                    label={`Secret ${item.name}`}
+                    checked={item.secret}
+                    onChange={(secret) => patch(item.name, { secret })}
+                  />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <small>No variables found in this file.</small>
+          )}
+          <small>
+            Secrets go to Windows Credential Manager when you save the project.
+          </small>
+          <div className="env-import-actions">
+            <button
+              type="button"
+              className="button button-primary"
+              disabled={!picked.length}
+              onClick={() => onApply(picked)}
+            >
+              Import {picked.length} variable{picked.length === 1 ? '' : 's'}
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => onChange(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          {state.files === null ? (
+            <small>Looking for .env files…</small>
+          ) : state.files.length ? (
+            <div className="chip-row">
+              {state.files.map((file) => (
+                <button
+                  type="button"
+                  key={file}
+                  className="chip mono"
+                  onClick={() => void load(joinPath(directory, file))}
+                >
+                  {file}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <small>No .env files in the project folder.</small>
+          )}
+          <div className="env-import-actions">
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={!desktop}
+              onClick={() => void choose()}
+            >
+              <FolderOpen size={14} />
+              Choose file…
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => onChange(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </>
+      )}
+      {error ? (
+        <div className="inline-error" role="alert">
+          {error}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function ProjectDialog({
   project,
   onClose,
@@ -151,6 +346,25 @@ function ProjectDialog({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<CommandSuggestion[]>([]);
+  const [importer, setImporter] = useState<EnvImport | null>(null);
+  // Suggestions follow the folder, whether it was picked or typed.
+  useEffect(() => {
+    setSuggestions([]);
+    const folder = directory.trim();
+    if (!desktop || !/^[a-zA-Z]:[\\/]/.test(folder)) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      api
+        .detectProjectCommands(folder)
+        .then((found) => current && setSuggestions(found))
+        .catch(() => undefined);
+    }, 300);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [directory]);
   const changeRow = (key: string, patch: Partial<EnvRow>) =>
     setEnv((rows) =>
       rows.map((row) => (row.key === key ? { ...row, ...patch } : row)),
@@ -269,6 +483,28 @@ function ProjectDialog({
           <small id="command-help">
             The command you normally run in this project’s folder.
           </small>
+          {suggestions.length ? (
+            <div
+              className="chip-row"
+              role="group"
+              aria-label="Suggested commands"
+            >
+              {suggestions.map((item) => (
+                <button
+                  type="button"
+                  key={item.command}
+                  className="chip"
+                  disabled={saving}
+                  onClick={() => {
+                    setCommand(item.command);
+                    if (!name.trim()) setName(item.name);
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
         <fieldset>
           <legend>Shell</legend>
@@ -430,6 +666,26 @@ function ProjectDialog({
             <Plus size={14} />
             Add variable
           </button>
+          <button
+            type="button"
+            className="button button-secondary env-add"
+            disabled={saving || env.length >= 100}
+            onClick={() => setImporter({ files: null, items: null })}
+          >
+            <FileText size={14} />
+            Import .env
+          </button>
+          {importer ? (
+            <EnvImportPanel
+              directory={directory.trim()}
+              state={importer}
+              onChange={setImporter}
+              onApply={(items) => {
+                setEnv((rows) => mergeImported(rows, items));
+                setImporter(null);
+              }}
+            />
+          ) : null}
           <small>
             Added to the environment this project inherits. Secrets are kept in
             Windows Credential Manager and masked in saved logs, not in the live

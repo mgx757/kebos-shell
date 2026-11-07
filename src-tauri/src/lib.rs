@@ -11,8 +11,10 @@
 mod admin;
 mod alerts;
 mod app;
+mod detect;
 mod diagnostics;
 mod engine;
+mod envfile;
 mod error;
 #[cfg(windows)]
 mod history;
@@ -187,6 +189,37 @@ fn get_project_history(
     project_id: String,
 ) -> Vec<history::HistorySample> {
     state.engine.history.get(&project_id)
+}
+
+/// Suggests launch commands for a folder. Read-only.
+#[tauri::command]
+async fn detect_project_commands(dir: String) -> AppResult<Vec<detect::CommandSuggestion>> {
+    let result = tauri::async_runtime::spawn_blocking(move || detect::detect_project_commands(&dir))
+        .await
+        .map_err(|e| AppError::io(e.to_string()))
+        .and_then(|result| result);
+    error::reported("detect_project_commands", result)
+}
+
+/// The `.env*` files in a project folder, by name.
+#[tauri::command]
+async fn list_env_files(dir: String) -> AppResult<Vec<String>> {
+    let result = tauri::async_runtime::spawn_blocking(move || envfile::list_env_files(&dir))
+        .await
+        .map_err(|e| AppError::io(e.to_string()))
+        .and_then(|result| result);
+    error::reported("list_env_files", result)
+}
+
+/// The variables of a `.env` file, for the import preview. The values go to the
+/// dialog's form only; nothing logs them.
+#[tauri::command]
+async fn read_env_file(path: String) -> AppResult<Vec<envfile::ImportedVar>> {
+    let result = tauri::async_runtime::spawn_blocking(move || envfile::read_env_file(&path))
+        .await
+        .map_err(|e| AppError::io(e.to_string()))
+        .and_then(|result| result);
+    error::reported("read_env_file", result)
 }
 
 #[tauri::command]
@@ -441,6 +474,9 @@ pub fn run() {
             ack_output,
             set_monitor_active,
             get_project_history,
+            detect_project_commands,
+            list_env_files,
+            read_env_file,
             save_project,
             remove_project,
             start_project,

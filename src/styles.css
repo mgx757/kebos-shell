@@ -2311,6 +2311,54 @@ kbd {
 }
 .env-add {
   justify-self: start;
+  margin-inline-end: 8px;
+}
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.chip {
+  padding: 4px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  color: var(--paper-2);
+  font-size: 12.5px;
+}
+.chip:hover:not(:disabled) {
+  border-color: var(--paper-2);
+  color: var(--paper);
+}
+.env-import {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.env-import-list {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.env-import-list li,
+.env-import-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.env-import-list li {
+  justify-content: space-between;
+}
+.env-import-actions {
+  display: flex;
+  gap: 8px;
 }
 .switch-row {
   display: flex;

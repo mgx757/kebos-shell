@@ -1,6 +1,8 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
+  CommandSuggestion,
+  ImportedVar,
   AttachedOutput,
   Bootstrap,
   HistorySample,
@@ -64,6 +66,11 @@ export const api = {
     call<void>('write_terminal', { id, data }),
   resize: (id: string, cols: number, rows: number) =>
     call<void>('resize_terminal', { id, cols, rows }),
+  detectProjectCommands: (dir: string) =>
+    call<CommandSuggestion[]>('detect_project_commands', { dir }),
+  listEnvFiles: (dir: string) => call<string[]>('list_env_files', { dir }),
+  readEnvFile: (path: string) =>
+    call<ImportedVar[]>('read_env_file', { path }),
   saveProject: (project: Project) =>
     call<Project[]>('save_project', { project }),
   removeProject: (id: string) => call<Project[]>('remove_project', { id }),
