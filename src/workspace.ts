@@ -16,7 +16,13 @@ import type {
   StackStatus,
   UpdateInfo,
 } from './types';
-import { SPLIT_EQUAL, SPLIT_MAX, SPLIT_MIN, defaultSettings } from './types';
+import {
+  SPLIT_EQUAL,
+  SPLIT_MAX,
+  SPLIT_MIN,
+  defaultSettings,
+  noticeText,
+} from './types';
 import { setLanguage, t } from './i18n';
 
 interface WorkspaceState {
@@ -229,7 +235,7 @@ export const workspace = {
           scanned = true;
           update({ shells });
         },
-        (notice) => workspace.notify(notice, true),
+        (notice) => workspace.notify(noticeText(notice), true),
         () => update({ page: 'projects' }),
         announceUpdate,
         (usage) => {
@@ -245,7 +251,7 @@ export const workspace = {
         api.bootstrap(),
         api.getSettings(),
       ]);
-      setLanguage(data.info.language);
+      await setLanguage(data.info.language);
       const sessions = data.sessions.map((s) => latestSessions.get(s.id) ?? s);
       const { stackStatuses, ...rest } = data;
       update({
@@ -407,7 +413,7 @@ export const workspace = {
   saveSettings(patch: Partial<Settings>) {
     const saved = settingsChain.then(async () => {
       const settings = await api.saveSettings({ ...state.settings, ...patch });
-      if (patch.language) setLanguage(await api.getLanguage());
+      if (patch.language) await setLanguage(await api.getLanguage());
       update({ settings });
     });
     settingsChain = saved.catch(() => {});

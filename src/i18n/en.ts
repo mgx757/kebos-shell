@@ -282,6 +282,7 @@ export const en = {
     libraries: 'Open-source libraries',
     credits: {
       spaceGrotesk: 'Typeface by Florian Karsten, SIL Open Font License 1.1',
+      plexArabic: 'Arabic typeface by IBM, SIL Open Font License 1.1',
       xterm: 'The terminal emulator in the window',
       tauri: 'The desktop shell around the web view',
       lucide: 'Icons, ISC License',
@@ -291,6 +292,14 @@ export const en = {
     title: 'Settings & Security',
     intro:
       'What your shells are allowed to do, and where OLUZA Shell keeps its data.',
+    language: {
+      title: 'Language',
+      label: 'Language / اللغة',
+      note: 'Applies at once, with no restart.',
+      system: 'System language',
+      en: 'English',
+      ar: 'العربية',
+    },
     terminal: {
       title: 'Terminal',
       chooseDirectory: 'Choose default directory',
@@ -562,6 +571,11 @@ export const en = {
     },
     lastCode: ' · last exit code {code}',
     restarted: 'Restarted after a failure · attempt {attempt} of {of}',
+  },
+  notices: {
+    portInUse: 'Port {port} is in use by {owner} (PID {pid})',
+    anotherProcess: 'another process',
+    separator: '; ',
   },
   errors: {
     desktopOnly:

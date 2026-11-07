@@ -23,10 +23,11 @@ use crate::models::{
     AttachedOutput, Containment, OutputEvent, Permission, Readiness, RestartState, SessionInfo,
     SessionStatus, Shell,
 };
-use crate::ports::PortMemory;
+use crate::ports::{PortHolder, PortMemory};
 use crate::shell_detect::ShellTable;
 use parking_lot::Mutex;
 use process::Process;
+use serde::Serialize;
 use std::{
     collections::HashMap,
     path::Path,
@@ -55,7 +56,15 @@ pub enum EngineEvent {
     Output(OutputEvent),
     Changed(SessionInfo),
     /// A message for the user that isn't tied to a command they are waiting on.
-    Notice(String),
+    Notice(Notice),
+}
+
+/// A notice as a code and its values; the frontend words it in the interface
+/// language (`notices.*` in src/i18n).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub enum Notice {
+    PortInUse { holders: Vec<PortHolder> },
 }
 pub type EventSink = Arc<dyn Fn(EngineEvent) + Send + Sync>;
 
@@ -128,8 +137,8 @@ impl Engine {
         }
     }
 
-    pub fn notice(&self, text: String) {
-        (self.sink)(EngineEvent::Notice(text));
+    pub fn notice(&self, notice: Notice) {
+        (self.sink)(EngineEvent::Notice(notice));
     }
 
     /// Updates a session's restart fields and tells the UI. `count` is left alone when `None`.

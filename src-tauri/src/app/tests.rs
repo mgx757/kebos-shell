@@ -35,7 +35,7 @@ fn fixture_with_sink(policy: Policy, sink: EventSink) -> Fixture {
 }
 
 /// A fixture and the notices it sends the user.
-fn fixture_with_notices() -> (Fixture, Arc<Mutex<Vec<String>>>) {
+fn fixture_with_notices() -> (Fixture, Arc<Mutex<Vec<Notice>>>) {
     let notices = Arc::new(Mutex::new(Vec::new()));
     let seen = notices.clone();
     let sink: EventSink = Arc::new(move |event| {
@@ -596,12 +596,10 @@ fn a_port_held_outside_the_project_warns_and_the_project_still_starts() {
 
     let warning = notices.lock().clone();
     assert_eq!(warning.len(), 1, "{warning:?}");
-    assert!(
-        warning[0].starts_with(&format!("Port {port} is in use by "))
-            && warning[0].ends_with(&format!(" (PID {me})")),
-        "{warning:?}"
-    );
-    assert!(!warning[0].contains("another process"), "{warning:?}");
+    let Notice::PortInUse { holders } = &warning[0];
+    assert_eq!(holders.len(), 1, "{warning:?}");
+    assert_eq!((holders[0].port, holders[0].pid), (port, me), "{warning:?}");
+    assert!(holders[0].process.is_some(), "{warning:?}");
     assert_eq!(f.running(&project.id).len(), 1);
 }
 

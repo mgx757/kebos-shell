@@ -87,7 +87,7 @@ export function currentLanguage() {
   return language;
 }
 
-/** Adds a language's table; Arabic is loaded only when it is used. */
+/** Adds a language's table; Arabic is loaded by `setLanguage` when it is used. */
 export function register(lang: Language, messages: Messages) {
   tables[lang] = messages;
 }
@@ -96,7 +96,8 @@ export function register(lang: Language, messages: Messages) {
  * Shows the interface in `lang`: sets `lang` and `dir` on `<html>` and
  * re-renders whatever reads `useLanguage`.
  */
-export function setLanguage(lang: Language) {
+export async function setLanguage(lang: Language) {
+  if (lang === 'ar' && !tables.ar) register('ar', (await import('./ar')).ar);
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
   if (lang === language) return;

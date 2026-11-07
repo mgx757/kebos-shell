@@ -2,7 +2,7 @@
 //! Tauri types, so every command's error paths can be tested directly.
 use crate::{
     alerts::{Alert, Alerts, Host as AlertsHost, ProjectRules},
-    engine::{Engine, EngineEvent, EventSink, FrameSink, LaunchOptions},
+    engine::{Engine, EngineEvent, EventSink, FrameSink, LaunchOptions, Notice},
     error::{AppError, AppResult, ErrorCode},
     i18n,
     logs::{LogContents, LogStore, RunLogInfo},
@@ -524,15 +524,15 @@ impl AppState {
             let _ = self.engine.close(&previous.id);
         }
         tracing::info!(project = id, session = session.id, "project started");
-        if let Some(warning) = port_warning {
-            self.engine.notice(warning);
+        if let Some(holders) = port_warning {
+            self.engine.notice(Notice::PortInUse { holders });
         }
         Ok(session)
     }
 
     /// Whether a port from the project's previous run is held by something else.
     /// Processes of that run don't count, even while they are still exiting.
-    fn port_warning(&self, id: &str, old: &[SessionInfo]) -> Option<String> {
+    fn port_warning(&self, id: &str, old: &[SessionInfo]) -> Option<Vec<ports::PortHolder>> {
         let (ports, mut own) = self.engine.ports.recall(id)?;
         own.extend(
             old.iter()

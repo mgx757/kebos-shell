@@ -21,6 +21,7 @@ import type {
   Stack,
   StackStatus,
   UpdateInfo,
+  Notice,
 } from './types';
 import { errorMessage as plainMessage, toAppError } from './errors';
 import { currentLanguage, t, type Language } from './i18n';
@@ -42,8 +43,7 @@ export type { ErrorCode } from './errors';
 export const desktop = isTauri();
 
 function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  if (!desktop)
-    return Promise.reject(new Error(t('errors.desktopOnly')));
+  if (!desktop) return Promise.reject(new Error(t('errors.desktopOnly')));
   // The back end rejects with { code, message }; callers get an AppError.
   return invoke<T>(command, args).catch((error: unknown) => {
     throw toAppError(error);
@@ -78,8 +78,7 @@ export const api = {
   detectProjectCommands: (dir: string) =>
     call<CommandSuggestion[]>('detect_project_commands', { dir }),
   listEnvFiles: (dir: string) => call<string[]>('list_env_files', { dir }),
-  readEnvFile: (path: string) =>
-    call<ImportedVar[]>('read_env_file', { path }),
+  readEnvFile: (path: string) => call<ImportedVar[]>('read_env_file', { path }),
   saveProject: (project: Project) =>
     call<Project[]>('save_project', { project }),
   removeProject: (id: string) => call<Project[]>('remove_project', { id }),
@@ -154,7 +153,7 @@ export async function connectEvents(
   onSession: (session: Session) => void,
   onResources: (resources: Resources) => void,
   onShells: (shells: ShellEntry[]) => void,
-  onNotice: (message: string) => void,
+  onNotice: (notice: Notice) => void,
   onOpenProjects: () => void,
   onUpdate: (update: UpdateInfo) => void,
   onSystem: (usage: SystemUsage) => void,
@@ -164,7 +163,7 @@ export async function connectEvents(
     listen<Session>('session-changed', ({ payload }) => onSession(payload)),
     listen<Resources>('resources', ({ payload }) => onResources(payload)),
     listen<ShellEntry[]>('shells-changed', ({ payload }) => onShells(payload)),
-    listen<string>('notice', ({ payload }) => onNotice(payload)),
+    listen<Notice>('notice', ({ payload }) => onNotice(payload)),
     listen<null>('open-projects', () => onOpenProjects()),
     listen<UpdateInfo>('update-available', ({ payload }) => onUpdate(payload)),
     listen<SystemUsage>('system-usage', ({ payload }) => onSystem(payload)),

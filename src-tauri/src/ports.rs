@@ -2,6 +2,7 @@
 //! port from its previous run is taken when it starts again.
 //! What a run listened on is kept in memory for this app session only.
 use parking_lot::Mutex;
+use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,21 +83,29 @@ fn held_elsewhere(listeners: &[Listener], ports: &[u16], own: &[u32]) -> Vec<Lis
     held
 }
 
-fn describe(held: &[Listener], name: impl Fn(u32) -> Option<String>) -> String {
-    let lines: Vec<_> = held
-        .iter()
-        .map(|l| {
-            let owner = name(l.pid).unwrap_or_else(|| "another process".into());
-            format!("Port {} is in use by {owner} (PID {})", l.port, l.pid)
+/// A port taken by a process outside the project. The frontend words the notice
+/// in the interface language; `process` is `None` when the name is unknown.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PortHolder {
+    pub port: u16,
+    pub pid: u32,
+    pub process: Option<String>,
+}
+
+fn describe(held: &[Listener], name: impl Fn(u32) -> Option<String>) -> Vec<PortHolder> {
+    held.iter()
+        .map(|l| PortHolder {
+            port: l.port,
+            pid: l.pid,
+            process: name(l.pid),
         })
-        .collect();
-    lines.join("; ")
+        .collect()
 }
 
 /// The warning to show when a project starts, if a port of `ports` is taken by
 /// a process outside `own`. `None` also covers a failed read of the port table:
 /// the warning is advisory, and the project starts either way.
-pub fn in_use_warning(ports: &[u16], own: &[u32]) -> Option<String> {
+pub fn in_use_warning(ports: &[u16], own: &[u32]) -> Option<Vec<PortHolder>> {
     let listeners = listeners().ok()?;
     let held = held_elsewhere(&listeners, ports, own);
     if held.is_empty() {
@@ -256,14 +265,18 @@ mod tests {
     #[test]
     fn the_warning_names_the_process_or_falls_back() {
         let name = |pid| (pid == 1234).then(|| "node.exe".to_string());
+        let holder = |port, pid, process: Option<&str>| PortHolder {
+            port,
+            pid,
+            process: process.map(str::to_string),
+        };
         assert_eq!(
             describe(&[at(5173, 1234)], name),
-            "Port 5173 is in use by node.exe (PID 1234)"
+            [holder(5173, 1234, Some("node.exe"))]
         );
         assert_eq!(
             describe(&[at(5173, 1234), at(3000, 8)], name),
-            "Port 5173 is in use by node.exe (PID 1234); \
-             Port 3000 is in use by another process (PID 8)"
+            [holder(5173, 1234, Some("node.exe")), holder(3000, 8, None)]
         );
     }
 

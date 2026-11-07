@@ -180,6 +180,24 @@ export interface Resources {
 }
 /** Global CPU and memory, sent every second in their own event. */
 export type SystemUsage = Pick<Resources, 'cpu' | 'usedMemory' | 'totalMemory'>;
+/** A notice from the back end: a code and its values, worded by `noticeText`. */
+export type Notice = {
+  code: 'port_in_use';
+  holders: { port: number; pid: number; process: string | null }[];
+};
+
+export function noticeText(notice: Notice) {
+  return notice.holders
+    .map((holder) =>
+      t('notices.portInUse', {
+        port: holder.port,
+        pid: holder.pid,
+        owner: holder.process ?? t('notices.anotherProcess'),
+      }),
+    )
+    .join(t('notices.separator'));
+}
+
 export interface AppInfo {
   version: string;
   storagePath: string;

@@ -247,6 +247,50 @@ function TerminalSettings() {
   );
 }
 
+function LanguageSettings() {
+  const { settings } = useWorkspace();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <section className="settings-block">
+      <h2 className="block-title">{t('settings.language.title')}</h2>
+      <div className="settings-list">
+        <div className="settings-row settings-control">
+          <div>
+            <h3>
+              <label htmlFor="setting-language">
+                {t('settings.language.label')}
+              </label>
+            </h3>
+            <p>{t('settings.language.note')}</p>
+            {error && (
+              <div className="inline-error" role="alert">
+                {error}
+              </div>
+            )}
+          </div>
+          <select
+            id="setting-language"
+            className="setting-select"
+            value={settings.language}
+            onChange={(event) => {
+              setError(null);
+              workspace
+                .saveSettings({
+                  language: event.target.value as Settings['language'],
+                })
+                .catch((e) => setError(errorMessage(e)));
+            }}
+          >
+            <option value="system">{t('settings.language.system')}</option>
+            <option value="en">{t('settings.language.en')}</option>
+            <option value="ar">{t('settings.language.ar')}</option>
+          </select>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function SettingsPage() {
   const { info } = useWorkspace();
   async function openDiagnostics() {
@@ -268,12 +312,12 @@ export default function SettingsPage() {
           </div>
         </header>
 
+        <LanguageSettings />
+
         <TerminalSettings />
 
         <section className="settings-block">
-          <h2 className="block-title">
-            {t('settings.permissions.title')}
-          </h2>
+          <h2 className="block-title">{t('settings.permissions.title')}</h2>
           <div className="settings-list">
             <div className="settings-row">
               <span className="setting-icon ok">
@@ -305,7 +349,9 @@ export default function SettingsPage() {
                 <h3>{t('settings.permissions.adminTitle')}</h3>
                 <p>{t('settings.permissions.adminNote')}</p>
               </div>
-              <Badge tone="accent">{t('settings.permissions.adminBadge')}</Badge>
+              <Badge tone="accent">
+                {t('settings.permissions.adminBadge')}
+              </Badge>
             </div>
             <div className="settings-row">
               <span className="setting-icon muted">
@@ -359,9 +405,7 @@ export default function SettingsPage() {
               </button>
             </div>
           </div>
-          <p className="page-note">
-            {t('settings.storage.note')}
-          </p>
+          <p className="page-note">{t('settings.storage.note')}</p>
           {info?.storageError ? (
             <div className="inline-error" role="alert">
               {info.storageError}

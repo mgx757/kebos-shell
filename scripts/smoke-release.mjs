@@ -1,6 +1,6 @@
 import { chromium } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -22,6 +22,47 @@ if (running.toLowerCase().includes('"oluza-shell.exe"')) {
 }
 const output = path.join(root, 'test-results', `release-${Date.now()}`);
 await mkdir(output, { recursive: true });
+// The shipped app reads the real settings and ignores OLUZA_SHELL_LANG, and the
+// test looks for English names. So the language is set to "en" in settings.json
+// before launch, and the file is put back exactly as it was in `finally`.
+const settingsFile = path.join(
+  process.env.APPDATA ?? '',
+  'com.oluza.shell',
+  'settings.json',
+);
+let originalSettings = null; // null: there was no file
+try {
+  originalSettings = await readFile(settingsFile);
+} catch {}
+{
+  let next;
+  if (originalSettings === null) {
+    next = {
+      schemaVersion: 5,
+      settings: {
+        fontSize: 13,
+        scrollback: 5000,
+        defaultShell: 'powershell',
+        defaultDirectory: '',
+        loadPowershellProfile: false,
+        restoreSessions: true,
+        showToolWslDistributions: false,
+        notifications: true,
+        automaticUpdates: true,
+        language: 'en',
+      },
+    };
+  } else {
+    const current = JSON.parse(originalSettings.toString('utf8'));
+    assert(
+      current.schemaVersion <= 5 && current.settings,
+      'settings.json is from a newer version; the test will not change it',
+    );
+    next = { ...current, settings: { ...current.settings, language: 'en' } };
+  }
+  await mkdir(path.dirname(settingsFile), { recursive: true });
+  await writeFile(settingsFile, JSON.stringify(next, null, 2));
+}
 const app = spawn(
   path.join(root, 'src-tauri', 'target', 'release', 'oluza-shell.exe'),
   [],
@@ -165,4 +206,9 @@ try {
 } finally {
   await browser?.close().catch(() => {});
   if (app.exitCode === null) app.kill();
+  await new Promise((resolve) =>
+    app.exitCode !== null ? resolve() : app.once('exit', resolve),
+  );
+  if (originalSettings === null) await rm(settingsFile, { force: true });
+  else await writeFile(settingsFile, originalSettings);
 }
