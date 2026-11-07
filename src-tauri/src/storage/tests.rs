@@ -89,7 +89,7 @@ fn corrupt_storage_is_preserved_and_writes_are_blocked() {
     fs::write(&file, "broken json").unwrap();
     let store = ProjectStore::open(file.clone()).unwrap();
     assert!(store.load_error.is_some());
-    assert!(store.persist(&[]).is_err());
+    assert!(store.persist(&[], &[]).is_err());
     assert_eq!(fs::read_to_string(file).unwrap(), "broken json");
     fs::remove_dir_all(root).unwrap();
 }
@@ -385,7 +385,7 @@ fn a_0_3_0_file_migrates_to_schema_4_with_the_default_alert_rules() {
     assert_eq!(store.load_error, None);
     assert_eq!(fs::read_to_string(store.backup_path(3)).unwrap(), original);
     let written: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-    assert_eq!(written["schemaVersion"], 4);
+    assert_eq!(written["schemaVersion"], SCHEMA_VERSION);
     let project = &store.projects[0];
     assert!(project.alert_on_crash);
     assert_eq!(
@@ -504,8 +504,18 @@ fn fixture(version: u32) -> serde_json::Value {
     }
     if version == 1 {
         serde_json::json!([project])
-    } else {
+    } else if version < 5 {
         serde_json::json!({ "schemaVersion": version, "projects": [project] })
+    } else {
+        serde_json::json!({
+            "schemaVersion": version,
+            "projects": [project],
+            "stacks": [{
+                "id": "66666666-7777-4888-9999-000000000000",
+                "name": "Fixture stack",
+                "members": [{ "projectId": FIXTURE_ID, "waitFor": "delay:3", "timeoutSec": 120 }]
+            }]
+        })
     }
 }
 
@@ -557,4 +567,113 @@ proptest! {
     ) {
         check(&bytes)?;
     }
+}
+
+/// The `projects.json` that 1.1 wrote: schema 4, with no stacks.
+#[test]
+fn a_1_1_file_migrates_to_schema_5_with_no_stacks_and_a_backup() {
+    let root = temp_root("migrate-5");
+    let file = root.join("projects.json");
+    let id = uuid::Uuid::new_v4().to_string();
+    let original = format!(
+        r#"{{"schemaVersion":4,"projects":[{{"id":"{id}","name":"From 1.1","directory":{directory},"command":"npm run dev","shell":"pwsh","restart":"on-failure","env":[{{"name":"KEY","secret":true,"isSet":true}}],"loadProfile":true,"alertOnCrash":false,"alertCpuPercent":80,"alertMemoryMb":null}}]}}"#,
+        directory = serde_json::to_string(&root.to_string_lossy()).unwrap()
+    );
+    fs::write(&file, &original).unwrap();
+    let store = ProjectStore::open(file.clone()).unwrap();
+    assert_eq!(store.load_error, None);
+    assert_eq!(fs::read_to_string(store.backup_path(4)).unwrap(), original);
+    let written: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(written["schemaVersion"], 5);
+    assert_eq!(written["stacks"], serde_json::json!([]));
+    assert!(store.stacks.is_empty());
+    let project = &store.projects[0];
+    assert_eq!(project.name, "From 1.1");
+    assert_eq!(project.restart, Restart::OnFailure);
+    assert!(!project.alert_on_crash);
+    assert_eq!(project.alert_cpu_percent, Some(80));
+    assert!(project.env[0].secret && project.env[0].is_set);
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn stack_of(ids: &[&str]) -> crate::models::Stack {
+    crate::models::Stack {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: " API and web ".into(),
+        members: ids
+            .iter()
+            .map(|id| crate::models::StackMember {
+                project_id: (*id).into(),
+                wait_for: crate::models::WaitFor::Ready,
+                timeout_sec: 120,
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn stacks_are_validated_saved_and_lose_a_removed_project() {
+    let root = temp_root("stacks");
+    let file = root.join("projects.json");
+    let mut store = ProjectStore::open(file.clone()).unwrap();
+    let (api, web) = (project_in(&root), project_in(&root));
+    store.save(api.clone()).unwrap();
+    store.save(web.clone()).unwrap();
+
+    let invalid = |stack: crate::models::Stack| {
+        let mut store = ProjectStore::open(file.clone()).unwrap();
+        store.save_stack(stack).unwrap_err().code
+    };
+    use crate::error::ErrorCode;
+    assert_eq!(invalid(stack_of(&[])), ErrorCode::InvalidInput);
+    assert_eq!(
+        invalid(stack_of(&[&api.id, &api.id])),
+        ErrorCode::InvalidInput
+    );
+    let unknown = uuid::Uuid::new_v4().to_string();
+    assert_eq!(invalid(stack_of(&[&unknown])), ErrorCode::NotFound);
+    let mut stack = stack_of(&[&api.id]);
+    stack.name = "  ".into();
+    assert_eq!(invalid(stack), ErrorCode::InvalidInput);
+    let mut stack = stack_of(&[&api.id]);
+    stack.members[0].timeout_sec = 0;
+    assert_eq!(invalid(stack), ErrorCode::InvalidInput);
+    let mut stack = stack_of(&[&api.id]);
+    stack.id = "not-an-id".into();
+    assert_eq!(invalid(stack), ErrorCode::InvalidInput);
+
+    let stack = stack_of(&[&api.id, &web.id]);
+    let saved = store.save_stack(stack.clone()).unwrap();
+    assert_eq!(saved[0].name, "API and web");
+    let reopened = ProjectStore::open(file.clone()).unwrap();
+    assert_eq!(reopened.stacks, saved);
+
+    store.remove(&api.id).unwrap();
+    assert_eq!(store.stacks[0].members.len(), 1);
+    assert_eq!(store.stacks[0].members[0].project_id, web.id);
+    let reopened = ProjectStore::open(file.clone()).unwrap();
+    assert_eq!(reopened.stacks[0].members.len(), 1);
+
+    store.remove_stack(&stack.id).unwrap();
+    assert!(ProjectStore::open(file).unwrap().stacks.is_empty());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_stack_member_whose_project_is_gone_is_dropped_on_load() {
+    let mut value = fixture(5);
+    let unknown = uuid::Uuid::new_v4().to_string();
+    value["stacks"][0]["members"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({ "projectId": unknown, "waitFor": "ready", "timeoutSec": 5 }));
+    let loaded = load(&serde_json::to_vec(&value).unwrap()).unwrap();
+    assert_eq!(loaded.stacks[0].members.len(), 1);
+    assert_eq!(loaded.stacks[0].members[0].project_id, FIXTURE_ID);
+    // A bad waitFor is the user's to repair, like any other bad field.
+    value["stacks"][0]["members"][0]["waitFor"] = serde_json::json!("delay:0");
+    let error = load(&serde_json::to_vec(&value).unwrap())
+        .err()
+        .expect("refused");
+    assert!(error.message.contains("has been preserved"));
 }

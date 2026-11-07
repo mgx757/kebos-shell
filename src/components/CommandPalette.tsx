@@ -28,7 +28,7 @@ const LAYOUTS: [Layout, string][] = [
 ];
 
 function useCommands(): Command[] {
-  const { shells, sessions, projects, panes, focusedPane, settings } =
+  const { shells, sessions, projects, stacks, panes, focusedPane, settings } =
     useWorkspace();
   return useMemo(() => {
     const active = panes[focusedPane];
@@ -122,6 +122,22 @@ function useCommands(): Command[] {
       );
     }
 
+    for (const stack of stacks)
+      for (const [verb, name] of [
+        ['Start', 'start'],
+        ['Stop', 'stop'],
+        ['Restart', 'restart'],
+      ] as const)
+        commands.push({
+          id: `stack-${name}-${stack.id}`,
+
+          label: `${verb} stack ${stack.name}`,
+
+          group: 'Stack',
+
+          run: () => void workspace.stackAction(stack.id, name),
+        });
+
     commands.push(
       {
         id: 'search',
@@ -155,7 +171,7 @@ function useCommands(): Command[] {
     );
 
     return commands;
-  }, [shells, sessions, projects, panes, focusedPane, settings]);
+  }, [shells, sessions, projects, stacks, panes, focusedPane, settings]);
 }
 
 /** Every word typed has to appear in the command, in any order. */

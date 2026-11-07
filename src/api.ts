@@ -16,6 +16,8 @@ import type {
   SystemUsage,
   ShellEntry,
   Permission,
+  Stack,
+  StackStatus,
   UpdateInfo,
 } from './types';
 import { toAppError } from './errors';
@@ -68,6 +70,12 @@ export const api = {
   startProject: (id: string) => call<Session>('start_project', { id }),
   stopProject: (id: string) => call<void>('stop_project', { id }),
   restartProject: (id: string) => call<Session>('restart_project', { id }),
+  saveStack: (stack: Stack) => call<Stack[]>('save_stack', { stack }),
+  removeStack: (id: string) => call<Stack[]>('remove_stack', { id }),
+  /** Resolves once the first member is on its way; progress comes as events. */
+  startStack: (id: string) => call<StackStatus>('start_stack', { id }),
+  stopStack: (id: string) => call<StackStatus>('stop_stack', { id }),
+  restartStack: (id: string) => call<StackStatus>('restart_stack', { id }),
   listProjectLogs: (projectId: string) =>
     call<ProjectLogRun[]>('list_project_logs', { projectId }),
   readProjectLog: (projectId: string, logId: string) =>
@@ -134,6 +142,7 @@ export async function connectEvents(
   onOpenProjects: () => void,
   onUpdate: (update: UpdateInfo) => void,
   onSystem: (usage: SystemUsage) => void,
+  onStack: (status: StackStatus) => void,
 ) {
   const subscriptions = await Promise.allSettled([
     listen<Session>('session-changed', ({ payload }) => onSession(payload)),
@@ -143,6 +152,7 @@ export async function connectEvents(
     listen<null>('open-projects', () => onOpenProjects()),
     listen<UpdateInfo>('update-available', ({ payload }) => onUpdate(payload)),
     listen<SystemUsage>('system-usage', ({ payload }) => onSystem(payload)),
+    listen<StackStatus>('stack-changed', ({ payload }) => onStack(payload)),
   ]);
   // The back end samples projects every 2 s and global CPU and memory every
   // 1 s while the window is visible, and every 10 s while it is hidden.

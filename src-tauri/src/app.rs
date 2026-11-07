@@ -39,6 +39,10 @@ pub struct AppState {
     /// removal of that project, and by the restart supervisor. Projects never
     /// wait for each other. Created on demand, removed with the project.
     project_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// What each stack is doing.
+    stack_runs: stacks::Runs,
+    /// This state, for the threads that run stacks.
+    this: Weak<AppState>,
     home: String,
 }
 
@@ -84,6 +88,8 @@ impl AppState {
             resources: Arc::new(Mutex::new(ResourceSnapshot::default())),
             diagnostics: data.join("diagnostics"),
             project_locks: Mutex::new(HashMap::new()),
+            stack_runs: stacks::Runs::default(),
+            this: weak.clone(),
             home,
         });
         supervisor.attach_host(Arc::new(AppHost(Arc::downgrade(&state))));
@@ -126,6 +132,8 @@ impl AppState {
                 settings_error: self.settings.lock().load_error.clone(),
             },
             projects: store.projects.clone(),
+            stacks: store.stacks.clone(),
+            stack_statuses: self.stack_runs.statuses(),
             sessions: self.engine.list(),
             resources: self.resources.lock().clone(),
             shells: self.engine.shells().entries(),
@@ -637,6 +645,8 @@ impl Host for AppHost {
         state.start_project_locked(project_id).map(Some)
     }
 }
+
+mod stacks;
 
 #[cfg(test)]
 #[cfg(windows)]

@@ -629,3 +629,5 @@ fn a_project_session_cannot_be_renamed() {
         ErrorCode::InvalidInput
     );
 }
+
+mod stacks;

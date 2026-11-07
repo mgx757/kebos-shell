@@ -39,7 +39,7 @@ use app::AppState;
 use engine::EngineEvent;
 use error::{AppError, AppResult};
 use logs::{LogContents, RunLogInfo};
-use models::{AttachedOutput, Bootstrap, Project, SessionInfo, Shell};
+use models::{AttachedOutput, Bootstrap, Project, SessionInfo, Shell, Stack, StackStatus};
 use settings::Settings;
 use std::{path::PathBuf, sync::Arc};
 use tauri::{
@@ -278,6 +278,33 @@ async fn restart_project(state: AppHandleState<'_>, id: String) -> AppResult<Ses
     blocking("restart_project", state, move |s| s.restart_project(&id)).await
 }
 
+#[tauri::command]
+async fn save_stack(state: AppHandleState<'_>, stack: Stack) -> AppResult<Vec<Stack>> {
+    blocking("save_stack", state, move |s| s.save_stack(stack)).await
+}
+
+#[tauri::command]
+async fn remove_stack(state: AppHandleState<'_>, id: String) -> AppResult<Vec<Stack>> {
+    blocking("remove_stack", state, move |s| s.remove_stack(&id)).await
+}
+
+/// Returns once the first member is on its way; progress arrives as `stack-changed`.
+#[tauri::command]
+async fn start_stack(state: AppHandleState<'_>, id: String) -> AppResult<StackStatus> {
+    blocking("start_stack", state, move |s| s.start_stack(&id)).await
+}
+
+/// Returns when every member has stopped.
+#[tauri::command]
+async fn stop_stack(state: AppHandleState<'_>, id: String) -> AppResult<StackStatus> {
+    blocking("stop_stack", state, move |s| s.stop_stack(&id)).await
+}
+
+#[tauri::command]
+async fn restart_stack(state: AppHandleState<'_>, id: String) -> AppResult<StackStatus> {
+    blocking("restart_stack", state, move |s| s.restart_stack(&id)).await
+}
+
 /// Asks the release server. The endpoint is fixed: the window can't name one.
 #[tauri::command]
 async fn check_for_updates(app: AppHandle) -> AppResult<Option<UpdateInfo>> {
@@ -381,6 +408,10 @@ pub fn run() {
             })?;
             let handle = app.handle().clone();
             state.attach_notifier(Box::new(move |alert| toast::show(&handle, alert)));
+            let handle = app.handle().clone();
+            state.attach_stack_sink(Box::new(move |status| {
+                let _ = handle.emit_to("main", "stack-changed", status);
+            }));
             let updater_state = state.clone();
             app.manage(state);
             app.manage(monitor);
@@ -415,6 +446,11 @@ pub fn run() {
             start_project,
             stop_project,
             restart_project,
+            save_stack,
+            remove_stack,
+            start_stack,
+            stop_stack,
+            restart_stack,
             list_project_logs,
             read_project_log,
             open_project_log_folder,

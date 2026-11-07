@@ -72,6 +72,34 @@ export interface Project {
   alertMemoryMb: number | null;
 }
 
+/** `ready`: a port opened · `started`: go on at once · `exit0`: a setup step that must exit 0 · `delay:N`: N seconds. */
+export type WaitFor = 'ready' | 'started' | 'exit0' | `delay:${number}`;
+
+export interface StackMember {
+  projectId: string;
+  waitFor: WaitFor;
+  /** How long `ready` and `exit0` may take, in seconds (1–3,600). */
+  timeoutSec: number;
+}
+
+/** Projects started in order and stopped in reverse. */
+export interface Stack {
+  id: string;
+  name: string;
+  members: StackMember[];
+}
+
+export type MemberState =
+  'idle' | 'waiting' | 'starting' | 'ready' | 'failed' | 'stopping';
+export type StackPhase =
+  'idle' | 'starting' | 'started' | 'failed' | 'stopping';
+
+export interface StackStatus {
+  stackId: string;
+  phase: StackPhase;
+  members: { projectId: string; state: MemberState; message?: string }[];
+}
+
 /**
  * One project variable. A secret's value only ever travels to the back end:
  * what comes back has `isSet` and no `value`. Sending a secret without a value
@@ -175,6 +203,8 @@ export interface ShellEntry {
 export interface Bootstrap {
   info: AppInfo;
   projects: Project[];
+  stacks: Stack[];
+  stackStatuses: StackStatus[];
   sessions: Session[];
   resources: Resources;
   shells: ShellEntry[];

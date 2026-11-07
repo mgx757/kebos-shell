@@ -3,15 +3,15 @@
 //! Version 1 (0.2.0 and older) is a bare array of projects. Version 2 wraps it as
 //! `{ "schemaVersion": 2, "projects": [...] }`. Version 3 (0.3.0) adds shell ids
 //! beyond the two that existed, and each project's `env` and `loadProfile`. Version 4
-//! (0.4.0) adds the alert rules. An
-//! older file is upgraded on load
+//! (0.4.0) adds the alert rules. Version 5 (1.2.0) adds `stacks`. An older file
+//! is upgraded on load
 //! after a copy is kept as `projects.v<N>.bak.json`; each release that changes the
 //! shape adds one step to [`migrate`]. A file from a newer app is preserved and
 //! never written, like a corrupt one.
 use crate::{
     error::{AppError, AppResult},
     logs::valid_project_id,
-    models::{EnvVar, Project},
+    models::{EnvVar, Project, Stack, WaitFor},
     security::has_traversal,
 };
 use serde::{Deserialize, Serialize};
@@ -23,13 +23,15 @@ use std::{
 };
 
 /// The `projects.json` schema this version reads and writes.
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProjectsFile {
     schema_version: u32,
     projects: Vec<Project>,
+    #[serde(default)]
+    stacks: Vec<Stack>,
 }
 
 /// The file's projects as version `version`, with `fields` set on each. An entry
@@ -66,6 +68,12 @@ fn migrate(from: u32, value: Value) -> Result<Value, String> {
                 ("alertMemoryMb", Value::Null),
             ],
         )),
+        // Stacks: none yet.
+        4 => Ok(json!({
+            "schemaVersion": 5,
+            "projects": value["projects"].clone(),
+            "stacks": [],
+        })),
         _ => Err(format!("no upgrade from schema version {from}")),
     }
 }
@@ -87,6 +95,7 @@ fn schema_version(value: &Value) -> Result<u32, String> {
 /// What `load` found in an existing file.
 struct Loaded {
     projects: Vec<Project>,
+    stacks: Vec<Stack>,
     /// The version the file was written in, when older than [`SCHEMA_VERSION`].
     upgrade_from: Option<u32>,
 }
@@ -108,7 +117,7 @@ fn load(data: &[u8]) -> AppResult<Loaded> {
     for version in found..SCHEMA_VERSION {
         value = migrate(version, value).map_err(read_error)?;
     }
-    let file: ProjectsFile =
+    let mut file: ProjectsFile =
         serde_json::from_value(value).map_err(|e| read_error(e.to_string()))?;
     if file
         .projects
@@ -131,9 +140,26 @@ fn load(data: &[u8]) -> AppResult<Loaded> {
             "projects.json contains invalid or duplicate IDs.",
         )));
     }
+    // A member whose project is gone (an edit by hand) is dropped, not refused.
+    for stack in &mut file.stacks {
+        stack
+            .members
+            .retain(|m| file.projects.iter().any(|p| p.id == m.project_id));
+    }
+    let mut stack_ids = std::collections::HashSet::new();
+    if file
+        .stacks
+        .iter()
+        .any(|s| validate_stack_shape(s).is_err() || !stack_ids.insert(s.id.clone()))
+    {
+        return Err(AppError::storage(preserved(
+            "projects.json contains an invalid stack.",
+        )));
+    }
     Ok(Loaded {
         // A saved folder may be temporarily unavailable. Keep its definition.
         projects: file.projects,
+        stacks: file.stacks,
         upgrade_from: (found < SCHEMA_VERSION).then_some(found),
     })
 }
@@ -151,6 +177,7 @@ pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
 pub struct ProjectStore {
     pub path: PathBuf,
     pub projects: Vec<Project>,
+    pub stacks: Vec<Stack>,
     pub load_error: Option<String>,
 }
 
@@ -259,6 +286,62 @@ pub fn validate_project(project: &Project) -> AppResult<()> {
     Ok(())
 }
 
+pub const MAX_STACK_MEMBERS: usize = 32;
+const MAX_STACK_TIMEOUT: u32 = 3600;
+
+/// Everything about a stack that doesn't depend on the projects.
+fn validate_stack_shape(stack: &Stack) -> AppResult<()> {
+    if !valid_project_id(&stack.id) {
+        return Err(AppError::invalid("Invalid stack ID."));
+    }
+    let name = stack.name.trim();
+    if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
+        return Err(AppError::invalid(
+            "Enter a stack name between 1 and 100 characters.",
+        ));
+    }
+    if stack.members.len() > MAX_STACK_MEMBERS {
+        return Err(AppError::invalid("A stack can have at most 32 projects."));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for member in &stack.members {
+        if !seen.insert(member.project_id.as_str()) {
+            return Err(AppError::invalid("A project is in this stack twice."));
+        }
+        if !(1..=MAX_STACK_TIMEOUT).contains(&member.timeout_sec) {
+            return Err(AppError::invalid(
+                "A timeout must be between 1 and 3,600 seconds.",
+            ));
+        }
+        if let WaitFor::Delay(seconds) = member.wait_for {
+            if !(1..=WaitFor::MAX_DELAY).contains(&seconds) {
+                return Err(AppError::invalid(
+                    "A delay must be between 1 and 3,600 seconds.",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A stack as the editor saves it: at least one member, each an existing project.
+pub fn validate_stack(stack: &Stack, projects: &[Project]) -> AppResult<()> {
+    validate_stack_shape(stack)?;
+    if stack.members.is_empty() {
+        return Err(AppError::invalid("Add at least one project to the stack."));
+    }
+    if stack
+        .members
+        .iter()
+        .any(|m| !projects.iter().any(|p| p.id == m.project_id))
+    {
+        return Err(AppError::not_found(
+            "A project in this stack no longer exists.",
+        ));
+    }
+    Ok(())
+}
+
 impl ProjectStore {
     pub fn open(path: PathBuf) -> AppResult<Self> {
         if let Some(parent) = path.parent() {
@@ -269,6 +352,7 @@ impl ProjectStore {
         let mut store = Self {
             path,
             projects: vec![],
+            stacks: vec![],
             load_error: None,
         };
         if !store.path.exists() {
@@ -282,6 +366,7 @@ impl ProjectStore {
         match loaded {
             Ok((data, loaded)) => {
                 store.projects = loaded.projects;
+                store.stacks = loaded.stacks;
                 if let Some(version) = loaded.upgrade_from {
                     store.upgrade(version, &data);
                 }
@@ -321,7 +406,7 @@ impl ProjectStore {
         }
         // If this write fails the file stays in the old version and the next save
         // writes the new one.
-        match self.persist(&self.projects) {
+        match self.persist(&self.projects, &self.stacks) {
             Ok(()) => tracing::info!(
                 from = version,
                 to = SCHEMA_VERSION,
@@ -336,13 +421,14 @@ impl ProjectStore {
         }
     }
 
-    fn persist(&self, projects: &[Project]) -> AppResult<()> {
+    fn persist(&self, projects: &[Project], stacks: &[Stack]) -> AppResult<()> {
         if let Some(error) = &self.load_error {
             return Err(AppError::storage(error.clone()));
         }
         let file = ProjectsFile {
             schema_version: SCHEMA_VERSION,
             projects: projects.to_vec(),
+            stacks: stacks.to_vec(),
         };
         let data =
             serde_json::to_vec_pretty(&file).map_err(|e| AppError::storage(e.to_string()))?;
@@ -361,7 +447,7 @@ impl ProjectStore {
         } else {
             updated.push(project);
         }
-        self.persist(&updated)?;
+        self.persist(&updated, &self.stacks)?;
         self.projects = updated;
         Ok(self.projects.clone())
     }
@@ -376,9 +462,39 @@ impl ProjectStore {
             .filter(|p| p.id != id)
             .cloned()
             .collect();
-        self.persist(&updated)?;
+        // The project leaves every stack it was in.
+        let mut stacks = self.stacks.clone();
+        for stack in &mut stacks {
+            stack.members.retain(|m| m.project_id != id);
+        }
+        self.persist(&updated, &stacks)?;
         self.projects = updated;
+        self.stacks = stacks;
         Ok(self.projects.clone())
+    }
+
+    pub fn save_stack(&mut self, mut stack: Stack) -> AppResult<Vec<Stack>> {
+        stack.name = stack.name.trim().into();
+        validate_stack(&stack, &self.projects)?;
+        let mut updated = self.stacks.clone();
+        if let Some(existing) = updated.iter_mut().find(|s| s.id == stack.id) {
+            *existing = stack;
+        } else {
+            updated.push(stack);
+        }
+        self.persist(&self.projects, &updated)?;
+        self.stacks = updated;
+        Ok(self.stacks.clone())
+    }
+
+    pub fn remove_stack(&mut self, id: &str) -> AppResult<Vec<Stack>> {
+        if !self.stacks.iter().any(|s| s.id == id) {
+            return Err(AppError::not_found("Stack not found."));
+        }
+        let updated: Vec<_> = self.stacks.iter().filter(|s| s.id != id).cloned().collect();
+        self.persist(&self.projects, &updated)?;
+        self.stacks = updated;
+        Ok(self.stacks.clone())
     }
 }
 

@@ -112,6 +112,135 @@ fn default_alert_on_crash() -> bool {
     true
 }
 
+/// What a stack waits for after starting a member, before it starts the next.
+/// Stored as `ready`, `started`, `exit0` or `delay:<seconds>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaitFor {
+    /// The project opened a port.
+    Ready,
+    /// Nothing: the next member starts straight away.
+    Started,
+    /// A setup step that must end with exit code 0.
+    Exit0,
+    /// A fixed number of seconds.
+    Delay(u32),
+}
+
+impl WaitFor {
+    pub const MAX_DELAY: u32 = 3600;
+
+    pub fn id(self) -> String {
+        match self {
+            Self::Ready => "ready".into(),
+            Self::Started => "started".into(),
+            Self::Exit0 => "exit0".into(),
+            Self::Delay(seconds) => format!("delay:{seconds}"),
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Self> {
+        match id {
+            "ready" => Some(Self::Ready),
+            "started" => Some(Self::Started),
+            "exit0" => Some(Self::Exit0),
+            _ => id
+                .strip_prefix("delay:")
+                .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+                .and_then(|n| n.parse().ok())
+                .filter(|n| (1..=Self::MAX_DELAY).contains(n))
+                .map(Self::Delay),
+        }
+    }
+}
+
+impl Serialize for WaitFor {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.id())
+    }
+}
+
+impl<'de> Deserialize<'de> for WaitFor {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let id = String::deserialize(deserializer)?;
+        Self::parse(&id).ok_or_else(|| serde::de::Error::custom("unknown waitFor value"))
+    }
+}
+
+pub const DEFAULT_STACK_TIMEOUT: u32 = 120;
+
+fn default_stack_timeout() -> u32 {
+    DEFAULT_STACK_TIMEOUT
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StackMember {
+    pub project_id: String,
+    pub wait_for: WaitFor,
+    /// How long `ready` and `exit0` may take, in seconds.
+    #[serde(default = "default_stack_timeout")]
+    pub timeout_sec: u32,
+}
+
+/// Projects started in order, each after the one before it is far enough along.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Stack {
+    pub id: String,
+    pub name: String,
+    pub members: Vec<StackMember>,
+}
+
+/// One member of a stack as Start all and Stop all see it.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum MemberState {
+    Idle,
+    /// Its turn hasn't come yet.
+    Waiting,
+    /// Started; the stack waits for what the member's `waitFor` names.
+    Starting,
+    Ready,
+    Failed,
+    Stopping,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum StackPhase {
+    Idle,
+    Starting,
+    /// Every member started and reached its `waitFor`.
+    Started,
+    /// A member failed or timed out; the members after it were not started.
+    Failed,
+    Stopping,
+}
+
+impl StackPhase {
+    pub fn busy(self) -> bool {
+        matches!(self, Self::Starting | Self::Stopping)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MemberStatus {
+    pub project_id: String,
+    pub state: MemberState,
+    /// Why the member failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct StackStatus {
+    pub stack_id: String,
+    pub phase: StackPhase,
+    pub members: Vec<MemberStatus>,
+}
+
 /// One project variable. A secret's value travels only from the UI to the back
 /// end: `projects.json` and every response hold `isSet` and no `value`.
 #[derive(Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -298,6 +427,9 @@ pub struct AppInfo {
 pub struct Bootstrap {
     pub info: AppInfo,
     pub projects: Vec<Project>,
+    pub stacks: Vec<Stack>,
+    /// Stacks that were started or stopped since the app opened.
+    pub stack_statuses: Vec<StackStatus>,
     pub sessions: Vec<SessionInfo>,
     pub resources: ResourceSnapshot,
     pub shells: Vec<crate::shell_detect::ShellEntry>,
@@ -329,6 +461,33 @@ mod tests {
             "PowerShell",
         ] {
             assert_eq!(Shell::parse(id), None, "{id}");
+        }
+    }
+
+    #[test]
+    fn wait_for_values_round_trip_and_bad_delays_are_refused() {
+        for (wait, id) in [
+            (WaitFor::Ready, "ready"),
+            (WaitFor::Started, "started"),
+            (WaitFor::Exit0, "exit0"),
+            (WaitFor::Delay(5), "delay:5"),
+            (WaitFor::Delay(3600), "delay:3600"),
+        ] {
+            let json = format!("\"{id}\"");
+            assert_eq!(serde_json::to_string(&wait).unwrap(), json);
+            assert_eq!(serde_json::from_str::<WaitFor>(&json).unwrap(), wait);
+        }
+        for id in [
+            "delay:0",
+            "delay:3601",
+            "delay:",
+            "delay:-1",
+            "delay:+5",
+            "delay: 5",
+            "Ready",
+            "exit1",
+        ] {
+            assert_eq!(WaitFor::parse(id), None, "{id}");
         }
     }
 

@@ -12,6 +12,8 @@ import type {
   Shell,
   ShellEntry,
   Permission,
+  Stack,
+  StackStatus,
   UpdateInfo,
 } from './types';
 import { defaultSettings } from './types';
@@ -21,6 +23,10 @@ interface WorkspaceState {
   fatalError: string | null;
   info: AppInfo | null;
   projects: Project[];
+  stacks: Stack[];
+  /** What each stack started or stopped since the app opened is doing. */
+  stackStatuses: Record<string, StackStatus>;
+  busyStacks: string[];
   sessions: Session[];
   settings: Settings;
   shells: ShellEntry[];
@@ -52,6 +58,9 @@ let state: WorkspaceState = {
   fatalError: null,
   info: null,
   projects: [],
+  stacks: [],
+  stackStatuses: {},
+  busyStacks: [],
   sessions: [],
   settings: defaultSettings,
   shells: [
@@ -137,6 +146,13 @@ function visiblePanes({ panes, layout, sessions }: RestoredLayout) {
   return filled;
 }
 
+/** A stack's progress, from its `stack-changed` events. */
+function setStackStatus(status: StackStatus) {
+  update({
+    stackStatuses: { ...state.stackStatuses, [status.stackId]: status },
+  });
+}
+
 /** Brings the saved tabs back and says, once, what could not come back. */
 async function restoreSessions() {
   const restored = await api.restoreSessions();
@@ -178,12 +194,16 @@ export const workspace = {
               ),
             });
           else if (session.projectId) {
-            // An automatic restart creates a new session for a project we know.
-            // A newer start time keeps late events of an already replaced run out.
+            // An automatic restart, or a stack, creates a new session for a
+            // project we know. A newer start time keeps late events of an
+            // already replaced run out.
             const current = state.sessions.find(
               (s) => s.projectId === session.projectId,
             );
-            if (current && session.startedAt > current.startedAt)
+            const known = state.projects.some(
+              (p) => p.id === session.projectId,
+            );
+            if (current ? session.startedAt > current.startedAt : known)
               upsertSession(session);
           }
         },
@@ -211,6 +231,7 @@ export const workspace = {
           liveSystemAt = Date.now();
           update({ resources: { ...state.resources, ...usage } });
         },
+        setStackStatus,
       );
       void api.pendingUpdate().then((found) => {
         if (found) announceUpdate(found);
@@ -220,8 +241,13 @@ export const workspace = {
         api.getSettings(),
       ]);
       const sessions = data.sessions.map((s) => latestSessions.get(s.id) ?? s);
+      const { stackStatuses, ...rest } = data;
       update({
-        ...data,
+        ...rest,
+        stackStatuses: {
+          ...Object.fromEntries(stackStatuses.map((s) => [s.stackId, s])),
+          ...state.stackStatuses,
+        },
         // The scan may have finished, and its event arrived, before this reply.
         shells: scanned ? state.shells : data.shells,
         settings,
@@ -382,6 +408,11 @@ export const workspace = {
     const projects = await api.removeProject(id);
     update({
       projects,
+      // The back end took the project out of its stacks too.
+      stacks: state.stacks.map((stack) => ({
+        ...stack,
+        members: stack.members.filter((m) => m.projectId !== id),
+      })),
       sessions: state.sessions.filter((s) => s.projectId !== id),
     });
     workspace.notify('Project removed. Your files are untouched.');
@@ -401,6 +432,36 @@ export const workspace = {
       workspace.notify(message(error), true);
     } finally {
       update({ busyProjects: state.busyProjects.filter((p) => p !== id) });
+    }
+  },
+  /** Saves one stack; rejects with the back end's message if it is refused. */
+  async saveStack(stack: Stack) {
+    const stacks = await api.saveStack(stack);
+    const { [stack.id]: _old, ...stackStatuses } = state.stackStatuses;
+    update({ stacks, stackStatuses });
+    workspace.notify('Stack saved.');
+  },
+  async removeStack(id: string) {
+    const stacks = await api.removeStack(id);
+    const { [id]: _old, ...stackStatuses } = state.stackStatuses;
+    update({ stacks, stackStatuses });
+    workspace.notify('Stack deleted. Its projects are untouched.');
+  },
+  async stackAction(id: string, action: 'start' | 'stop' | 'restart') {
+    if (state.busyStacks.includes(id)) return;
+    update({ busyStacks: [...state.busyStacks, id] });
+    try {
+      // Every change also arrives as an event, in order; a reply can be older
+      // than the events that came before it, so it isn't applied.
+      await (action === 'start'
+        ? api.startStack(id)
+        : action === 'stop'
+          ? api.stopStack(id)
+          : api.restartStack(id));
+    } catch (error) {
+      workspace.notify(message(error), true);
+    } finally {
+      update({ busyStacks: state.busyStacks.filter((s) => s !== id) });
     }
   },
   notify(text: string, error = false) {

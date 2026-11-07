@@ -39,6 +39,7 @@ import type {
 import { workspace, useWorkspace } from '../workspace';
 import { Badge, IconButton, Modal, ShellIcon, StripeMeter, Switch } from './ui';
 import TerminalView from './TerminalView';
+import StacksSection from './StacksSection';
 
 /** A row of the Environment section; `key` survives renames while typing. */
 type EnvRow = EnvVar & { key: string; replacing: boolean };
@@ -830,7 +831,8 @@ function LogsDialog({
 }
 
 export default function ProjectsPage() {
-  const { projects, sessions, resources, busyProjects, info } = useWorkspace();
+  const { projects, stacks, sessions, resources, busyProjects, info } =
+    useWorkspace();
   const [dialog, setDialog] = useState<Project | 'new' | null>(null);
   const [remove, setRemove] = useState<Project | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -940,6 +942,8 @@ export default function ProjectsPage() {
             </span>
           </div>
         </section>
+
+        <StacksSection />
 
         <div className="project-toolbar">
           <div
@@ -1279,6 +1283,20 @@ export default function ProjectsPage() {
                 The folder and its files stay on disk. The project’s saved run
                 logs are deleted. You can add the project again at any time.
               </p>
+              {stacks.some((s) =>
+                s.members.some((m) => m.projectId === remove.id),
+              ) ? (
+                <p>
+                  It is also taken out of{' '}
+                  {stacks
+                    .filter((s) =>
+                      s.members.some((m) => m.projectId === remove.id),
+                    )
+                    .map((s) => s.name)
+                    .join(', ')}
+                  .
+                </p>
+              ) : null}
             </div>
             <div className="form-footer">
               <button
