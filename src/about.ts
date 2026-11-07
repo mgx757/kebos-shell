@@ -7,7 +7,7 @@ export const about = {
   company: 'OLUZA Digital',
   releasesUrl: 'https://github.com/saleh0x1/oluza-shell-releases/releases',
   securityUrl: 'https://github.com/saleh0x1/oluza-shell-releases/security',
-  license: 'Copyright © OLUZA Digital. All rights reserved.',
+  license: 'Copyright © 2026 OLUZA Digital. All rights reserved.',
   licenseNote:
     'OLUZA Shell is provided as is. The open-source libraries below keep their own licenses.',
   credits: [

@@ -76,7 +76,10 @@ try {
     JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version,
   );
   const id = await page.locator('.top-tab.active').getAttribute('data-tab-id');
-  await page.locator('.xterm-helper-textarea:visible').first().focus();
+  await page
+    .locator('.terminal-panel.panel-focused .xterm-helper-textarea')
+    .first()
+    .focus();
   await page.keyboard.type("Write-Output 'OLUZA_RELEASE_OK'");
   await page.keyboard.press('Enter');
   let found = false;

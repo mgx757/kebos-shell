@@ -1,0 +1,280 @@
+{
+  "core": {
+    "date": "2026-11-07T16:57:00.680Z",
+    "orphans": {
+      "backend": "winpty (kernel32 pseudo console)",
+      "bench": "orphans",
+      "elapsedMs": 24427.7336,
+      "orphanedHosts": 0,
+      "sessions": 50,
+      "runs": 3,
+      "samples": [
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "orphans",
+          "elapsedMs": 24427.7336,
+          "orphanedHosts": 0,
+          "sessions": 50
+        },
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "orphans",
+          "elapsedMs": 24513.2769,
+          "orphanedHosts": 0,
+          "sessions": 50
+        },
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "orphans",
+          "elapsedMs": 24305.5588,
+          "orphanedHosts": 0,
+          "sessions": 50
+        }
+      ]
+    },
+    "spawn": {
+      "backend": "winpty (kernel32 pseudo console)",
+      "bench": "spawn",
+      "leakedHosts": 0,
+      "maxOutsideJobMs": 0,
+      "maxSpawnMs": 26.404500000000002,
+      "meanOutsideJobMs": 0,
+      "meanOutsideJobShare": 0,
+      "meanSpawnMs": 13.453990000000001,
+      "outsideJobMs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sessions": 20,
+      "totalMs": 269.2062,
+      "runs": 3,
+      "samples": [
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "spawn",
+          "leakedHosts": 0,
+          "maxOutsideJobMs": 0,
+          "maxSpawnMs": 56.2057,
+          "meanOutsideJobMs": 0,
+          "meanOutsideJobShare": 0,
+          "meanSpawnMs": 17.264215000000007,
+          "outsideJobMs": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "sessions": 20,
+          "totalMs": 345.4239
+        },
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "spawn",
+          "leakedHosts": 0,
+          "maxOutsideJobMs": 0,
+          "maxSpawnMs": 26.404500000000002,
+          "meanOutsideJobMs": 0,
+          "meanOutsideJobShare": 0,
+          "meanSpawnMs": 13.453990000000001,
+          "outsideJobMs": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "sessions": 20,
+          "totalMs": 269.2062
+        },
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "spawn",
+          "leakedHosts": 0,
+          "maxOutsideJobMs": 0,
+          "maxSpawnMs": 23.305699999999998,
+          "meanOutsideJobMs": 0,
+          "meanOutsideJobShare": 0,
+          "meanSpawnMs": 10.867140000000001,
+          "outsideJobMs": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "sessions": 20,
+          "totalMs": 217.4624
+        }
+      ]
+    },
+    "throughput": {
+      "backend": "winpty (kernel32 pseudo console)",
+      "bench": "throughput",
+      "firstByteMs": 57.779700000000005,
+      "mibPerSecond": 4.519563249791703,
+      "payloadBytes": 104857600,
+      "receivedBytes": 114687806,
+      "streamMs": 24200.3063,
+      "totalMs": 24258.086,
+      "runs": 3,
+      "samples": [
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "throughput",
+          "firstByteMs": 57.779700000000005,
+          "mibPerSecond": 4.519563249791703,
+          "payloadBytes": 104857600,
+          "receivedBytes": 114687806,
+          "streamMs": 24200.3063,
+          "totalMs": 24258.086
+        },
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "throughput",
+          "firstByteMs": 59.5996,
+          "mibPerSecond": 4.582781279127016,
+          "payloadBytes": 104857600,
+          "receivedBytes": 114687822,
+          "streamMs": 23866.474000000002,
+          "totalMs": 23926.0736
+        },
+        {
+          "backend": "winpty (kernel32 pseudo console)",
+          "bench": "throughput",
+          "firstByteMs": 54.8559,
+          "mibPerSecond": 4.472042358405704,
+          "payloadBytes": 104857600,
+          "receivedBytes": 114687806,
+          "streamMs": 24457.464,
+          "totalMs": 24512.319900000002
+        }
+      ]
+    },
+    "monitor": {
+      "allProcessesCpuPercentOfMachine": 0.16665983535693532,
+      "bench": "monitor",
+      "cpuPercentOfMachine": 0.07764499553182246,
+      "cpus": 6,
+      "intervalMs": 2000,
+      "portCheckMs": 1000,
+      "projects": 10,
+      "runs": 3,
+      "samples": [
+        {
+          "allProcessesCpuPercentOfMachine": 0.16718155292777845,
+          "bench": "monitor",
+          "cpuPercentOfMachine": 0.07764499553182246,
+          "cpus": 6,
+          "intervalMs": 2000,
+          "portCheckMs": 1000,
+          "projects": 10
+        },
+        {
+          "allProcessesCpuPercentOfMachine": 0.16665983535693532,
+          "bench": "monitor",
+          "cpuPercentOfMachine": 0.07758617295126335,
+          "cpus": 6,
+          "intervalMs": 2000,
+          "portCheckMs": 1000,
+          "projects": 10
+        },
+        {
+          "allProcessesCpuPercentOfMachine": 0.12779703021294372,
+          "bench": "monitor",
+          "cpuPercentOfMachine": 0.10335904800608059,
+          "cpus": 6,
+          "intervalMs": 2000,
+          "portCheckMs": 1000,
+          "projects": 10
+        }
+      ]
+    },
+    "system-usage": {
+      "bench": "system-usage",
+      "cpuPercentOfMachine": 0.013011076782242018,
+      "cpus": 6,
+      "runs": 3,
+      "samples": [
+        {
+          "bench": "system-usage",
+          "cpuPercentOfMachine": 0,
+          "cpus": 6
+        },
+        {
+          "bench": "system-usage",
+          "cpuPercentOfMachine": 0.013014279342256572,
+          "cpus": 6
+        },
+        {
+          "bench": "system-usage",
+          "cpuPercentOfMachine": 0.013011076782242018,
+          "cpus": 6
+        }
+      ]
+    }
+  }
+}

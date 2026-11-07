@@ -2,6 +2,15 @@
 
 Built from the verification records in `docs/`. Newest first.
 
+## 1.1.0
+
+A roomier terminal and a clearer picture of your machine.
+
+- **Several terminal pages.** Keep separate groups of terminals and switch between them. A page with one panel keeps new sessions as tabs.
+- **About & Updates page.** See your version, check for updates, read what is new, and find the licence and the open-source credits in one place.
+- **Live memory use.** The status bar now updates once a second and shows memory as, for example, `11.4 GB · 36%`.
+- **Cleaner window.** Double-clicking the title bar maximises or restores the window, the old command bar is gone, and the terminal uses more of the space.
+
 ## 1.0.0
 
 No new features. This release is about speed, security, stability and updates.

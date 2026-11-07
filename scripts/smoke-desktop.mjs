@@ -81,7 +81,7 @@ async function launch() {
   );
   page.on('pageerror', (error) => failures.push(String(error)));
   // Restored tabs have any name, and a hidden one can be first in the document.
-  await page.getByRole('tab').first().waitFor();
+  await page.locator('[role="tab"]:visible').first().waitFor();
   await page.waitForSelector('.terminal-slot:not(.slot-hidden) .xterm-screen');
   return page;
 }
@@ -573,7 +573,7 @@ try {
   await page
     .getByRole('button', { name: 'New PowerShell session', exact: true })
     .click();
-  await page.getByRole('tab').first().waitFor();
+  await page.locator('[role="tab"]:visible').first().waitFor();
   await page.waitForSelector('.terminal-slot:not(.slot-hidden) .xterm-screen');
   const renameTab = async (from, to) => {
     await page.getByRole('tab', { name: from }).first().dblclick();
@@ -708,7 +708,7 @@ try {
   };
   await ipc(page, 'save_project', { project: paletteProject });
   await page.reload();
-  await page.getByRole('tab').first().waitFor();
+  await page.locator('[role="tab"]:visible').first().waitFor();
   await page.waitForSelector('.terminal-slot:not(.slot-hidden) .xterm-screen');
   const palette = async (text) => {
     await page.keyboard.press('Control+Shift+P');
@@ -746,7 +746,7 @@ try {
   };
   await ipc(page, 'save_project', { project: listener });
   await page.reload();
-  await page.getByRole('tab').first().waitFor();
+  await page.locator('[role="tab"]:visible').first().waitFor();
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   const card = page
     .locator('.project-card')
