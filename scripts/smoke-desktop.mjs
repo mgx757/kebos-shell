@@ -231,7 +231,7 @@ try {
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();
   assert.equal(await page.locator('.session-table tbody tr').count(), 4);
   await page.getByRole('button', { name: 'Open', exact: true }).first().click();
-  await page.locator('.workspace-commandbar').waitFor();
+  await page.locator('.terminal-stage').waitFor();
   assert.equal(await page.locator('.terminal-page-heading').count(), 0);
   await page
     .getByRole('button', { name: 'New session menu', exact: true })

@@ -1,19 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type MouseEvent } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
-  Columns2,
   FolderKanban,
-  Grid2X2,
   LoaderCircle,
   Minus,
-  PanelTop,
   Plus,
   Rows3,
   Settings,
   ShieldCheck,
+  Copy,
   Square,
   SquareTerminal,
   X,
@@ -48,6 +46,7 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [quitOpen, setQuitOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [maximized, setMaximized] = useState(false);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const toggleMenu = () => setMenuOpen((open) => !open);
@@ -55,7 +54,6 @@ export default function App() {
   const running = state.sessions.filter((s) => s.status === 'running').length;
   const runningShells = sessions.filter((s) => s.status === 'running').length;
   const activeId = state.panes[state.focusedPane];
-  const activeSession = sessions.find((s) => s.id === activeId);
   const onTerminal = state.page === 'terminal';
   const defaultShell = state.settings.defaultShell;
   const measured = state.resources.sampledAt > 0;
@@ -63,6 +61,22 @@ export default function App() {
     ? (state.resources.usedMemory / state.resources.totalMemory) * 100
     : 0;
 
+  useEffect(() => {
+    if (!desktop) return;
+    const win = getCurrentWindow();
+    let alive = true;
+    const sync = () =>
+      void win
+        .isMaximized()
+        .then((value) => alive && setMaximized(value))
+        .catch(() => undefined);
+    sync();
+    const subscription = win.onResized(sync);
+    return () => {
+      alive = false;
+      void subscription.then((off) => off()).catch(() => undefined);
+    };
+  }, []);
   useEffect(() => {
     void workspace.initialize();
   }, []);
@@ -126,6 +140,15 @@ export default function App() {
       workspace.notify(errorMessage(error), true);
     }
   }
+  function titlebarDoubleClick(event: MouseEvent<HTMLElement>) {
+    const target = event.target as HTMLElement;
+    // Bare drag regions are already handled by Tauri itself.
+    if (target.hasAttribute('data-tauri-drag-region')) return;
+    if (target.closest('button, [role="tab"], .session-add, .window-controls')) {
+      return;
+    }
+    void windowAction('maximize');
+  }
   async function quit() {
     // Destroy avoids a second close-request event after the user has confirmed.
     // The Rust run loop receives Exit and performs process cleanup.
@@ -146,17 +169,10 @@ export default function App() {
     { page: 'sessions', label: 'Sessions', short: 'Sessions', icon: Rows3 },
     { page: 'projects', label: 'Projects', short: 'Projects', icon: FolderKanban },
   ];
-  const layoutChoices: { value: Layout; label: string; icon: typeof PanelTop }[] =
-    [
-      { value: 1, label: 'Show one panel', icon: PanelTop },
-      { value: 2, label: 'Show two panels', icon: Columns2 },
-      { value: 4, label: 'Show four panels', icon: Grid2X2 },
-    ];
-
   return (
     <div className="application">
       {paletteOpen ? <CommandPalette onClose={closePalette} /> : null}
-      <header className="titlebar">
+      <header className="titlebar" onDoubleClick={titlebarDoubleClick}>
         <div className="brand" data-tauri-drag-region>
           <BrandMark size={26} />
           <span className="brand-name" data-tauri-drag-region>
@@ -204,7 +220,7 @@ export default function App() {
             disabled={!desktop}
             onClick={() => void windowAction('maximize')}
           >
-            <Square size={12} />
+            {maximized ? <Copy size={12} /> : <Square size={12} />}
           </IconButton>
           <IconButton
             className="window-close"
@@ -294,46 +310,6 @@ export default function App() {
                 className={`terminal-page ${!onTerminal ? 'page-hidden' : ''}`}
                 aria-hidden={!onTerminal}
               >
-                <div className="workspace-commandbar">
-                  <div className="crumbs">
-                    <strong>Terminal</strong>
-                    <span>
-                      {state.layout === 1
-                        ? 'One panel'
-                        : state.layout === 2
-                          ? 'Two panels side by side'
-                          : 'Four panels'}
-                      {activeSession && state.layout > 1
-                        ? `, typing into ${activeSession.name}`
-                        : ''}
-                    </span>
-                  </div>
-                  <div className="commandbar-tools">
-                    <div className="segmented compact" role="group" aria-label="Panel layout">
-                      {layoutChoices.map((item) => (
-                        <button
-                          key={item.value}
-                          aria-label={item.label}
-                          title={item.label}
-                          aria-pressed={state.layout === item.value}
-                          className={state.layout === item.value ? 'selected' : ''}
-                          onClick={() => workspace.setLayout(item.value)}
-                        >
-                          <item.icon size={15} />
-                        </button>
-                      ))}
-                    </div>
-                    <button
-                      className="button button-secondary small"
-                      data-session-toggle
-                      onClick={toggleMenu}
-                    >
-                      <Plus size={14} />
-                      New session
-                      <Kbd>Ctrl Shift T</Kbd>
-                    </button>
-                  </div>
-                </div>
                 <div className={`terminal-stage layout-${state.layout}`}>
                   {sessions.map((session) => {
                     const pane = state.panes.indexOf(session.id);
