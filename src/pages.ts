@@ -76,12 +76,15 @@ function putOn(m: Pages, id: string, index: number, pane?: number): Pages {
 }
 
 /**
- * Where a new session goes: the first free panel of the current page, else the
- * next page with one, else a new page. With every page full and no room for
+ * Where a new session goes: on a single-panel page, always that page (as a
+ * tab). Otherwise the first free panel of the current page, else the next page
+ * with one, else a new page. With every page full and no room for
  * another, it takes the current page's focused panel and the session it shows
  * stays a tab there. The app shows the page it landed on.
  */
 export function placeSession(m: Pages, id: string): Pages {
+  // A single-panel page keeps new sessions as tabs, with no limit.
+  if (m.pages[m.current].layout === 1) return putOn(m, id, m.current);
   const count = m.pages.length;
   for (let step = 0; step < count; step++) {
     const index = (m.current + step) % count;

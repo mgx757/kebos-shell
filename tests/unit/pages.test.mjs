@@ -44,15 +44,24 @@ test('with the current page full, the next page with a free panel is used', () =
   assert.deepEqual(m.pages[1].panes, ['e', 'f', null, null]);
 });
 
+test('on a single-panel page new sessions stay as tabs, with no limit', () => {
+  const ids = Array.from({ length: 12 }, (_, i) => `s${i}`);
+  const m = open(initialPages(), ids);
+  assert.equal(m.pages.length, 1);
+  assert.equal(m.current, 0);
+  assert.equal(m.pages[0].panes[0], 's11');
+  assert.ok(ids.every((id) => m.pageOf[id] === m.pages[0].id));
+});
+
 test('with every page full and no room for another, the focused panel is taken', () => {
-  const ids = Array.from({ length: MAX_PAGES }, (_, i) => `s${i}`);
-  let m = open(initialPages(), ids);
+  const ids = Array.from({ length: MAX_PAGES * 4 }, (_, i) => `s${i}`);
+  let m = open(fourPanels(), ids);
   assert.equal(m.pages.length, MAX_PAGES);
   m = placeSession(m, 'extra');
   assert.equal(m.pages.length, MAX_PAGES);
-  assert.equal(m.pages[m.current].panes[0], 'extra');
-  // The one it replaced is still a tab of that page.
-  assert.equal(m.pageOf[`s${MAX_PAGES - 1}`], m.pages[m.current].id);
+  const page = m.pages[m.current];
+  assert.equal(page.panes[page.focusedPane], 'extra');
+  assert.equal(m.pageOf.extra, page.id);
 });
 
 test('a page left with no sessions is removed, and the one before is shown', () => {
@@ -76,13 +85,13 @@ test('page 1 stays when it empties', () => {
 });
 
 test('an empty page the user added stays when another page changes', () => {
-  let m = addPage(open(initialPages(), ['a']));
+  let m = addPage(open(fourPanels(), ['a', 'b', 'c', 'd']));
   m = { ...m, current: 0 };
-  m = placeSession(m, 'b');
+  m = placeSession(m, 'e');
   // Page 1 had no free panel: the empty page 2 took it.
-  assert.equal(m.pageOf.b, m.pages[1].id);
+  assert.equal(m.pageOf.e, m.pages[1].id);
   m = addPage(m);
-  m = dropSession(m, 'b', ['a', 'b']);
+  m = dropSession(m, 'e', ['a', 'b', 'c', 'd', 'e']);
   // Page 2 emptied and went; the added page 3 is now page 2, still there.
   assert.equal(m.pages.length, 2);
 });
