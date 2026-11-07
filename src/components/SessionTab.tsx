@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { Shield, X } from 'lucide-react';
 import type { Session } from '../types';
-import { workspace } from '../workspace';
+import { useWorkspace, workspace } from '../workspace';
+import { RenameInput, SessionMenu } from './RenameInput';
 import { ShellIcon } from './ui';
 
 /** Further than this and a press on a tab is a drag, not a click. */
@@ -18,21 +19,9 @@ export default function SessionTab({
   selected: boolean;
   inView: boolean;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const cancelled = useRef(false);
-  const renaming = draft !== null;
-  useEffect(() => {
-    if (renaming) input.current?.select();
-  }, [renaming]);
-
-  function commit() {
-    const name = draft?.trim();
-    setDraft(null);
-    if (!cancelled.current && name && name !== session.name)
-      void workspace.renameSession(session.id, name);
-    cancelled.current = false;
-  }
+  const target = useWorkspace().renaming;
+  const renaming = target?.id === session.id && target.where === 'tab';
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 
   function startDrag(start: ReactPointerEvent) {
     if (
@@ -51,7 +40,8 @@ export default function SessionTab({
       const over = document
         .elementFromPoint(event.clientX, event.clientY)
         ?.closest<HTMLElement>('[data-tab-id]');
-      if (over?.dataset.tabId) workspace.moveSessionTo(session.id, over.dataset.tabId);
+      if (over?.dataset.tabId)
+        workspace.moveSessionTo(session.id, over.dataset.tabId);
     };
     const end = () => {
       window.removeEventListener('pointermove', move);
@@ -71,7 +61,11 @@ export default function SessionTab({
       data-tab-id={session.id}
       className={`top-tab ${selected ? 'active' : ''} ${inView && !selected ? 'in-view' : ''} ${session.permission !== 'user' ? 'elevated' : ''}`}
       onClick={() => workspace.selectSession(session.id)}
-      onDoubleClick={() => setDraft(session.name)}
+      onDoubleClick={() => workspace.startRename(session.id, 'tab')}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        setMenu({ x: event.clientX, y: event.clientY });
+      }}
       onPointerDown={startDrag}
       onKeyDown={(event) => {
         if (
@@ -85,26 +79,7 @@ export default function SessionTab({
     >
       <ShellIcon small shell={session.shell} />
       {renaming ? (
-        <input
-          ref={input}
-          className="tab-rename"
-          aria-label={`Rename ${session.name}`}
-          value={draft}
-          maxLength={60}
-          spellCheck={false}
-          onChange={(event) => setDraft(event.target.value)}
-          onClick={(event) => event.stopPropagation()}
-          onDoubleClick={(event) => event.stopPropagation()}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            event.stopPropagation();
-            if (event.key === 'Enter') event.currentTarget.blur();
-            if (event.key === 'Escape') {
-              cancelled.current = true;
-              event.currentTarget.blur();
-            }
-          }}
-        />
+        <RenameInput session={session} className="tab-rename" />
       ) : (
         <span className="tab-name">{session.name}</span>
       )}
@@ -126,6 +101,13 @@ export default function SessionTab({
       >
         <X size={12} />
       </button>
+      {menu ? (
+        <SessionMenu
+          at={menu}
+          onClose={() => setMenu(null)}
+          onRename={() => workspace.startRename(session.id, 'tab')}
+        />
+      ) : null}
     </div>
   );
 }

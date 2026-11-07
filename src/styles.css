@@ -397,62 +397,6 @@ kbd {
   background: var(--amber);
   color: var(--amber-ink);
 }
-/* Terminal pages: compact numbered buttons under the Terminal item. */
-.rail-pages {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0 0 4px;
-}
-.rail-page {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 24px;
-  margin: 0 14px;
-  padding: 0 7px;
-  border-radius: var(--r-sm);
-  color: var(--paper-3);
-  font: 600 11px/1 var(--font-mono);
-  transition:
-    color 0.12s,
-    background 0.12s;
-}
-.rail-page em {
-  font: 500 10px/1 var(--font-ui);
-  font-style: normal;
-  color: var(--paper-3);
-}
-.rail-page:hover {
-  color: var(--paper);
-  background: rgba(242, 238, 230, 0.04);
-}
-.rail-page.current {
-  color: var(--paper);
-  background: var(--ink-3);
-}
-.rail-page.current::before {
-  content: '';
-  position: absolute;
-  left: -14px;
-  top: 5px;
-  bottom: 5px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--amber);
-}
-.rail-page.current em {
-  color: var(--amber);
-}
-.rail-page-add {
-  justify-content: center;
-  color: var(--paper-3);
-}
-.rail-page:disabled {
-  opacity: 0.4;
-  pointer-events: none;
-}
 .rail-live {
   position: absolute;
   top: 9px;
@@ -2573,4 +2517,42 @@ kbd {
 }
 .about-libraries em {
   grid-column: 1 / -1;
+}
+
+/* Right-click menu of a tab or panel header -------------------------------- */
+.context-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 120px;
+  padding: 4px;
+  border-radius: var(--r-md, 8px);
+  background: var(--ink-3);
+  box-shadow: var(--shadow-pop);
+}
+.context-menu button {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--paper);
+  font-size: 12.5px;
+  text-align: start;
+  cursor: pointer;
+}
+.context-menu button:hover,
+.context-menu button:focus-visible {
+  background: var(--ink-4, rgba(255, 255, 255, 0.08));
+}
+.panel-rename {
+  width: 200px;
+  padding: 2px 5px;
+  border: 1px solid var(--amber-line);
+  border-radius: 5px;
+  background: var(--ink-0);
+  color: var(--paper);
+  font-size: 13px;
+  font-weight: 600;
+  outline: none;
 }

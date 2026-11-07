@@ -18,13 +18,7 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
   const state = useWorkspace();
   const sessions = state.sessions.filter((s) => !s.projectId);
   const running = sessions.filter((s) => s.status === 'running').length;
-  const pageNumber = (id: string) =>
-    state.pages.findIndex((p) => p.id === state.pageOf[id]) + 1;
-  /** The panel showing a session on its own page, or -1. */
-  const panelOf = (id: string) => {
-    const page = state.pages.find((p) => p.id === state.pageOf[id]);
-    return page ? page.panes.slice(0, page.layout).indexOf(id) : -1;
-  };
+  const visible = state.panes.slice(0, state.layout);
   return (
     <div className="page-scroll">
       <div className="page-container">
@@ -52,7 +46,6 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
               <thead>
                 <tr>
                   <th>Session</th>
-                  <th>Page</th>
                   <th>Shell</th>
                   <th>Run as</th>
                   <th>Uptime</th>
@@ -62,8 +55,7 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
               </thead>
               <tbody>
                 {sessions.map((session) => {
-                  const pane = panelOf(session.id);
-                  const page = pageNumber(session.id);
+                  const pane = visible.indexOf(session.id);
                   return (
                     <tr key={session.id}>
                       <td>
@@ -77,7 +69,6 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
                           </div>
                         </div>
                       </td>
-                      <td className="cell-mono">{page > 0 ? page : '—'}</td>
                       <td>
                         <span className="cell-main">
                           {shellLabel(session.shell)}

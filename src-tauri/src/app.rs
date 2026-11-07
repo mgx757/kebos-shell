@@ -12,7 +12,7 @@ use crate::{
     ports,
     restart::{Host, Policy, Supervisor},
     secrets, security,
-    session_layout::{Arrangement, LayoutFile, RestoredLayout, RestoredPage},
+    session_layout::{Arrangement, LayoutFile, RestoredLayout},
     settings::{Settings, SettingsStore},
     storage::{self, ProjectStore},
 };
@@ -178,7 +178,8 @@ impl AppState {
     pub fn restore_sessions(&self) -> AppResult<RestoredLayout> {
         let settings = self.get_settings();
         let empty = RestoredLayout {
-            pages: vec![RestoredPage::default()],
+            panes: vec![None; 4],
+            layout: 1,
             ..RestoredLayout::default()
         };
         if !settings.restore_sessions || !self.engine.list().is_empty() {
@@ -197,7 +198,6 @@ impl AppState {
         };
         let mut ids = Vec::with_capacity(saved.tabs.len());
         for tab in saved.tabs {
-            let page = tab.page;
             let usable = security::check_reported_folder(&tab.cwd).is_ok();
             let directory = if usable && Path::new(&tab.cwd).is_dir() {
                 tab.cwd
@@ -212,7 +212,6 @@ impl AppState {
                 Ok(session) => {
                     ids.push(Some(session.id.clone()));
                     restored.sessions.push(session);
-                    restored.session_pages.push(page);
                 }
                 Err(error) => {
                     tracing::warn!(code = error.code.as_str(), "a saved tab was not restored");
@@ -221,20 +220,13 @@ impl AppState {
                 }
             }
         }
-        restored.pages = saved
-            .pages
+        restored.panes = saved
+            .panes
             .iter()
-            .map(|page| RestoredPage {
-                panes: page
-                    .panes
-                    .iter()
-                    .map(|pane| pane.and_then(|index| ids.get(index).cloned().flatten()))
-                    .collect(),
-                layout: page.layout,
-                focused_pane: page.focused_pane,
-            })
+            .map(|pane| pane.and_then(|index| ids.get(index).cloned().flatten()))
             .collect();
-        restored.current_page = saved.current_page;
+        restored.layout = saved.layout;
+        restored.focused_pane = saved.focused_pane;
         Ok(restored)
     }
 

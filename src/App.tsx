@@ -37,7 +37,6 @@ import {
   StripeMeter,
 } from './components/ui';
 import { formatMemory } from './types';
-import { MAX_PAGES } from './pages';
 
 const paneArea = (layout: Layout, pane: number) => ({
   gridColumn: layout === 1 ? 1 : (pane % 2) + 1,
@@ -54,8 +53,6 @@ export default function App() {
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const toggleMenu = () => setMenuOpen((open) => !open);
   const sessions = state.sessions.filter((s) => !s.projectId);
-  const currentPageId = state.pages[state.currentPage]?.id;
-  const pageTabs = sessions.filter((s) => state.pageOf[s.id] === currentPageId);
   const running = state.sessions.filter((s) => s.status === 'running').length;
   const runningShells = sessions.filter((s) => s.status === 'running').length;
   const activeId = state.panes[state.focusedPane];
@@ -105,11 +102,6 @@ export default function App() {
         document.querySelector('[aria-modal="true"]')
       )
         return;
-      const digit = /^Digit([1-6])$/.exec(event.code);
-      if (digit) {
-        event.preventDefault();
-        workspace.goToPage(Number(digit[1]) - 1);
-      }
       if (event.code === 'KeyT') {
         event.preventDefault();
         void workspace.createSession(defaultShell);
@@ -188,50 +180,6 @@ export default function App() {
       icon: FolderKanban,
     },
   ];
-  const terminalPages = (
-    <div
-      className="rail-pages"
-      key="terminal-pages"
-      role="group"
-      aria-label="Terminal pages"
-    >
-      {state.pages.map((page, index) => {
-        const count = sessions.filter(
-          (s) => state.pageOf[s.id] === page.id,
-        ).length;
-        const current = index === state.currentPage;
-        return (
-          <button
-            key={page.id}
-            className={`rail-page ${current ? 'current' : ''}`}
-            title={`Terminal page ${index + 1}: ${count} ${count === 1 ? 'session' : 'sessions'} (Ctrl+Shift+${index + 1})`}
-            aria-label={`Terminal page ${index + 1}`}
-            aria-current={current ? 'true' : undefined}
-            onClick={() => {
-              workspace.goToPage(index);
-              setMenuOpen(false);
-            }}
-          >
-            {index + 1}
-            <em>{count}</em>
-          </button>
-        );
-      })}
-      <button
-        className="rail-page rail-page-add"
-        title={
-          state.pages.length >= MAX_PAGES
-            ? `At most ${MAX_PAGES} terminal pages`
-            : 'Add a terminal page'
-        }
-        aria-label="Add terminal page"
-        disabled={state.pages.length >= MAX_PAGES}
-        onClick={() => workspace.addPage()}
-      >
-        <Plus size={13} />
-      </button>
-    </div>
-  );
   return (
     <div className="application">
       {paletteOpen ? <CommandPalette onClose={closePalette} /> : null}
@@ -243,7 +191,7 @@ export default function App() {
           </span>
         </div>
         <div className="top-tabs" role="tablist" aria-label="Terminal sessions">
-          {pageTabs.map((session) => (
+          {sessions.map((session) => (
             <SessionTab
               key={session.id}
               session={session}
@@ -299,35 +247,31 @@ export default function App() {
       <div className="application-body">
         <nav className="rail" aria-label="Main navigation">
           <div className="rail-group">
-            {navItems
-              .map((item) => (
-                <button
-                  key={item.page}
-                  title={item.label}
-                  aria-label={item.label}
-                  aria-current={state.page === item.page ? 'page' : undefined}
-                  className={`rail-item ${state.page === item.page ? 'active' : ''}`}
-                  onClick={() => {
-                    workspace.navigate(item.page);
-                    setMenuOpen(false);
-                  }}
-                >
-                  <item.icon size={20} strokeWidth={1.75} />
-                  <span aria-hidden="true">{item.short}</span>
-                  {item.page === 'sessions' && sessions.length ? (
-                    <em className="rail-count">{sessions.length}</em>
-                  ) : null}
-                  {item.page === 'projects' &&
-                  state.sessions.some(
-                    (s) => s.projectId && s.status === 'running',
-                  ) ? (
-                    <em className="rail-live" />
-                  ) : null}
-                </button>
-              ))
-              .flatMap((button, index) =>
-                index === 0 ? [button, terminalPages] : [button],
-              )}
+            {navItems.map((item) => (
+              <button
+                key={item.page}
+                title={item.label}
+                aria-label={item.label}
+                aria-current={state.page === item.page ? 'page' : undefined}
+                className={`rail-item ${state.page === item.page ? 'active' : ''}`}
+                onClick={() => {
+                  workspace.navigate(item.page);
+                  setMenuOpen(false);
+                }}
+              >
+                <item.icon size={20} strokeWidth={1.75} />
+                <span aria-hidden="true">{item.short}</span>
+                {item.page === 'sessions' && sessions.length ? (
+                  <em className="rail-count">{sessions.length}</em>
+                ) : null}
+                {item.page === 'projects' &&
+                state.sessions.some(
+                  (s) => s.projectId && s.status === 'running',
+                ) ? (
+                  <em className="rail-live" />
+                ) : null}
+              </button>
+            ))}
           </div>
           <div className="rail-group">
             <button

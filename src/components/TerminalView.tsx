@@ -13,6 +13,7 @@ import { containmentLabel, containmentNote } from '../types';
 
 /** Acknowledge written output about this often (flow control, see api.ts). */
 const ACK_EVERY_BYTES = 256 * 1024;
+import { RenameInput, SessionMenu } from './RenameInput';
 import SearchBar from './SearchBar';
 import { IconButton, ShellIcon } from './ui';
 
@@ -240,10 +241,9 @@ export default function TerminalView({
       if (
         event.ctrlKey &&
         event.shiftKey &&
-        (['KeyT', 'KeyW', 'KeyF', 'KeyP', 'PageUp', 'PageDown'].includes(
+        ['KeyT', 'KeyW', 'KeyF', 'KeyP', 'PageUp', 'PageDown'].includes(
           event.code,
-        ) ||
-          /^Digit[1-6]$/.test(event.code))
+        )
       )
         return false;
       return true;
@@ -281,6 +281,9 @@ export default function TerminalView({
     }
   }, [shown, focused, readOnly]);
 
+  const renaming = useWorkspace().renaming;
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const renamingHere = renaming?.id === id && renaming.where === 'panel';
   const running = session.status === 'running';
   const elevated = session.permission !== 'user';
 
@@ -299,21 +302,32 @@ export default function TerminalView({
     >
       {!readOnly ? (
         <header className="panel-bar">
-          <div className="panel-session">
+          <div
+            className="panel-session"
+            onDoubleClick={() => workspace.startRename(id, 'panel')}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              setMenu({ x: event.clientX, y: event.clientY });
+            }}
+          >
             <ShellIcon small shell={session.shell} />
-            <select
-              aria-label={`Session in panel ${pane + 1}`}
-              value={id}
-              onChange={(event) =>
-                workspace.selectSession(event.target.value, pane)
-              }
-            >
-              {sessions.map((s) => (
-                <option value={s.id} key={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+            {renamingHere ? (
+              <RenameInput session={session} className="panel-rename" />
+            ) : (
+              <select
+                aria-label={`Session in panel ${pane + 1}`}
+                value={id}
+                onChange={(event) =>
+                  workspace.selectSession(event.target.value, pane)
+                }
+              >
+                {sessions.map((s) => (
+                  <option value={s.id} key={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            )}
             {elevated ? (
               <span className="elevated-tag">
                 {permissionLabel(session.permission)}
@@ -343,6 +357,13 @@ export default function TerminalView({
               </IconButton>
             ) : null}
           </div>
+          {menu ? (
+            <SessionMenu
+              at={menu}
+              onClose={() => setMenu(null)}
+              onRename={() => workspace.startRename(id, 'panel')}
+            />
+          ) : null}
         </header>
       ) : null}
       <div className="terminal-well">

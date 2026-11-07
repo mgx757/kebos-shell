@@ -23,34 +23,23 @@ use std::{
     time::Duration,
 };
 
-/// Version 2 added terminal pages: version 1 is one page holding every tab.
-pub const SCHEMA_VERSION: u32 = 2;
+/// Version 2 (1.1) had terminal pages; version 3 is flat again, so a version 2
+/// file is flattened into one list of tabs and the panels of its current page.
+pub const SCHEMA_VERSION: u32 = 3;
 const PANES: usize = 4;
 /// The engine's limit on running sessions.
 const MAX_TABS: usize = 32;
-/// Terminal pages the frontend offers.
-const MAX_PAGES: usize = 6;
 const DEBOUNCE: Duration = Duration::from_secs(1);
 
-/// One terminal page as the frontend reports it.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PageArrangement {
-    pub panes: [Option<String>; PANES],
-    pub layout: u8,
-    pub focused_pane: u8,
-}
-
-/// What the frontend reports whenever the tabs, pages or panels change.
+/// What the frontend reports whenever the tabs or panels change.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Arrangement {
     /// Session ids, in tab order.
     pub tabs: Vec<String>,
-    /// Each tab's page index, in tab order.
-    pub tab_pages: Vec<u8>,
-    pub pages: Vec<PageArrangement>,
-    pub current_page: u8,
+    pub panes: [Option<String>; PANES],
+    pub layout: u8,
+    pub focused_pane: u8,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -59,17 +48,6 @@ pub struct SavedTab {
     pub name: String,
     pub shell: Shell,
     pub cwd: String,
-    /// Index in `pages`.
-    pub page: u8,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SavedPage {
-    /// Each panel's index in `tabs`.
-    pub panes: [Option<usize>; PANES],
-    pub layout: u8,
-    pub focused_pane: u8,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -77,30 +55,12 @@ pub struct SavedPage {
 pub struct SavedLayout {
     pub schema_version: u32,
     pub tabs: Vec<SavedTab>,
-    pub pages: Vec<SavedPage>,
-    pub current_page: u8,
-    /// Open when this was written, and deliberately left out of `tabs`.
-    pub administrator_sessions: usize,
-}
-
-/// One page as `restore_sessions` gives it back.
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct RestoredPage {
-    /// Session ids, one per panel.
-    pub panes: Vec<Option<String>>,
+    /// Each panel's index in `tabs`.
+    pub panes: [Option<usize>; PANES],
     pub layout: u8,
     pub focused_pane: u8,
-}
-
-impl Default for RestoredPage {
-    fn default() -> Self {
-        Self {
-            panes: vec![None; PANES],
-            layout: 1,
-            focused_pane: 0,
-        }
-    }
+    /// Open when this was written, and deliberately left out of `tabs`.
+    pub administrator_sessions: usize,
 }
 
 /// What `restore_sessions` gives the frontend.
@@ -109,10 +69,10 @@ impl Default for RestoredPage {
 pub struct RestoredLayout {
     /// In tab order.
     pub sessions: Vec<SessionInfo>,
-    /// Each session's page index.
-    pub session_pages: Vec<u8>,
-    pub pages: Vec<RestoredPage>,
-    pub current_page: u8,
+    /// Session ids, one per panel.
+    pub panes: Vec<Option<String>>,
+    pub layout: u8,
+    pub focused_pane: u8,
     pub administrator_sessions: usize,
     /// Saved tabs that could not be started (a shell that was uninstalled).
     pub failed: usize,
@@ -123,49 +83,60 @@ fn valid_tab_name(name: &str) -> bool {
 }
 
 fn usable(layout: &SavedLayout) -> bool {
-    let page_ok = |page: &SavedPage| {
-        matches!(page.layout, 1 | 2 | 4)
-            && usize::from(page.focused_pane) < PANES
-            && page
-                .panes
-                .iter()
-                .flatten()
-                .all(|&index| index < layout.tabs.len())
-    };
-    (1..=MAX_PAGES).contains(&layout.pages.len())
-        && usize::from(layout.current_page) < layout.pages.len()
-        && layout.pages.iter().all(page_ok)
+    matches!(layout.layout, 1 | 2 | 4)
+        && usize::from(layout.focused_pane) < PANES
         && layout.tabs.len() <= MAX_TABS
+        && layout.tabs.iter().all(|t| valid_tab_name(&t.name))
         && layout
-            .tabs
+            .panes
             .iter()
-            .all(|t| valid_tab_name(&t.name) && usize::from(t.page) < layout.pages.len())
+            .flatten()
+            .all(|&index| index < layout.tabs.len())
 }
 
 /// One upgrade step: the raw JSON of version `from` to version `from + 1`. An
 /// entry that isn't what the version had is left for the deserializer to refuse.
 fn migrate(from: u32, mut value: Value) -> Option<Value> {
+    let fields = value.as_object_mut()?;
     match from {
-        // One page holding every tab, shown.
-        1 => {
-            let fields = value.as_object_mut()?;
-            let page = serde_json::json!({
-                "panes": fields.remove("panes")?,
-                "layout": fields.remove("layout")?,
-                "focusedPane": fields.remove("focusedPane")?,
-            });
-            for tab in fields.get_mut("tabs")?.as_array_mut()? {
-                if let Some(tab) = tab.as_object_mut() {
-                    tab.insert("page".into(), 0.into());
-                }
+        // Terminal pages go: tabs keep their order, grouped by page, and the
+        // panels are those of the page that was on screen.
+        2 => {
+            let pages = fields.remove("pages")?;
+            let current = usize::try_from(fields.remove("currentPage")?.as_u64()?).ok()?;
+            let page = pages.as_array()?.get(current)?.as_object()?.clone();
+            let mut tabs: Vec<(usize, u64, Value)> = Vec::new();
+            for (index, tab) in fields.get("tabs")?.as_array()?.iter().enumerate() {
+                let mut tab = tab.as_object()?.clone();
+                let on = tab.remove("page")?.as_u64()?;
+                tabs.push((index, on, Value::Object(tab)));
             }
-            fields.insert("pages".into(), Value::Array(vec![page]));
-            fields.insert("currentPage".into(), 0.into());
-            fields.insert("schemaVersion".into(), 2.into());
-            Some(value)
+            tabs.sort_by_key(|(index, on, _)| (*on, *index));
+            let moved = |old: &Value| {
+                let old = usize::try_from(old.as_u64()?).ok()?;
+                tabs.iter().position(|(index, _, _)| *index == old)
+            };
+            let panes = page
+                .get("panes")?
+                .as_array()?
+                .iter()
+                .map(|pane| match pane.as_u64() {
+                    Some(_) => moved(pane).map(Value::from),
+                    None => Some(Value::Null),
+                })
+                .collect::<Option<Vec<_>>>()?;
+            fields.insert("panes".into(), Value::Array(panes));
+            fields.insert("layout".into(), page.get("layout")?.clone());
+            fields.insert("focusedPane".into(), page.get("focusedPane")?.clone());
+            fields.insert(
+                "tabs".into(),
+                Value::Array(tabs.into_iter().map(|(_, _, tab)| tab).collect()),
+            );
         }
-        _ => None,
+        _ => return None,
     }
+    fields.insert("schemaVersion".into(), (from + 1).into());
+    Some(value)
 }
 
 fn parse(data: &[u8]) -> Option<SavedLayout> {
@@ -174,29 +145,25 @@ fn parse(data: &[u8]) -> Option<SavedLayout> {
     if !(1..=SCHEMA_VERSION).contains(&found) {
         return None;
     }
-    for version in found..SCHEMA_VERSION {
-        value = migrate(version, value)?;
+    if found == 1 {
+        // Version 1 is already the shape of version 3.
+        value
+            .as_object_mut()?
+            .insert("schemaVersion".into(), SCHEMA_VERSION.into());
+    } else {
+        for version in found..SCHEMA_VERSION {
+            value = migrate(version, value)?;
+        }
     }
     serde_json::from_value(value).ok().filter(usable)
 }
 
 /// Composes the file's contents: what the frontend arranged, as it is right now.
-/// A page left with no saved tab (only administrator sessions, say) is dropped,
-/// except the first.
 pub fn compose(arrangement: &Arrangement, sessions: &[SessionInfo]) -> SavedLayout {
     let saved = |session: &&SessionInfo| {
         session.project_id.is_none()
             && session.permission != Permission::Administrator
             && session.status == SessionStatus::Running
-    };
-    let reported = arrangement.pages.len().clamp(1, MAX_PAGES);
-    let page_of = |id: &String| {
-        let position = arrangement.tabs.iter().position(|tab| tab == id);
-        position
-            .and_then(|i| arrangement.tab_pages.get(i))
-            .map(|&page| usize::from(page))
-            .filter(|&page| page < reported)
-            .unwrap_or(0)
     };
     let tabs: Vec<&SessionInfo> = arrangement
         .tabs
@@ -204,31 +171,10 @@ pub fn compose(arrangement: &Arrangement, sessions: &[SessionInfo]) -> SavedLayo
         .filter_map(|id| sessions.iter().find(|s| &s.id == id))
         .filter(saved)
         .collect();
-    // Old page index to new, for the pages that keep a tab.
-    let kept: Vec<usize> = (0..reported)
-        .filter(|&page| page == 0 || tabs.iter().any(|s| page_of(&s.id) == page))
-        .collect();
-    let new_index = |page: usize| kept.iter().position(|&p| p == page).unwrap_or(0);
-    let pages = kept
-        .iter()
-        .map(|&index| match arrangement.pages.get(index) {
-            Some(page) => SavedPage {
-                panes: page.panes.clone().map(|pane| {
-                    pane.and_then(|id| tabs.iter().position(|session| session.id == id))
-                }),
-                layout: page.layout,
-                focused_pane: page.focused_pane,
-            },
-            None => SavedPage {
-                panes: [None; PANES],
-                layout: 1,
-                focused_pane: 0,
-            },
-        })
-        .collect();
-    // The page on screen, or the nearest kept one before it.
-    let current = usize::from(arrangement.current_page);
-    let current_page = kept.iter().rposition(|&p| p <= current).unwrap_or(0);
+    let panes = arrangement
+        .panes
+        .clone()
+        .map(|pane| pane.and_then(|id| tabs.iter().position(|session| session.id == id)));
     SavedLayout {
         schema_version: SCHEMA_VERSION,
         tabs: tabs
@@ -240,11 +186,11 @@ pub fn compose(arrangement: &Arrangement, sessions: &[SessionInfo]) -> SavedLayo
                     .cwd
                     .clone()
                     .unwrap_or_else(|| session.directory.clone()),
-                page: u8::try_from(new_index(page_of(&session.id))).unwrap_or(0),
             })
             .collect(),
-        pages,
-        current_page: u8::try_from(current_page).unwrap_or(0),
+        panes,
+        layout: arrangement.layout,
+        focused_pane: arrangement.focused_pane,
         administrator_sessions: sessions
             .iter()
             .filter(|s| {
@@ -378,20 +324,12 @@ mod tests {
         }
     }
 
-    fn page(panes: [Option<&str>; 4]) -> PageArrangement {
-        PageArrangement {
-            panes: panes.map(|p| p.map(String::from)),
-            layout: 2,
-            focused_pane: 1,
-        }
-    }
-
     fn arrangement(tabs: &[&str], panes: [Option<&str>; 4]) -> Arrangement {
         Arrangement {
             tabs: tabs.iter().map(|t| t.to_string()).collect(),
-            tab_pages: vec![0; tabs.len()],
-            pages: vec![page(panes)],
-            current_page: 0,
+            panes: panes.map(|p| p.map(String::from)),
+            layout: 2,
+            focused_pane: 1,
         }
     }
 
@@ -414,57 +352,8 @@ mod tests {
         assert_eq!(layout.tabs[0].name, "Tab b");
         assert_eq!(layout.tabs[0].cwd, r"D:\moved");
         assert_eq!(layout.tabs[1].cwd, r"C:\start");
-        assert_eq!(layout.pages[0].panes, [Some(1), Some(0), None, None]);
-        assert_eq!(
-            (layout.pages[0].layout, layout.pages[0].focused_pane),
-            (2, 1)
-        );
-    }
-
-    #[test]
-    fn tabs_keep_their_pages_and_a_page_with_nothing_saved_goes() {
-        let sessions = [
-            session("a", Permission::User),
-            session("admin", Permission::Administrator),
-            session("c", Permission::User),
-        ];
-        let layout = compose(
-            &Arrangement {
-                tabs: vec!["a".into(), "admin".into(), "c".into()],
-                tab_pages: vec![0, 1, 2],
-                pages: vec![
-                    page([Some("a"), None, None, None]),
-                    page([Some("admin"), None, None, None]),
-                    page([Some("c"), None, None, None]),
-                ],
-                current_page: 2,
-            },
-            &sessions,
-        );
-        // Page 2 held only the administrator session, so page 3 is now page 2.
-        assert_eq!(layout.pages.len(), 2);
-        let pages: Vec<_> = layout.tabs.iter().map(|t| t.page).collect();
-        assert_eq!(pages, [0, 1]);
-        assert_eq!(layout.pages[1].panes, [Some(1), None, None, None]);
-        assert_eq!(layout.current_page, 1);
-    }
-
-    #[test]
-    fn a_version_1_file_loads_as_one_page() {
-        let v1 = r#"{"schemaVersion":1,"tabs":[{"name":"Server","shell":"cmd","cwd":"C:\\"},{"name":"Tests","shell":"powershell","cwd":"D:\\"}],"panes":[1,0,null,null],"layout":2,"focusedPane":1,"administratorSessions":1}"#;
-        let layout = parse(v1.as_bytes()).unwrap();
-        assert_eq!(layout.schema_version, SCHEMA_VERSION);
-        assert_eq!(layout.tabs.len(), 2);
-        assert!(layout.tabs.iter().all(|t| t.page == 0));
-        assert_eq!(
-            layout.pages,
-            [SavedPage {
-                panes: [Some(1), Some(0), None, None],
-                layout: 2,
-                focused_pane: 1,
-            }]
-        );
-        assert_eq!((layout.current_page, layout.administrator_sessions), (0, 1));
+        assert_eq!(layout.panes, [Some(1), Some(0), None, None]);
+        assert_eq!((layout.layout, layout.focused_pane), (2, 1));
     }
 
     #[test]
@@ -489,7 +378,7 @@ mod tests {
         );
         let names: Vec<_> = layout.tabs.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["Tab a", "Tab inherited"]);
-        assert_eq!(layout.pages[0].panes, [None, Some(0), None, None]);
+        assert_eq!(layout.panes, [None, Some(0), None, None]);
         assert_eq!(layout.administrator_sessions, 1);
     }
 
@@ -529,30 +418,40 @@ mod tests {
     }
 
     #[test]
+    fn a_version_2_file_with_pages_is_flattened_in_order() {
+        let v2 = r#"{"schemaVersion":2,"tabs":[{"name":"A","shell":"cmd","cwd":"C:\\","page":0},{"name":"B","shell":"cmd","cwd":"C:\\","page":1},{"name":"C","shell":"cmd","cwd":"C:\\","page":0}],"pages":[{"panes":[0,2,null,null],"layout":2,"focusedPane":0},{"panes":[1,null,null,null],"layout":1,"focusedPane":0}],"currentPage":1,"administratorSessions":0}"#;
+        let layout = parse(v2.as_bytes()).unwrap();
+        assert_eq!(layout.schema_version, SCHEMA_VERSION);
+        let names: Vec<_> = layout.tabs.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["A", "C", "B"]);
+        assert_eq!(layout.panes, [Some(2), None, None, None]);
+        assert_eq!((layout.layout, layout.focused_pane), (1, 0));
+        let first = v2.replace(r#""currentPage":1"#, r#""currentPage":0"#);
+        assert_eq!(
+            parse(first.as_bytes()).unwrap().panes,
+            [Some(0), Some(1), None, None]
+        );
+    }
+
+    #[test]
     fn an_unusable_file_is_set_aside_not_lost() {
-        let good = r#"{"schemaVersion":2,"tabs":[],"pages":[{"panes":[null,null,null,null],"layout":1,"focusedPane":0}],"currentPage":0,"administratorSessions":0}"#;
+        let good = r#"{"schemaVersion":1,"tabs":[],"panes":[null,null,null,null],"layout":1,"focusedPane":0,"administratorSessions":0}"#;
         assert!(parse(good.as_bytes()).is_some());
-        let tab = |fields: &str| good.replace(r#""tabs":[]"#, &format!(r#""tabs":[{fields}]"#));
         for bad in [
             "{ not json".to_string(),
-            good.replace(r#""schemaVersion":2"#, r#""schemaVersion":3"#),
-            good.replace(r#""schemaVersion":2"#, r#""schemaVersion":0"#),
+            good.replace(r#""schemaVersion":1"#, r#""schemaVersion":4"#),
             good.replace(r#""layout":1"#, r#""layout":3"#),
             good.replace(r#""focusedPane":0"#, r#""focusedPane":4"#),
             good.replace("[null,null,null,null]", "[0,null,null,null]"),
             good.replace("[null,null,null,null]", "[null,null]"),
-            good.replace(r#""currentPage":0"#, r#""currentPage":1"#),
             good.replace(
-                r#""pages":[{"panes":[null,null,null,null],"layout":1,"focusedPane":0}]"#,
-                r#""pages":[]"#,
+                r#""tabs":[]"#,
+                r#""tabs":[{"name":"","shell":"cmd","cwd":"C:\\"}]"#,
             ),
-            tab(r#"{"name":"","shell":"cmd","cwd":"C:\\","page":0}"#),
-            tab(r#"{"name":"x","shell":"nope","cwd":"C:\\","page":0}"#),
-            tab(r#"{"name":"x","shell":"cmd","cwd":"C:\\","page":1}"#),
-            tab(r#"{"name":"x","shell":"cmd","cwd":"C:\\"}"#),
-            // Version 1 with what a version 1 file lacks.
-            r#"{"schemaVersion":1,"tabs":[],"layout":1,"focusedPane":0,"administratorSessions":0}"#
-                .to_string(),
+            good.replace(
+                r#""tabs":[]"#,
+                r#""tabs":[{"name":"x","shell":"nope","cwd":"C:\\"}]"#,
+            ),
         ] {
             let (root, path) = temp_file();
             fs::write(&path, &bad).unwrap();
