@@ -65,7 +65,7 @@ try {
   }
   assert(page, 'Release must serve packaged assets, independent of Vite');
   page.on('pageerror', (error) => errors.push(String(error)));
-  await page.getByRole('tab', { name: /PowerShell/ }).waitFor();
+  await page.getByRole('tab', { name: /PowerShell/ }).first().waitFor();
   assert.equal(await page.locator('.preview-banner').count(), 0);
   assert.equal(await page.locator('.terminal-page-heading').count(), 0);
   const data = await page.evaluate(() =>
@@ -75,8 +75,8 @@ try {
     data.info.version,
     JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version,
   );
-  const id = data.sessions.find((s) => !s.projectId).id;
-  await page.locator('.xterm-helper-textarea').focus();
+  const id = await page.locator('.top-tab.active').getAttribute('data-tab-id');
+  await page.locator('.xterm-helper-textarea:visible').first().focus();
   await page.keyboard.type("Write-Output 'OLUZA_RELEASE_OK'");
   await page.keyboard.press('Enter');
   let found = false;

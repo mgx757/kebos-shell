@@ -29,6 +29,17 @@ npm run release -- --notes "What changed"
 
 The Windows executable is written to `src-tauri/target/release/oluza-shell.exe`. The current-user NSIS installer is written to `src-tauri/target/release/bundle/nsis/`. `release\` receives the installer, its `.sig` and `latest.json`, ready to publish in [oluza-shell-releases](https://github.com/saleh0x1/oluza-shell-releases). The installer has no Windows code signature. It installs WebView2 using the official bootstrapper if the runtime is missing (network access is required in that case).
 
+### Code signing
+
+The build runs `scripts/sign.ps1` on each file through `bundle.windows.signCommand`. With no certificate it prints "unsigned build" and succeeds. To sign, install the certificate in your user store and set, before `npm run release`:
+
+```powershell
+$env:OLUZA_SIGN_THUMBPRINT = '<certificate SHA-1 thumbprint>'
+$env:OLUZA_SIGN_TIMESTAMP_URL = 'http://timestamp.digicert.com'   # optional
+```
+
+It uses `signtool` (from the Windows SDK) with SHA-256 and an RFC 3161 timestamp. The update signature (minisign key) is separate and is always required.
+
 ## Features
 
 - Independent sessions on the Windows pseudo console, driven directly from kernel32 (see [Pseudo console](#pseudo-console)): Windows PowerShell 5.1, CMD and, when installed, PowerShell 7, Git Bash and WSL distributions. Shells are detected from the registry and file system without starting anything; a missing one shows "Not installed". WSL sessions are ended on a best-effort basis (`wsl-best-effort`) and show no CPU or memory.
@@ -112,6 +123,24 @@ OLUZA Shell looks for a new version at most once a day when it starts. **Setting
 
 Every update is verified against a public key built into the app, and its signature must name the version it claims to be. See [the threat model](docs/security/threat-model.md).
 
+## User guide
+
+**Install.** Run `OLUZA Shell_<version>_x64-setup.exe`. It installs for the current user and needs no administrator rights. Windows may show SmartScreen while the installer is unsigned: choose "More info", then "Run anyway".
+
+**Shells.** The **+ menu** lists the shells found on the machine: Windows PowerShell 5.1, CMD and, when installed, PowerShell 7, Git Bash and WSL distributions. Choose User or Administrator (Administrator asks Windows UAC each time and is never restored after a restart). Settings → Terminal sets the default shell and folder.
+
+**Projects.** Projects → Add: a name, a folder, a command, optional environment variables and restart on failure. Start, Stop, Restart and Logs are on the card, with listening ports and a Ready badge. Closing the app asks first if anything is running.
+
+**Secrets.** Mark an environment variable as secret and its value goes to Windows Credential Manager. It never appears in `projects.json`, logs or the interface after saving.
+
+**Alerts.** The Alerts section of a project turns on Windows notifications for an unexpected exit, high CPU or high memory. Settings has a switch for all of them.
+
+**Updates.** See [Updates](#updates).
+
+**Shortcuts.** See [Shortcuts](#shortcuts); Ctrl+Shift+P opens the command palette.
+
+**Limits.** Windows only (64-bit; Windows 10 1809 or later). WSL processes can outlive a crash of the app. WSL projects show no ports. Administrator sessions are not restored. The installer is not yet code-signed.
+
 ## Development checks
 
 ```powershell
@@ -154,7 +183,7 @@ After `npm run release`, `npm run test:release` checks the packaged executable w
 
 ## Releases
 
-The latest release is 0.4.0: smarter monitoring. Each running project shows the ports it listens on as links and a Starting then Ready badge, a 10-minute CPU and memory sparkline, and optional Windows notifications for crashes and for CPU or memory above a limit. Tool-owned WSL distributions are hidden from the shell lists by default. The monitor uses about 0.08% of the machine with 10 projects, each holding a port. Engine throughput is about 8% below 0.3.0 (4.9 against 5.4 MiB/s); the cause is not established, see [the v0.4.0 verification record](docs/verification-v0.4.0.md) and [the benchmarks](docs/bench/README.md).
+The latest release is 1.0.0: speed, security, stability and updates, with no new features. See [the changelog](CHANGELOG.md) and [the v1.0.0 verification record](docs/verification-v1.0.0.md). The previous release, 0.4.0, was smarter monitoring. Each running project shows the ports it listens on as links and a Starting then Ready badge, a 10-minute CPU and memory sparkline, and optional Windows notifications for crashes and for CPU or memory above a limit. Tool-owned WSL distributions are hidden from the shell lists by default. The monitor uses about 0.08% of the machine with 10 projects, each holding a port. Engine throughput is about 8% below 0.3.0 (4.9 against 5.4 MiB/s); the cause is not established, see [the v0.4.0 verification record](docs/verification-v0.4.0.md) and [the benchmarks](docs/bench/README.md).
 
 Older records: [the v0.3.0 verification record](docs/verification-v0.3.0.md), [the v0.2.2 verification record](docs/verification-v0.2.2.md), [the v0.2.1 verification record](docs/verification-v0.2.1.md), [the v0.2.0 verification record](docs/verification-v0.2.0.md), [the v0.1.2 verification record](docs/verification-v0.1.2.md), [the v0.1.1 verification record](docs/verification-v0.1.1.md) and [the original v0.1.0 verification record](docs/verification.md) for the checks completed on this machine. Distribution files are collected in `release/`.
 

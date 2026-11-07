@@ -1,0 +1,14 @@
+<!-- Windows Sandbox: opens the release folder read-only for a clean-install test.
+     Double-click this file (Windows Sandbox must be enabled). Edit HostFolder if the repo is elsewhere. -->
+<Configuration>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>D:\myprojects2\oluza-shell\release</HostFolder>
+      <SandboxFolder>C:\Users\WDAGUtilityAccount\Desktop\release</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>explorer.exe C:\Users\WDAGUtilityAccount\Desktop\release</Command>
+  </LogonCommand>
+</Configuration>
