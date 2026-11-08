@@ -104,11 +104,22 @@ const webview = (browser) =>
 /** Opens the extra sessions and waits until every shell is at its prompt. */
 async function openSessions(view) {
   for (let count = 2; count <= sessions; count++) {
-    await view.keyboard.press('Control+Shift+T');
-    await waitFor(
-      async () => (await invokeBootstrap(view)).sessions.length >= count,
-      `session ${count}`,
-    );
+    // The back end lists a new session before the page has finished creating
+    // it, and the page ignores Ctrl+Shift+T until then. So a press that came
+    // too early is repeated, rather than waiting 30 s for a session that was
+    // never asked for. (The prompt check reads the first visible terminal, so
+    // it doesn't wait for the new one.)
+    const opened = async () =>
+      (await invokeBootstrap(view)).sessions.length >= count;
+    for (let attempt = 1; ; attempt++) {
+      await view.keyboard.press('Control+Shift+T');
+      try {
+        await waitFor(opened, `session ${count}`, 5000);
+        break;
+      } catch (error) {
+        if (attempt === 6) throw error;
+      }
+    }
     await waitFor(() => promptDrawn(view), `prompt of session ${count}`);
   }
   return (await invokeBootstrap(view)).sessions.map((s) => s.id);

@@ -101,6 +101,8 @@ export const api = {
   openDiagnosticsFolder: () => call<void>('open_diagnostics_folder'),
   logRendererFallback: (reason: string) =>
     call<void>('log_renderer_fallback', { reason }),
+  logTerminalStall: (pageError: string | null) =>
+    call<void>('log_terminal_stall', { pageError }),
   openUrl: (url: string) => call<void>('open_url', { url }),
   checkForUpdates: () => call<UpdateInfo | null>('check_for_updates'),
   pendingUpdate: () => call<UpdateInfo | null>('pending_update'),

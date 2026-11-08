@@ -3260,3 +3260,28 @@ kbd,
   display: flex;
   gap: 8px;
 }
+
+/* xterm's write queue stopped; the session is still running (watchdog.ts). */
+.terminal-stalled {
+  position: absolute;
+  inset-inline: 8px;
+  inset-block-end: 8px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--amber-line);
+  border-radius: 6px;
+  background: var(--amber-wash);
+  backdrop-filter: blur(6px);
+  color: var(--paper);
+  font-size: 12px;
+}
+.terminal-stalled > span {
+  flex: 1;
+  min-width: 0;
+}
+.terminal-stalled strong {
+  color: var(--amber);
+}

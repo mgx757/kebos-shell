@@ -218,6 +218,9 @@ export const en = {
     clipboardDenied: 'Clipboard access was denied.',
     trimmed: 'Earlier output was trimmed from the 512 KiB history.',
     loadFailed: 'Could not load output: {error}',
+    stalled: 'Output stopped',
+    stalledNote: 'The session is still running. Reset redraws it from its history.',
+    reset: 'Reset terminal',
     logsLabel: '{name} logs',
     panelLabel: 'Terminal panel {panel}',
     sessionInPanel: 'Session in panel {panel}',
@@ -374,7 +377,8 @@ export const en = {
       notificationsNote:
         'Show Windows notifications for project alerts. Each project sets its own rules.',
       gpu: 'GPU-accelerated rendering',
-      gpuNote: 'Draws visible terminals with the graphics card.',
+      gpuNote:
+        'Draws visible terminals with the graphics card. It may stop output under heavy load.',
       experimental: 'Experimental',
       commandStatus: 'Show command status on tabs',
       colouredPrompt: 'Coloured prompt',

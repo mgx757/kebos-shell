@@ -3,7 +3,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import { Check, Copy, Eraser, FolderOpen, X } from 'lucide-react';
+import { Check, Copy, Eraser, FolderOpen, RotateCcw, X } from 'lucide-react';
 import '@xterm/xterm/css/xterm.css';
 import { api, attachOutput, errorMessage } from '../api';
 import type { OutputAttachment } from '../api';
@@ -20,6 +20,7 @@ import CommandMark from './CommandMark';
 import { t } from '../i18n';
 import { activeScheme, xtermTheme } from '../theme';
 import { enableWebgl } from '../renderer';
+import { createWriteWatchdog, lastPageError } from '../watchdog';
 
 interface Props {
   session: Session;
@@ -57,6 +58,13 @@ export default function TerminalView({
   const { fontSize, scrollback, terminalScheme, customScheme, gpuRendering } =
     settings;
   const [search, setSearch] = useState<SearchAddon | null>(null);
+  // A reset makes a new xterm for the same session; the session keeps running.
+  const [generation, setGeneration] = useState(0);
+  const [stalled, setStalled] = useState(false);
+  const resetTerminal = () => {
+    setStalled(false);
+    setGeneration((g) => g + 1);
+  };
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitRef = useRef<(() => void) | null>(null);
@@ -80,6 +88,7 @@ export default function TerminalView({
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
+    setStalled(false);
     const term = new Terminal({
       cursorBlink: true,
       cursorStyle: 'bar',
@@ -117,12 +126,24 @@ export default function TerminalView({
     let attachment: OutputAttachment | null = null;
     let pending: [number, Uint8Array][] = [];
     let inputChain = Promise.resolve();
+    // If xterm's write queue dies, the shell is released and a reset offered.
+    const watchdog = createWriteWatchdog({
+      ack: (seq) => attachment?.ack(seq),
+      visible: () => document.visibilityState === 'visible',
+      onStall: () => {
+        if (disposed) return;
+        setStalled(true);
+        api.logTerminalStall(lastPageError()).catch(() => {});
+      },
+    });
     // Frames are dropped unless newer than the last one written, so the history
     // frame and live frames never overlap.
     const write = (seq: number, data: Uint8Array) => {
       if (disposed || seq <= lastSeq) return;
       lastSeq = seq;
+      if (!watchdog.queued(seq)) return;
       term.write(data, () => {
+        watchdog.written(seq);
         unacked += data.length;
         if (unacked >= ACK_EVERY_BYTES) {
           unacked = 0;
@@ -223,6 +244,7 @@ export default function TerminalView({
     fitTerminal();
     return () => {
       disposed = true;
+      watchdog.dispose();
       attachment?.detach();
       input.dispose();
       resize.dispose();
@@ -234,7 +256,7 @@ export default function TerminalView({
       setSearch(null);
       term.dispose();
     };
-  }, [id, readOnly, copy, replay]);
+  }, [id, readOnly, copy, replay, generation]);
 
   // Both apply to open terminals at once. A new font size changes how many cells
   // fit, so the terminal is measured again.
@@ -260,7 +282,7 @@ export default function TerminalView({
     const term = terminalRef.current;
     if (!term || !shown || !gpuRendering) return;
     return enableWebgl(term) ?? undefined;
-  }, [shown, gpuRendering, id, readOnly, copy, replay]);
+  }, [shown, gpuRendering, id, readOnly, copy, replay, generation]);
 
   useEffect(() => {
     if (shown) {
@@ -364,6 +386,24 @@ export default function TerminalView({
       ) : null}
       <div className="terminal-well">
         <div className="terminal-content" dir="ltr" ref={containerRef} />
+        {stalled ? (
+          <div className="terminal-stalled" role="alert">
+            <span>
+              <strong>{t('terminal.stalled')}</strong> {t('terminal.stalledNote')}
+            </span>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => {
+                resetTerminal();
+                if (!readOnly) workspace.focusPane(pane);
+              }}
+            >
+              <RotateCcw size={13} />
+              {t('terminal.reset')}
+            </button>
+          </div>
+        ) : null}
         {search && searching === id && !readOnly ? (
           <SearchBar
             search={search}

@@ -304,6 +304,12 @@ fn log_renderer_fallback(reason: String) {
     diagnostics::log_renderer_fallback(&reason);
 }
 
+/// Records that a terminal's xterm write queue stopped (see `src/watchdog.ts`).
+#[tauri::command]
+fn log_terminal_stall(page_error: Option<String>) {
+    diagnostics::log_terminal_stall(page_error.as_deref());
+}
+
 /// Opens a terminal link. There is no opener capability: this one command is
 /// the only way out, and it takes http and https only.
 #[tauri::command]
@@ -511,6 +517,7 @@ pub fn run() {
             open_project_log_folder,
             open_diagnostics_folder,
             log_renderer_fallback,
+            log_terminal_stall,
             open_url,
             check_for_updates,
             pending_update,

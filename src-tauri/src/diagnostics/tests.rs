@@ -208,3 +208,12 @@ fn the_log_never_contains_a_secret_value() {
     assert!(!today(&dir).contains(&value));
     let _ = fs::remove_dir_all(root);
 }
+
+#[test]
+fn terminal_stalls_are_logged_up_to_a_limit() {
+    let logged = (0..TERMINAL_STALLS_LIMIT + 5)
+        .filter(|_| log_terminal_stall(Some("Error: parse\nfailed")))
+        .count();
+    assert_eq!(logged as u32, TERMINAL_STALLS_LIMIT);
+    assert_eq!(page_text("a\nb\u{1b}c", 2), "ab");
+}

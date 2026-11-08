@@ -227,6 +227,9 @@ export const ar: Messages = {
     clipboardDenied: 'رُفض الوصول إلى الحافظة.',
     trimmed: 'قُطع الإخراج الأقدم من سجل الـ 512 KiB.',
     loadFailed: 'تعذّر تحميل الإخراج: {error}',
+    stalled: 'توقّف الإخراج',
+    stalledNote: 'ما زالت الجلسة تعمل. إعادة التعيين ترسمها من جديد من سجلها.',
+    reset: 'إعادة تعيين الطرفية',
     logsLabel: 'سجلات {name}',
     panelLabel: 'لوحة الطرفية {panel}',
     sessionInPanel: 'جلسة في اللوحة {panel}',
@@ -394,7 +397,8 @@ export const ar: Messages = {
       notificationsNote:
         'إظهار إشعارات Windows لتنبيهات المشاريع. لكل مشروع قواعده الخاصة.',
       gpu: 'التسريع بالمعالج الرسومي',
-      gpuNote: 'يرسم الطرفيات الظاهرة بالمعالج الرسومي.',
+      gpuNote:
+        'يرسم الطرفيات الظاهرة بالمعالج الرسومي، وقد يوقف الإخراج تحت الحمل الكثيف.',
       experimental: 'تجريبي',
       commandStatus: 'إظهار حالة الأوامر على التبويبات',
       colouredPrompt: 'موجّه ملوّن',

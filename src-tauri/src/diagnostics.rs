@@ -170,15 +170,37 @@ pub fn log_renderer_fallback(reason: &str) {
     if RENDERER_FALLBACK_LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    let reason: String = reason
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(120)
-        .collect();
+    let reason = page_text(reason, 120);
     tracing::warn!(
         reason,
         "terminal renderer: WebGL unavailable, using the DOM renderer"
     );
+}
+
+/// Text from the page, cut short and stripped of control characters.
+pub(crate) fn page_text(text: &str, limit: usize) -> String {
+    text.chars().filter(|c| !c.is_control()).take(limit).collect()
+}
+
+/// Stalls logged this run; a page in a loop can't fill the log.
+static TERMINAL_STALLS_LOGGED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const TERMINAL_STALLS_LIMIT: u32 = 20;
+
+/// Notes that a terminal's write queue stopped and its output was released,
+/// with the last page error the page caught, if any. Returns whether it was
+/// logged.
+pub fn log_terminal_stall(page_error: Option<&str>) -> bool {
+    if TERMINAL_STALLS_LOGGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        >= TERMINAL_STALLS_LIMIT
+    {
+        return false;
+    }
+    let page_error = page_error.map_or_else(|| "none".to_string(), |e| page_text(e, 300));
+    tracing::warn!(
+        page_error,
+        "terminal output stalled: no write callback for 5 s; output acknowledged"
+    );
+    true
 }
 
 /// Logs what the app started as: version, Windows build and elevation.
