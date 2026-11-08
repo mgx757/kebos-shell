@@ -23,6 +23,11 @@ import type {
   CommandStateEvent,
   UpdateInfo,
   Notice,
+  Host,
+  HostInput,
+  ConfigImport,
+  ImportedHost,
+  DisconnectEvent,
 } from './types';
 import { errorMessage as plainMessage, toAppError } from './errors';
 import { currentLanguage, t, type Language } from './i18n';
@@ -66,6 +71,17 @@ export const api = {
       permission,
       directory: null,
     }),
+  listHosts: () => call<Host[]>('list_hosts'),
+  addHost: (host: HostInput) => call<Host[]>('add_host', { host }),
+  updateHost: (host: Host) => call<Host[]>('update_host', { host }),
+  removeHost: (id: string) => call<Host[]>('remove_host', { id }),
+  importSshConfig: () => call<ConfigImport>('import_ssh_config'),
+  addImportedHosts: (entries: ImportedHost[]) =>
+    call<Host[]>('add_imported_hosts', { entries }),
+  hostPublicKey: (identityFile: string) =>
+    call<string>('host_public_key', { identityFile }),
+  /** Returns a new session; the caller moves the tab onto its id. */
+  reconnectSession: (id: string) => call<Session>('reconnect_session', { id }),
   closeSession: (id: string) => call<void>('close_session', { id }),
   renameSession: (id: string, name: string) =>
     call<Session>('rename_session', { id, name }),
@@ -164,6 +180,7 @@ export async function connectEvents(
   onSystem: (usage: SystemUsage) => void,
   onStack: (status: StackStatus) => void,
   onCommand: (event: CommandStateEvent) => void,
+  onDisconnected: (event: DisconnectEvent) => void,
 ) {
   const subscriptions = await Promise.allSettled([
     listen<Session>('session-changed', ({ payload }) => onSession(payload)),
@@ -176,6 +193,9 @@ export async function connectEvents(
     listen<StackStatus>('stack-changed', ({ payload }) => onStack(payload)),
     listen<CommandStateEvent>('session-command-state', ({ payload }) =>
       onCommand(payload),
+    ),
+    listen<DisconnectEvent>('session-disconnected', ({ payload }) =>
+      onDisconnected(payload),
     ),
   ]);
   // The back end samples projects every 2 s and global CPU and memory every

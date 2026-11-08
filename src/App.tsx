@@ -12,6 +12,7 @@ import {
   ChevronDown,
   CircleQuestionMark,
   FolderKanban,
+  Server,
   LoaderCircle,
   Minus,
   Plus,
@@ -25,13 +26,14 @@ import {
 } from 'lucide-react';
 import { desktop, errorMessage } from './api';
 import type { Layout, Page } from './types';
-import { workspace, useWorkspace } from './workspace';
+import { tabKey, workspace, useWorkspace } from './workspace';
 import UpdateBanner from './components/UpdateBanner';
 import CommandPalette from './components/CommandPalette';
 import NewSessionMenu from './components/NewSessionMenu';
 import ProjectsPage from './components/ProjectsPage';
 import AboutPage from './components/AboutPage';
 import SessionsPage from './components/SessionsPage';
+import HostsPage from './components/HostsPage';
 import SplitDividers from './components/SplitDividers';
 import TabBar from './components/TabBar';
 import SettingsPage from './components/SettingsPage';
@@ -207,6 +209,7 @@ export default function App() {
   }[] = [
     { page: 'terminal', label: t('rail.terminal'), icon: SquareTerminal },
     { page: 'sessions', label: t('rail.sessions'), icon: Rows3 },
+    { page: 'hosts', label: t('rail.hosts'), icon: Server },
     { page: 'projects', label: t('rail.projects'), icon: FolderKanban },
   ];
   return (
@@ -385,7 +388,7 @@ export default function App() {
                     const shown = pane >= 0 && pane < state.layout;
                     return (
                       <div
-                        key={session.id}
+                        key={tabKey(session.id)}
                         className={`terminal-slot ${!shown ? 'slot-hidden' : ''}`}
                         style={shown ? paneArea(state.layout, pane) : undefined}
                       >
@@ -504,6 +507,7 @@ export default function App() {
                 <SessionsPage onNew={() => setMenuOpen(true)} />
               ) : null}
               {state.page === 'projects' ? <ProjectsPage /> : null}
+              {state.page === 'hosts' ? <HostsPage /> : null}
               {state.page === 'settings' ? <SettingsPage /> : null}
               {state.page === 'about' ? <AboutPage /> : null}
             </>

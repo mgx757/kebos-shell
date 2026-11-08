@@ -16,7 +16,7 @@ import { Kbd, ShellIcon } from './ui';
 import { t } from '../i18n';
 
 export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
-  const { layout, creating, info, settings, shells } = useWorkspace();
+  const { layout, creating, info, settings, shells, hosts } = useWorkspace();
   const [shell, setShell] = useState<Shell>(settings.defaultShell);
   const [permission, setPermission] = useState<Permission>('user');
   const [menuStart, setMenuStart] = useState(80);
@@ -97,6 +97,37 @@ export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
           ))}
         </div>
       </div>
+      {desktop ? (
+        <div className="menu-group">
+          <h3 className="menu-label">{t('newSession.ssh')}</h3>
+          <div className="host-menu">
+            {hosts.map((host) => (
+              <button
+                key={host.id}
+                className="host-menu-row"
+                disabled={creating}
+                onClick={() => {
+                  void workspace.connectHost(host.id);
+                  onClose();
+                }}
+              >
+                <ShellIcon small shell={`ssh:${host.id}`} tint={host.groupColor} />
+                <strong>{host.name}</strong>
+                <small dir="ltr">{`${host.user}@${host.host}:${host.port}`}</small>
+              </button>
+            ))}
+            <button
+              className="host-menu-row host-menu-manage"
+              onClick={() => {
+                workspace.navigate('hosts');
+                onClose();
+              }}
+            >
+              {t('newSession.manageHosts')}
+            </button>
+          </div>
+        </div>
+      ) : null}
       <div className="menu-group">
         <h3 className="menu-label">{t('newSession.runAs')}</h3>
         <div className="permission-list">

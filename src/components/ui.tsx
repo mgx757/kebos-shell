@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef } from 'react';
-import { X } from 'lucide-react';
+import { Server, X } from 'lucide-react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import type { Shell } from '../types';
-import { isWsl } from '../types';
+import { isSsh, isWsl } from '../types';
 import { t } from '../i18n';
 
 export function IconButton({
@@ -119,11 +119,24 @@ export function ShellIcon({
   small = false,
   cmd = false,
   shell,
+  tint,
 }: {
   small?: boolean;
   cmd?: boolean;
   shell?: Shell;
+  /** An SSH host's colour tag (0–5). */
+  tint?: number;
 }) {
+  if (shell && isSsh(shell))
+    return (
+      <span
+        className={`shell-icon shell-ssh ${small ? 'shell-small' : ''}`}
+        data-tint={tint}
+        aria-hidden="true"
+      >
+        <Server size={small ? 13 : 16} />
+      </span>
+    );
   const unix = shell === 'git-bash' || (shell ? isWsl(shell) : false);
   const prompt = cmd || shell === 'cmd';
   return (

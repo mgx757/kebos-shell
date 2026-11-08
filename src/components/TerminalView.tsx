@@ -3,13 +3,28 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import { Check, Copy, Eraser, FolderOpen, RotateCcw, X } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Eraser,
+  FolderOpen,
+  LoaderCircle,
+  Plug,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import '@xterm/xterm/css/xterm.css';
 import { api, attachOutput, errorMessage } from '../api';
 import type { OutputAttachment } from '../api';
 import { currentSettings, useWorkspace, workspace } from '../workspace';
 import type { Session } from '../types';
-import { containmentLabel, containmentNote } from '../types';
+import {
+  containmentLabel,
+  containmentNote,
+  hostIdOf,
+  isNotConnected,
+  isSsh,
+} from '../types';
 
 /** Acknowledge written output about this often (flow control, see api.ts). */
 const ACK_EVERY_BYTES = 256 * 1024;
@@ -54,7 +69,8 @@ export default function TerminalView({
   replay,
   note,
 }: Props) {
-  const { settings, searching } = useWorkspace();
+  const { settings, searching, hosts, disconnects, sshMissing, reconnecting } =
+    useWorkspace();
   const { fontSize, scrollback, terminalScheme, customScheme, gpuRendering } =
     settings;
   const [search, setSearch] = useState<SearchAddon | null>(null);
@@ -69,6 +85,10 @@ export default function TerminalView({
   const terminalRef = useRef<Terminal | null>(null);
   const fitRef = useRef<(() => void) | null>(null);
   const id = session.id;
+  // A reconnected SSH tab keeps this terminal and gets a new session id.
+  const idRef = useRef(id);
+  idRef.current = id;
+  const bindRef = useRef<((sessionId: string) => () => void) | null>(null);
   const runningRef = useRef(session.status === 'running');
   runningRef.current = session.status === 'running';
   const copy = useCallback(async () => {
@@ -119,70 +139,82 @@ export default function TerminalView({
     );
     term.open(container);
     terminalRef.current = term;
-    let disposed = false,
-      live = false,
-      lastSeq = 0,
-      unacked = 0;
-    let attachment: OutputAttachment | null = null;
-    let pending: [number, Uint8Array][] = [];
+    let disposed = false;
     let inputChain = Promise.resolve();
-    // If xterm's write queue dies, the shell is released and a reset offered.
-    const watchdog = createWriteWatchdog({
-      ack: (seq) => attachment?.ack(seq),
-      visible: () => document.visibilityState === 'visible',
-      onStall: () => {
-        if (disposed) return;
-        setStalled(true);
-        api.logTerminalStall(lastPageError()).catch(() => {});
-      },
-    });
-    // Frames are dropped unless newer than the last one written, so the history
-    // frame and live frames never overlap.
-    const write = (seq: number, data: Uint8Array) => {
-      if (disposed || seq <= lastSeq) return;
-      lastSeq = seq;
-      if (!watchdog.queued(seq)) return;
-      term.write(data, () => {
-        watchdog.written(seq);
-        unacked += data.length;
-        if (unacked >= ACK_EVERY_BYTES) {
-          unacked = 0;
-          attachment?.ack(seq);
-        }
+    // Shows the output of one session in this terminal; the terminal itself
+    // outlives a reconnect, so the scrollback stays. Returns the unbind.
+    const bind = (sessionId: string) => {
+      let live = false,
+        lastSeq = 0,
+        unacked = 0,
+        bound = true;
+      let attachment: OutputAttachment | null = null;
+      let pending: [number, Uint8Array][] = [];
+      // If xterm's write queue dies, the shell is released and a reset offered.
+      const watchdog = createWriteWatchdog({
+        ack: (seq) => attachment?.ack(seq),
+        visible: () => document.visibilityState === 'visible',
+        onStall: () => {
+          if (disposed) return;
+          setStalled(true);
+          api.logTerminalStall(lastPageError()).catch(() => {});
+        },
       });
-    };
-    // A replay shows saved text and has no live process behind it.
-    if (replay !== undefined) term.write(replay);
-    else
-      attachOutput(id, (seq, data) => {
+      // Frames are dropped unless newer than the last one written, so the
+      // history frame and live frames never overlap.
+      const write = (seq: number, data: Uint8Array) => {
+        if (disposed || !bound || seq <= lastSeq) return;
+        lastSeq = seq;
+        if (!watchdog.queued(seq)) return;
+        term.write(data, () => {
+          watchdog.written(seq);
+          unacked += data.length;
+          if (unacked >= ACK_EVERY_BYTES) {
+            unacked = 0;
+            attachment?.ack(seq);
+          }
+        });
+      };
+      attachOutput(sessionId, (seq, data) => {
         if (live) write(seq, data);
         else pending.push([seq, data]);
       })
         .then((attached) => {
-          if (disposed) {
+          if (disposed || !bound) {
             attached.detach();
             return;
           }
           attachment = attached;
           if (attached.truncated)
-            term.writeln(`\x1b[90m[${t('terminal.trimmed')}]\x1b[0m`);
+            term.writeln(`[90m[${t('terminal.trimmed')}][0m`);
           // The history frame comes first; frames are in order on the channel.
           pending.forEach(([seq, data]) => write(seq, data));
           pending = [];
           live = true;
         })
         .catch((error) => {
-          if (!disposed) {
+          if (!disposed && bound) {
             term.writeln(
-              `\x1b[31m${t('terminal.loadFailed', { error: errorMessage(error) })}\x1b[0m`,
+              `[31m${t('terminal.loadFailed', { error: errorMessage(error) })}[0m`,
             );
             pending = [];
           }
         });
+      return () => {
+        bound = false;
+        watchdog.dispose();
+        attachment?.detach();
+        attachment = null;
+        pending = [];
+      };
+    };
+    bindRef.current = bind;
+    // A replay shows saved text and has no live process behind it.
+    if (replay !== undefined) term.write(replay);
     const input = term.onData((data) => {
       if (!runningRef.current) return;
       inputChain = inputChain
-        .then(() => api.write(id, data))
+        .then(() => api.write(idRef.current, data))
         .catch((error) => {
           if (!disposed && runningRef.current)
             workspace.notify(errorMessage(error), true);
@@ -194,7 +226,7 @@ export default function TerminalView({
       clearTimeout(resizeTimeout);
       resizeTimeout = setTimeout(() => {
         if (runningRef.current)
-          api.resize(id, cols, rows).catch((error) => {
+          api.resize(idRef.current, cols, rows).catch((error) => {
             if (!disposed) workspace.notify(errorMessage(error), true);
           });
       }, 60);
@@ -244,8 +276,7 @@ export default function TerminalView({
     fitTerminal();
     return () => {
       disposed = true;
-      watchdog.dispose();
-      attachment?.detach();
+      bindRef.current = null;
       input.dispose();
       resize.dispose();
       observer.disconnect();
@@ -256,6 +287,13 @@ export default function TerminalView({
       setSearch(null);
       term.dispose();
     };
+  }, [readOnly, copy, replay, generation]);
+
+  // Follows the session: a new id (after a reconnect) is attached to the same
+  // terminal without clearing it.
+  useEffect(() => {
+    if (replay !== undefined) return;
+    return bindRef.current?.(id);
   }, [id, readOnly, copy, replay, generation]);
 
   // Both apply to open terminals at once. A new font size changes how many cells
@@ -282,7 +320,7 @@ export default function TerminalView({
     const term = terminalRef.current;
     if (!term || !shown || !gpuRendering) return;
     return enableWebgl(term) ?? undefined;
-  }, [shown, gpuRendering, id, readOnly, copy, replay, generation]);
+  }, [shown, gpuRendering, readOnly, copy, replay, generation]);
 
   useEffect(() => {
     if (shown) {
@@ -296,6 +334,13 @@ export default function TerminalView({
   const renamingHere = renaming?.id === id && renaming.where === 'panel';
   const running = session.status === 'running';
   const elevated = session.permission !== 'user';
+  const ssh = !readOnly && isSsh(session.shell);
+  const tint = ssh
+    ? hosts.find((h) => h.id === hostIdOf(session.shell))?.groupColor
+    : undefined;
+  const neverConnected = ssh && isNotConnected(session);
+  const dropped = ssh && !running && !neverConnected;
+  const busy = reconnecting.includes(id);
 
   return (
     <section
@@ -322,7 +367,7 @@ export default function TerminalView({
               setMenu({ x: event.clientX, y: event.clientY });
             }}
           >
-            <ShellIcon small shell={session.shell} />
+            <ShellIcon small shell={session.shell} tint={tint} />
             <CommandMark session={session} />
             {renamingHere ? (
               <RenameInput session={session} className="panel-rename" />
@@ -402,6 +447,42 @@ export default function TerminalView({
               <RotateCcw size={13} />
               {t('terminal.reset')}
             </button>
+          </div>
+        ) : null}
+        {neverConnected || dropped ? (
+          <div className="ssh-bar" role="status">
+            <Plug size={14} aria-hidden="true" />
+            <span>
+              {neverConnected ? (
+                t('hosts.bar.notConnected')
+              ) : session.exitCode === 255 ? (
+                disconnects[id] ? (
+                  <>
+                    {t('hosts.bar.disconnected')}:{' '}
+                    <bdi dir="ltr">{disconnects[id]}</bdi>
+                  </>
+                ) : (
+                  t('hosts.bar.disconnected')
+                )
+              ) : (
+                t('hosts.bar.ended')
+              )}
+              {' — '}
+            </span>
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={busy}
+              onClick={() => void workspace.reconnectSession(id)}
+            >
+              {busy ? <LoaderCircle size={13} className="spin" /> : null}
+              {neverConnected
+                ? t('hosts.bar.connect')
+                : t('hosts.bar.reconnect')}
+            </button>
+            {sshMissing ? (
+              <span className="ssh-bar-guide">{t('hosts.sshMissing')}</span>
+            ) : null}
           </div>
         ) : null}
         {search && searching === id && !readOnly ? (

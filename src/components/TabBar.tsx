@@ -8,7 +8,7 @@ import {
 import type { WheelEvent } from 'react';
 import type { Layout, Session } from '../types';
 import { GROUP_TINTS, groupsOf } from '../groups';
-import { useWorkspace, workspace } from '../workspace';
+import { tabKey, useWorkspace, workspace } from '../workspace';
 import { t } from '../i18n';
 import SessionTab from './SessionTab';
 
@@ -138,7 +138,7 @@ export default function TabBar({
 
   const tab = (session: Session) => (
     <SessionTab
-      key={session.id}
+      key={tabKey(session.id)}
       session={session}
       selected={session.id === activeId && onTerminal}
       inView={inView(session.id)}

@@ -3285,3 +3285,149 @@ kbd,
 .terminal-stalled strong {
   color: var(--amber);
 }
+
+/* ---- SSH hosts ---- */
+.shell-icon.shell-ssh {
+  display: inline-grid;
+  place-items: center;
+  color: var(--g, var(--paper-2));
+}
+.host-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+}
+.host-title {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+}
+.host-tag {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 30px;
+  block-size: 30px;
+  border-radius: 8px;
+  color: var(--paper);
+  background: var(--g, var(--ink-3));
+}
+.host-jump {
+  margin: 8px 0 0;
+  color: var(--paper-3);
+  font-size: 12px;
+}
+.host-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-block-start: 12px;
+}
+.host-actions .button-primary {
+  margin-inline-end: auto;
+}
+.page-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.input-row {
+  display: flex;
+  gap: 8px;
+}
+.input-row input {
+  flex: 1;
+  min-inline-size: 0;
+}
+.form-field.has-error input {
+  border-color: var(--stop);
+}
+.field-error {
+  color: var(--stop);
+}
+.swatches {
+  display: flex;
+  gap: 8px;
+}
+.swatch {
+  inline-size: 26px;
+  block-size: 26px;
+  border-radius: 7px;
+  border: 2px solid transparent;
+  background: var(--g, var(--ink-3));
+  color: var(--paper-2);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+.swatch.chosen {
+  border-color: var(--paper);
+}
+.import-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-block-size: 340px;
+  overflow: auto;
+}
+.import-list label {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.import-list span {
+  display: grid;
+  gap: 2px;
+}
+.import-list .has-problem {
+  opacity: 0.75;
+}
+.host-menu {
+  display: grid;
+  gap: 2px;
+}
+.host-menu-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.host-menu-row:hover:not(:disabled) {
+  background: var(--ink-2);
+}
+.host-menu-row small {
+  margin-inline-start: auto;
+  color: var(--paper-3);
+}
+.host-menu-manage {
+  color: var(--paper-2);
+}
+.ssh-bar {
+  position: absolute;
+  inset-inline: 8px;
+  inset-block-end: 8px;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  border: 1px solid var(--amber-line);
+  border-radius: 6px;
+  background:
+    linear-gradient(var(--amber-wash), var(--amber-wash)), var(--ink-2);
+  color: var(--paper);
+  font-size: 12px;
+}
+.ssh-bar-guide {
+  flex-basis: 100%;
+  color: var(--paper-3);
+}

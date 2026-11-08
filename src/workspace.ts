@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { api, connectEvents, desktop, errorMessage } from './api';
+import { AppError, api, connectEvents, desktop, errorMessage } from './api';
 import type {
   AppInfo,
   Layout,
@@ -17,6 +17,10 @@ import type {
   UpdateInfo,
   CommandState,
   CommandStateEvent,
+  DisconnectEvent,
+  Host,
+  HostInput,
+  ImportedHost,
 } from './types';
 import {
   SPLIT_EQUAL,
@@ -72,7 +76,22 @@ interface WorkspaceState {
   updateRequested: boolean;
   /** The command mark each session shows; a session with none is idle. */
   commandStates: Record<string, CommandState>;
+  hosts: Host[];
+  /** The last error line of each SSH session that dropped (`session-disconnected`). */
+  disconnects: Record<string, string>;
+  /** `ssh.exe` was not found the last time a connection was tried. */
+  sshMissing: boolean;
+  /** SSH tabs being reconnected. */
+  reconnecting: string[];
 }
+
+/**
+ * What a terminal and a tab are keyed by. A reconnect gives the session a new
+ * id; the tab keeps the key of the id it had, so its terminal (and scrollback)
+ * isn't rebuilt and nothing jumps.
+ */
+const tabKeys = new Map<string, string>();
+export const tabKey = (id: string) => tabKeys.get(id) ?? id;
 
 /** Running marks wait this long, so quick commands like `ls` don't flicker.
  * The back end leaves out the end mark of a command shorter than this. */
@@ -149,6 +168,10 @@ let state: WorkspaceState = {
   dismissedUpdate: null,
   updateRequested: false,
   commandStates: {},
+  hosts: [],
+  disconnects: {},
+  sshMissing: false,
+  reconnecting: [],
 };
 const listeners = new Set<() => void>();
 const latestSessions = new Map<string, Session>();
@@ -345,13 +368,16 @@ export const workspace = {
         },
         setStackStatus,
         setCommandState,
+        ({ id, message }: DisconnectEvent) =>
+          update({ disconnects: { ...state.disconnects, [id]: message } }),
       );
       void api.pendingUpdate().then((found) => {
         if (found) announceUpdate(found);
       });
-      const [data, settings] = await Promise.all([
+      const [data, settings, hosts] = await Promise.all([
         api.bootstrap(),
         api.getSettings(),
+        api.listHosts().catch((): Host[] => []),
       ]);
       await setLanguage(data.info.language);
       const sessions = data.sessions.map((s) => latestSessions.get(s.id) ?? s);
@@ -365,6 +391,7 @@ export const workspace = {
         // The scan may have finished, and its event arrived, before this reply.
         shells: scanned ? state.shells : data.shells,
         settings,
+        hosts,
         sessions,
         ready: true,
         panes: [
@@ -511,10 +538,77 @@ export const workspace = {
         workspace.selectSession(session.id, targetPane);
       }
     } catch (error) {
+      if (error instanceof AppError && error.code === 'ssh_not_installed')
+        update({ sshMissing: true });
       workspace.notify(message(error), true);
     } finally {
       update({ creating: false });
     }
+  },
+  /** Opens a new SSH tab for a host. */
+  async connectHost(hostId: string) {
+    await workspace.createSession(`ssh:${hostId}`);
+  },
+  /**
+   * Connects a disconnected or never-connected SSH tab again. The back end
+   * returns a new session id; the tab, its place, its group and its terminal
+   * move onto it.
+   */
+  async reconnectSession(oldId: string) {
+    if (state.reconnecting.includes(oldId)) return;
+    update({ reconnecting: [...state.reconnecting, oldId] });
+    try {
+      const fresh = await api.reconnectSession(oldId);
+      const next = latestSessions.get(fresh.id) ?? fresh;
+      latestSessions.delete(oldId);
+      latestSessions.set(next.id, next);
+      tabKeys.set(next.id, tabKey(oldId));
+      tabKeys.delete(oldId);
+      const swap = (id: string | null) => (id === oldId ? next.id : id);
+      const { [oldId]: _gone, ...disconnects } = state.disconnects;
+      const { [oldId]: _mark, ...commandStates } = state.commandStates;
+      update({
+        // In place, so the tab keeps its position and with it its group.
+        sessions: state.sessions.map((s) => (s.id === oldId ? next : s)),
+        panes: state.panes.map(swap),
+        searching: swap(state.searching),
+        renaming:
+          state.renaming?.id === oldId
+            ? { ...state.renaming, id: next.id }
+            : state.renaming,
+        disconnects,
+        commandStates,
+        sshMissing: false,
+      });
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'ssh_not_installed')
+        update({ sshMissing: true });
+      workspace.notify(message(error), true);
+    } finally {
+      update({
+        reconnecting: state.reconnecting.filter((id) => id !== oldId),
+      });
+    }
+  },
+  async saveHost(host: HostInput, id?: string) {
+    const hosts = id
+      ? await api.updateHost({ ...host, id })
+      : await api.addHost(host);
+    update({ hosts });
+  },
+  async removeHost(id: string) {
+    update({ hosts: await api.removeHost(id) });
+    workspace.notify(t('hosts.removed'));
+  },
+  /** Adds the ticked entries. Entries with a problem never go to the back end. */
+  async addImportedHosts(entries: ImportedHost[]) {
+    const usable = entries.filter((entry) => !entry.problem);
+    if (!usable.length) return;
+    update({ hosts: await api.addImportedHosts(usable) });
+    workspace.notify(t('hosts.imported', { count: usable.length }));
+  },
+  clearSshMissing() {
+    update({ sshMissing: false });
   },
   async renameSession(id: string, name: string) {
     try {
@@ -557,6 +651,7 @@ export const workspace = {
       await api.closeSession(id);
       const sessions = state.sessions.filter((s) => s.id !== id);
       latestSessions.delete(id);
+      tabKeys.delete(id);
       if (state.layout > 1) {
         // Later tabs shift left, so the groups stay full from the left.
         const { focus } = closeTab(

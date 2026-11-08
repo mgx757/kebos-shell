@@ -3,7 +3,7 @@ import type { CustomScheme } from './theme';
 
 /** A shell id (`Shell` in src-tauri/src/models.rs). */
 export type Shell =
-  'powershell' | 'cmd' | 'pwsh' | 'git-bash' | `wsl:${string}`;
+  'powershell' | 'cmd' | 'pwsh' | 'git-bash' | `wsl:${string}` | `ssh:${string}`;
 export type Restart = 'never' | 'on-failure';
 /** A permission mode the UI can request (`create_session`). */
 export type Permission = 'user' | 'administrator';
@@ -12,7 +12,8 @@ export type SessionPermission = Permission | 'inherited-administrator';
 export type SessionStatus = 'starting' | 'running' | 'exited';
 export type Containment = 'job' | 'best-effort' | 'wsl-best-effort';
 export type RestartState = 'idle' | 'waiting' | 'gave-up';
-export type Page = 'terminal' | 'sessions' | 'projects' | 'settings' | 'about';
+export type Page =
+  'terminal' | 'sessions' | 'hosts' | 'projects' | 'settings' | 'about';
 export type Layout = 1 | 2 | 4;
 
 export interface Session {
@@ -309,11 +310,53 @@ export const containmentNote = (containment: Containment) =>
 export const loadsProfile = (shell: Shell) =>
   shell === 'powershell' || shell === 'pwsh';
 export const isWsl = (shell: Shell) => shell.startsWith('wsl:');
+export const isSsh = (shell: Shell) => shell.startsWith('ssh:');
+/** The host id of an `ssh:<id>` shell. */
+export const hostIdOf = (shell: Shell) => shell.slice('ssh:'.length);
+
+/** A saved SSH host (`Host` in src-tauri/src/ssh.rs). */
+export interface Host {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  user: string;
+  identityFile?: string;
+  jumpHost?: string;
+  /** One of the 6 group tints (0–5). */
+  groupColor?: number;
+}
+export type HostInput = Omit<Host, 'id'>;
+
+/** A `Host` entry of ~/.ssh/config (`ImportedHost` in ssh.rs). */
+export interface ImportedHost {
+  alias: string;
+  hostName: string;
+  user: string | null;
+  port: number | null;
+  identityFile: string | null;
+  proxyJump: string | null;
+  /** Why it can't be added as it is; such an entry is shown but never sent. */
+  problem: string | null;
+}
+export interface ConfigImport {
+  hosts: ImportedHost[];
+  notes: string[];
+}
+/** `session-disconnected`: an SSH session ended with exit code 255. */
+export interface DisconnectEvent {
+  id: string;
+  message: string;
+}
+/** An SSH tab that was restored and never connected. */
+export const isNotConnected = (s: Session) =>
+  isSsh(s.shell) && s.status === 'exited' && s.exitCode === null;
 export const shellLabel = (shell: Shell) => {
   if (shell === 'powershell') return 'PowerShell';
   if (shell === 'cmd') return 'Command Prompt';
   if (shell === 'pwsh') return 'PowerShell 7';
   if (shell === 'git-bash') return 'Git Bash';
+  if (isSsh(shell)) return 'SSH';
   return shell.slice('wsl:'.length);
 };
 export const shellDetail = (shell: Shell) => {
@@ -321,6 +364,7 @@ export const shellDetail = (shell: Shell) => {
   if (shell === 'cmd') return t('shells.cmd');
   if (shell === 'pwsh') return t('shells.pwsh');
   if (shell === 'git-bash') return t('shells.gitBash');
+  if (isSsh(shell)) return 'ssh.exe';
   return t('shells.wsl');
 };
 /** What the prompt of a command looks like in this shell. */

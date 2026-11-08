@@ -39,6 +39,7 @@ function useCommands(): Command[] {
     focusedPane,
     settings,
     layout,
+    hosts,
   } = useWorkspace();
   const language = useLanguage();
   return useMemo(() => {
@@ -64,6 +65,20 @@ function useCommands(): Command[] {
 
         run: () => void workspace.createSession(shell.id),
       }));
+
+    for (const host of hosts)
+      commands.push({
+        id: `connect-${host.id}`,
+        label: t('palette.connectTo', { host: host.name }),
+        group: t('palette.groups.session'),
+        run: () => void workspace.connectHost(host.id),
+      });
+    commands.push({
+      id: 'manage-hosts',
+      label: t('palette.manageHosts'),
+      group: t('palette.groups.session'),
+      run: () => workspace.navigate('hosts'),
+    });
 
     if (current)
       commands.push({

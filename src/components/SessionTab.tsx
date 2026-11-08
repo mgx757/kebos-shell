@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { Shield, X } from 'lucide-react';
 import type { Session } from '../types';
+import { hostIdOf, isSsh } from '../types';
 import { useWorkspace, workspace } from '../workspace';
 import { RenameInput, SessionMenu } from './RenameInput';
 import { ShellIcon } from './ui';
@@ -21,7 +22,10 @@ export default function SessionTab({
   selected: boolean;
   inView: boolean;
 }) {
-  const target = useWorkspace().renaming;
+  const { renaming: target, hosts } = useWorkspace();
+  const tint = isSsh(session.shell)
+    ? hosts.find((h) => h.id === hostIdOf(session.shell))?.groupColor
+    : undefined;
   const renaming = target?.id === session.id && target.where === 'tab';
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 
@@ -79,7 +83,7 @@ export default function SessionTab({
         }
       }}
     >
-      <ShellIcon small shell={session.shell} />
+      <ShellIcon small shell={session.shell} tint={tint} />
       <CommandMark session={session} />
       {renaming ? (
         <RenameInput session={session} className="tab-rename" />
