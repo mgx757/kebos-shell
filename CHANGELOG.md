@@ -2,6 +2,32 @@
 
 Built from the verification records in `docs/`. Newest first.
 
+## 1.4.0
+
+Tab groups, GPU usage in the status bar, and a terminal that recovers when its output stops.
+
+- **English by default.** The app starts in English. Choose Arabic or the Windows language in Settings (Language / اللغة); the choice applies at once.
+- **Terminal stall recovery.** If a terminal stops drawing output while its shell keeps running, the app now notices after 5 seconds, releases the shell so it is never held, and shows "Output stopped" with a **Reset terminal** button. Reset redraws the session from its history; the session keeps running. The stall is logged once in diagnostics.
+- **Tab groups.** In 2 and 4 panel layouts, tabs form groups the size of the layout. Each group has a numbered, tinted chip. Only the shown group is expanded; the others collapse to a chip with a count. Click a tab or chip to show its group, or use "Go to tab group N" in the palette.
+- **GPU usage in the status bar.** Shows the busiest adapter's usage and dedicated memory; other adapters are named in the tooltip. It is hidden when Windows reports no GPU counters.
+- **Update notice.** The app checks for updates 15 seconds after start and then every hour, and shows a banner with Update now, What's new and Later. Nothing is installed without asking.
+- **Side rail opens on hover.** The rail stays icons only and opens over the content when you hover it or focus inside it. This replaces the 1.3 collapse button.
+- **Coloured prompt.** The default PowerShell and Command Prompt prompts show the path in amber. A custom prompt is left alone. Turn it off with "Coloured prompt".
+- **GPU rendering is still experimental and off by default.** Its setting note again says it may stop output under heavy load.
+
+### الإصدار 1.4.0
+
+مجموعات التبويبات، واستخدام وحدة الرسوميات في شريط الحالة، وطرفية تتعافى عند توقف مخرجاتها.
+
+- **الإنجليزية افتراضيًا.** يبدأ التطبيق بالإنجليزية. اختر العربية أو لغة ويندوز من الإعدادات (Language / اللغة)؛ ويُطبَّق الاختيار فورًا.
+- **التعافي من توقف الطرفية.** إذا توقفت طرفية عن عرض المخرجات بينما يواصل الصدفة عملها، يلاحظ التطبيق ذلك بعد 5 ثوانٍ، ويحرر الصدفة كي لا تبقى معلّقة، ويعرض «Output stopped» مع زر **Reset terminal**. تعيد إعادة التعيين رسم الجلسة من سجلها وتبقى الجلسة تعمل. يُسجَّل التوقف مرة واحدة في التشخيص.
+- **مجموعات التبويبات.** في تخطيطات اللوحتين والأربع لوحات تتكوّن المجموعات بحجم التخطيط. لكل مجموعة شارة مرقّمة ملوّنة. تُفتح المجموعة المعروضة فقط وتُطوى البقية إلى شارة مع العدد. انقر تبويبًا أو شارة لعرض مجموعته، أو استخدم «Go to tab group N» من لوحة الأوامر.
+- **استخدام وحدة الرسوميات في شريط الحالة.** يعرض استخدام أنشط بطاقة وذاكرتها المخصصة، وتُذكر البطاقات الأخرى في التلميح. يُخفى إذا لم يوفّر ويندوز عدّادات وحدة الرسوميات.
+- **إشعار التحديث.** يفحص التطبيق التحديثات بعد 15 ثانية من التشغيل ثم كل ساعة، ويعرض شريطًا فيه Update now وWhat's new وLater. لا يُثبَّت شيء دون سؤالك.
+- **الشريط الجانبي يُفتح بالتمرير.** يبقى الشريط أيقونات فقط ويُفتح فوق المحتوى عند تمرير المؤشر عليه أو التركيز داخله. يحل هذا محل زر الطي في 1.3.
+- **موجّه أوامر ملوّن.** يعرض موجّها PowerShell وCommand Prompt الافتراضيان المسار بالكهرماني. يُترك الموجّه المخصص كما هو. يمكن إيقافه بخيار «Coloured prompt».
+- **العرض بتسريع وحدة الرسوميات ما زال تجريبيًا ومعطّلًا افتراضيًا.** وتقول ملاحظته مجددًا إنه قد يوقف المخرجات تحت الحمل الثقيل.
+
 ## 1.3.0
 
 Arabic, light theme, and a clearer view of what each terminal is doing.

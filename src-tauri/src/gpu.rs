@@ -329,7 +329,9 @@ mod windows_impl {
                 .iter()
                 .position(|&unit| unit == 0)
                 .unwrap_or(desc.Description.len());
-            let name = String::from_utf16_lossy(&desc.Description[..len]).trim().to_owned();
+            let name = String::from_utf16_lossy(&desc.Description[..len])
+                .trim()
+                .to_owned();
             found.insert(
                 luid_key(desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart),
                 Adapter {
@@ -463,14 +465,35 @@ mod tests {
     #[test]
     fn engines_sum_per_type_and_take_the_busiest_type() {
         let samples = [
-            ("pid_100_luid_0x00000000_0x0000D1A5_phys_0_eng_0_engtype_3D", 20.0),
-            ("pid_200_luid_0x00000000_0x0000D1A5_phys_0_eng_0_engtype_3D", 15.5),
-            ("pid_200_luid_0x00000000_0x0000D1A5_phys_0_eng_3_engtype_Video Decode", 30.0),
-            ("pid_300_luid_0x00000000_0x0000D1A5_phys_0_eng_5_engtype_Copy", 4.0),
-            ("pid_300_luid_0x00000000_0x0000E2B7_phys_0_eng_0_engtype_3D", 7.0),
-            ("pid_400_luid_0x00000000_0x0000E2B7_phys_0_eng_0_engtype_3D", 2.0),
+            (
+                "pid_100_luid_0x00000000_0x0000D1A5_phys_0_eng_0_engtype_3D",
+                20.0,
+            ),
+            (
+                "pid_200_luid_0x00000000_0x0000D1A5_phys_0_eng_0_engtype_3D",
+                15.5,
+            ),
+            (
+                "pid_200_luid_0x00000000_0x0000D1A5_phys_0_eng_3_engtype_Video Decode",
+                30.0,
+            ),
+            (
+                "pid_300_luid_0x00000000_0x0000D1A5_phys_0_eng_5_engtype_Copy",
+                4.0,
+            ),
+            (
+                "pid_300_luid_0x00000000_0x0000E2B7_phys_0_eng_0_engtype_3D",
+                7.0,
+            ),
+            (
+                "pid_400_luid_0x00000000_0x0000E2B7_phys_0_eng_0_engtype_3D",
+                2.0,
+            ),
             ("_Total", 99.0),
-            ("pid_500_luid_0x00000000_0x0000E2B7_phys_0_eng_0_engtype_3D", f64::NAN),
+            (
+                "pid_500_luid_0x00000000_0x0000E2B7_phys_0_eng_0_engtype_3D",
+                f64::NAN,
+            ),
         ];
         let result = aggregate_engines(samples);
         assert_eq!(result.len(), 2);
@@ -481,8 +504,14 @@ mod tests {
     #[test]
     fn engine_sums_are_capped_at_100() {
         let samples = [
-            ("pid_1_luid_0x00000000_0x0000D1A5_phys_0_eng_0_engtype_3D", 80.0),
-            ("pid_2_luid_0x00000000_0x0000D1A5_phys_0_eng_0_engtype_3D", 60.0),
+            (
+                "pid_1_luid_0x00000000_0x0000D1A5_phys_0_eng_0_engtype_3D",
+                80.0,
+            ),
+            (
+                "pid_2_luid_0x00000000_0x0000D1A5_phys_0_eng_0_engtype_3D",
+                60.0,
+            ),
         ];
         assert_eq!(aggregate_engines(samples)[NVIDIA], 100.0);
     }
@@ -557,6 +586,8 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
         let share = busy.as_secs_f64() / wall.elapsed().as_secs_f64() * 100.0;
-        println!("GPU sampler: {busy:?} busy over 15 samples ({share:.2}% of one core); last {last:?}");
+        println!(
+            "GPU sampler: {busy:?} busy over 15 samples ({share:.2}% of one core); last {last:?}"
+        );
     }
 }

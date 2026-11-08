@@ -1,0 +1,54 @@
+{
+  "ui": {
+    "date": "2026-11-08T19:10:52.004Z",
+    "bench": "ui-flood",
+    "payloadMiB": 100,
+    "renderMs": 32940.59999999404,
+    "maxFrameGapMs": 33.100000000000364,
+    "frames": 1977,
+    "appPeakWorkingSetMiB": 47.84375,
+    "treePeakWorkingSetMiB": 901.875,
+    "appCpuPercent": 10.216814249989751,
+    "treeCpuPercent": 40.731139568728736,
+    "cpus": 6,
+    "runs": 3,
+    "samples": [
+      {
+        "bench": "ui-flood",
+        "payloadMiB": 100,
+        "renderMs": 27258,
+        "maxFrameGapMs": 33.100000000000364,
+        "frames": 1635,
+        "appPeakWorkingSetMiB": 48.5546875,
+        "treePeakWorkingSetMiB": 972.9765625,
+        "appCpuPercent": 12.065972222222223,
+        "treeCpuPercent": 45.38966049382716,
+        "cpus": 6
+      },
+      {
+        "bench": "ui-flood",
+        "payloadMiB": 100,
+        "renderMs": 32940.59999999404,
+        "maxFrameGapMs": 17.299999999999272,
+        "frames": 1977,
+        "appPeakWorkingSetMiB": 46.55859375,
+        "treePeakWorkingSetMiB": 893.5625,
+        "appCpuPercent": 10.216814249989751,
+        "treeCpuPercent": 40.731139568728736,
+        "cpus": 6
+      },
+      {
+        "bench": "ui-flood",
+        "payloadMiB": 100,
+        "renderMs": 61657.19999998808,
+        "maxFrameGapMs": 401.59999999999854,
+        "frames": 3673,
+        "appPeakWorkingSetMiB": 47.84375,
+        "treePeakWorkingSetMiB": 901.875,
+        "appCpuPercent": 6.189394802671919,
+        "treeCpuPercent": 29.327557017044064,
+        "cpus": 6
+      }
+    ]
+  }
+}

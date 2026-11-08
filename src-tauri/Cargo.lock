@@ -2458,7 +2458,7 @@ dependencies = [
 
 [[package]]
 name = "oluza-shell"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "parking_lot",
  "proptest",

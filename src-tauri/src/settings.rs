@@ -529,12 +529,20 @@ mod tests {
         let root = folder();
         let file = root.join("settings.json");
         let make = |language: &str| {
-            format!(r#"{{"schemaVersion":11,"settings":{{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"language":"{language}"}}}}"#)
+            format!(
+                r#"{{"schemaVersion":11,"settings":{{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"language":"{language}"}}}}"#
+            )
         };
         fs::write(&file, make("system")).unwrap();
-        assert_eq!(SettingsStore::open(file.clone()).settings.language, Language::En);
+        assert_eq!(
+            SettingsStore::open(file.clone()).settings.language,
+            Language::En
+        );
         fs::write(&file, make("ar")).unwrap();
-        assert_eq!(SettingsStore::open(file.clone()).settings.language, Language::Ar);
+        assert_eq!(
+            SettingsStore::open(file.clone()).settings.language,
+            Language::Ar
+        );
         fs::remove_dir_all(root).unwrap();
         assert_eq!(Settings::default().language, Language::En);
     }

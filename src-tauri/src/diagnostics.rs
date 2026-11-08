@@ -179,7 +179,10 @@ pub fn log_renderer_fallback(reason: &str) {
 
 /// Text from the page, cut short and stripped of control characters.
 pub(crate) fn page_text(text: &str, limit: usize) -> String {
-    text.chars().filter(|c| !c.is_control()).take(limit).collect()
+    text.chars()
+        .filter(|c| !c.is_control())
+        .take(limit)
+        .collect()
 }
 
 /// Stalls logged this run; a page in a loop can't fill the log.

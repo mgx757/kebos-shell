@@ -3273,8 +3273,8 @@ kbd,
   padding: 6px 10px;
   border: 1px solid var(--amber-line);
   border-radius: 6px;
-  background: var(--amber-wash);
-  backdrop-filter: blur(6px);
+  background:
+    linear-gradient(var(--amber-wash), var(--amber-wash)), var(--ink-2);
   color: var(--paper);
   font-size: 12px;
 }

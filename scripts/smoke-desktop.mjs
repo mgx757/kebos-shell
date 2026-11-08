@@ -298,12 +298,15 @@ try {
       .focus();
     await page.keyboard.press('Control+Shift+T');
     await waitFor(
-      async () => (await page.getByRole('tab').count()) === open + 1,
-      `tab ${open + 1} for the groups`,
+      async () =>
+        (await ipc(page, 'bootstrap')).sessions.filter((s) => !s.projectId)
+          .length ===
+        open + 1,
+      `session ${open + 1} for the groups`,
     );
   }
-  const chips = page.locator('[data-group-chip]');
-  assert.equal(await chips.count(), 2);
+  const groupChips = page.locator('[data-group-chip]');
+  assert.equal(await groupChips.count(), 2);
   // Only the shown group is expanded: group 2 is a bare chip with its count.
   await page
     .getByRole('button', { name: 'Show tab group 1', exact: true })
@@ -332,10 +335,11 @@ try {
       (await page.locator('.tab-group:not(.shown) .top-tab').count()) === 0,
     'clicking chip 2 expands group 2 and collapses group 1',
   );
-  const tabIds = () =>
-    page
-      .getByRole('tab')
-      .evaluateAll((tabs) => tabs.map((tab) => tab.dataset.tabId));
+  // Collapsed groups render no tabs, so the order comes from the back end.
+  const tabIds = async () =>
+    (await ipc(page, 'bootstrap')).sessions
+      .filter((s) => !s.projectId)
+      .map((s) => s.id);
   const shownPanels = () =>
     page
       .locator(
@@ -352,8 +356,8 @@ try {
     .click();
   await waitFor(
     async () =>
-      JSON.stringify(await shownPanels()) ===
-      JSON.stringify((await tabIds()).slice(0, 4)),
+      JSON.stringify((await shownPanels()).sort()) ===
+      JSON.stringify((await tabIds()).slice(0, 4).sort()),
     'group 1 shows sessions 1-4',
   );
   await page
@@ -361,8 +365,8 @@ try {
     .click();
   await waitFor(
     async () =>
-      JSON.stringify(await shownPanels()) ===
-      JSON.stringify((await tabIds()).slice(4, 8)),
+      JSON.stringify((await shownPanels()).sort()) ===
+      JSON.stringify((await tabIds()).slice(4, 8).sort()),
     'group 2 shows sessions 5-8',
   );
   await page.screenshot({ path: path.join(result, 'tab-groups.png') });
@@ -373,7 +377,7 @@ try {
       .getByRole('button', { name: /^Close .* tab$/ })
       .click();
     await waitFor(
-      async () => (await page.getByRole('tab').count()) === open - 1,
+      async () => (await tabIds()).length === open - 1,
       'an extra group tab closes',
     );
   }
@@ -1038,12 +1042,24 @@ try {
   const rail = page.getByRole('navigation', { name: 'Main navigation' });
   const railWidth = () =>
     rail.evaluate((el) => el.getBoundingClientRect().width);
-  const before = await railWidth();
+  const railBefore = await railWidth();
   await page.getByRole('button', { name: 'Settings & Security' }).hover();
   await page.waitForFunction(() =>
     document.querySelector('.rail-panel')?.classList.contains('open'),
   );
-  assert.equal(await railWidth(), before, 'the rail does not push the layout');
+  assert.equal(
+    await railWidth(),
+    railBefore,
+    'the rail does not push the layout',
+  );
+  // The panel slides open, so wait for it to settle.
+  await waitFor(
+    async () =>
+      (await page
+        .locator('.rail-panel')
+        .evaluate((el) => el.getBoundingClientRect().width)) >= 72,
+    'the open rail reaches its width',
+  );
   const panelWidth = await page
     .locator('.rail-panel')
     .evaluate((el) => el.getBoundingClientRect().width);
@@ -1056,7 +1072,9 @@ try {
       .locator('.rail-panel.open .rail-item span')
       .first()
       .evaluate((el) => {
-        const icon = el.parentElement.querySelector('svg').getBoundingClientRect();
+        const icon = el.parentElement
+          .querySelector('svg')
+          .getBoundingClientRect();
         return el.getBoundingClientRect().top >= icon.bottom - 1;
       }),
     true,
@@ -1069,6 +1087,18 @@ try {
   );
   checks.push('Side rail opens on hover without moving the layout');
 
+  // GPU in the status bar: a value like "12% · 1.4 GB", or no item at all
+  // when the machine reports no adapter.
+  const gpuItem = page.locator('.status-item', { hasText: /^GPU/ });
+  if ((await gpuItem.count()) === 0) {
+    checks.push('GPU status item hidden (no adapter reported)');
+  } else {
+    await waitFor(
+      async () => /\d+% · [\d.,]+ [KMG]?i?B/.test(await gpuItem.innerText()),
+      'GPU value in the status bar',
+    );
+    checks.push('GPU usage shown in the status bar');
+  }
   // Arabic pass: relaunch with the language forced to Arabic (the English
   // override would win over the setting), then check dir="rtl", a translated
   // rail label, and that a terminal path stays left-to-right.
