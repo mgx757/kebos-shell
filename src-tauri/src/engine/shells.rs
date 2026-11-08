@@ -84,6 +84,21 @@ const CMD_PROMPT: &str = r"$E]9;9;$P$E\";
 /// Git Bash reports POSIX paths, which only it can translate.
 const BASH_PROMPT_COMMAND: &str = r#"printf '\033]9;9;%s\007' "$(cygpath -w "$PWD")""#;
 
+/// cmd's marks around its prompt. cmd has no hook before a command, and no
+/// exit code at the prompt, so the end mark carries none.
+const CMD_MARKS_BEFORE: &str = r"$E]133;D$E\$E]133;A$E\";
+const CMD_MARKS_AFTER: &str = r"$E]133;B$E\";
+/// Picks the user's login shell in WSL. Only bash gets the integration rc file;
+/// any other shell starts as a login shell, as `wsl.exe` would start it.
+const WSL_START: &str = r#"s=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7); [ -n "$s" ] || s=${SHELL:-/bin/sh}; case "$s" in */bash) [ -r "$OLUZA_BASH_RC" ] && exec "$s" --rcfile "$OLUZA_BASH_RC" -i;; esac; exec "$s" -l"#;
+/// Carries the rc file's Windows path into WSL; `/p` translates it there.
+const WSL_RC_VARIABLE: &str = "OLUZA_BASH_RC";
+
+/// One string that PowerShell reads back unchanged.
+fn power_shell_quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
+}
+
 fn power_shell_args(command: Option<&str>, options: &LaunchOptions) -> Vec<String> {
     let mut args: Vec<String> = vec!["-NoLogo".into()];
     if !options.load_profile {
@@ -93,10 +108,21 @@ fn power_shell_args(command: Option<&str>, options: &LaunchOptions) -> Vec<Strin
         args.push("-Command".into());
         args.push(format!("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding; & {{ {command}\n }}; $oluzaCommandSucceeded = $?; if ($null -ne $LASTEXITCODE) {{ exit $LASTEXITCODE }}; if (-not $oluzaCommandSucceeded) {{ exit 1 }}"));
     } else {
+        // After the profile, so the integration wraps the profile's prompt.
+        let integration = options
+            .integration
+            .as_ref()
+            .map(|i| {
+                format!(
+                    "; . {}",
+                    power_shell_quoted(&i.power_shell.to_string_lossy())
+                )
+            })
+            .unwrap_or_default();
         args.extend([
             "-NoExit".into(),
             "-Command".into(),
-            format!("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding; {POWER_SHELL_PROMPT}"),
+            format!("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding; {POWER_SHELL_PROMPT}{integration}"),
         ]);
     }
     args
@@ -127,7 +153,15 @@ pub(super) fn shell_command(
     Ok(match (shell, detected) {
         (Shell::Pwsh, Some(program)) => plain(program, power_shell_args(command, options)),
         (Shell::GitBash, Some(program)) => {
-            let mut args: Vec<String> = vec!["--login".into()];
+            let rc = options.integration.as_ref().filter(|_| command.is_none());
+            let mut args: Vec<String> = match rc {
+                // The rc file reads the login files itself.
+                Some(rc) => vec![
+                    "--rcfile".into(),
+                    rc.bash.to_string_lossy().replace('\\', "/"),
+                ],
+                None => vec!["--login".into()],
+            };
             match command {
                 Some(command) => args.extend(["-c".into(), command.into()]),
                 None => args.push("-i".into()),
@@ -152,10 +186,19 @@ pub(super) fn shell_command(
             // wsl.exe hands the raw text after `--` to a login shell, which would
             // expand anything in double quotes before bash saw it.
             wsl.verbatim = command.map(|command| format!("-- bash -lc {}", posix_quoted(command)));
-            let shared = shared_with_wsl(&wsl.env);
+            let mut shared = shared_with_wsl(&wsl.env);
             wsl.env
                 .retain(|(name, _)| !name.eq_ignore_ascii_case("WSLENV"));
             wsl.env.push((SESSION_MARKER.into(), launch.session.into()));
+            if let Some(rc) = options.integration.as_ref().filter(|_| command.is_none()) {
+                wsl.args
+                    .extend(["--exec".into(), "sh".into(), "-c".into(), WSL_START.into()]);
+                wsl.env.push((
+                    WSL_RC_VARIABLE.into(),
+                    rc.bash.to_string_lossy().into_owned(),
+                ));
+                shared.push_str(&format!(":{WSL_RC_VARIABLE}/p"));
+            }
             wsl.env.push(("WSLENV".into(), shared));
             wsl
         }
@@ -171,8 +214,12 @@ pub(super) fn shell_command(
             let mut cmd = plain(system_executable("cmd.exe"), args);
             if command.is_none() {
                 let prompt = std::env::var("PROMPT").unwrap_or_else(|_| "$P$G".into());
-                cmd.env
-                    .push(("PROMPT".into(), format!("{CMD_PROMPT}{prompt}")));
+                let prompt = if options.integration.is_some() {
+                    format!("{CMD_MARKS_BEFORE}{CMD_PROMPT}{prompt}{CMD_MARKS_AFTER}")
+                } else {
+                    format!("{CMD_PROMPT}{prompt}")
+                };
+                cmd.env.push(("PROMPT".into(), prompt));
             }
             cmd
         }

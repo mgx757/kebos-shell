@@ -15,6 +15,8 @@ import type {
   Stack,
   StackStatus,
   UpdateInfo,
+  CommandState,
+  CommandStateEvent,
 } from './types';
 import {
   SPLIT_EQUAL,
@@ -53,6 +55,36 @@ interface WorkspaceState {
   toast: { message: string; error: boolean } | null;
   /** A newer release the last check found. */
   update: UpdateInfo | null;
+  /** The command mark each session shows; a session with none is idle. */
+  commandStates: Record<string, CommandState>;
+}
+
+/** Running marks wait this long, so quick commands like `ls` don't flicker.
+ * The back end leaves out the end mark of a command shorter than this. */
+const RUNNING_SHOWN_AFTER = 300;
+const runningTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function setCommandMark(id: string, mark: CommandState | null) {
+  const { [id]: _previous, ...rest } = state.commandStates;
+  update({ commandStates: mark ? { ...rest, [id]: mark } : rest });
+}
+
+/** A mark stays until the next command starts. */
+function setCommandState({ id, ...mark }: CommandStateEvent) {
+  clearTimeout(runningTimers.get(id));
+  runningTimers.delete(id);
+  if (mark.state === 'running') {
+    if (state.commandStates[id]) setCommandMark(id, null);
+    runningTimers.set(
+      id,
+      setTimeout(() => {
+        runningTimers.delete(id);
+        setCommandMark(id, mark);
+      }, RUNNING_SHOWN_AFTER),
+    );
+  } else {
+    setCommandMark(id, mark.state === 'idle' ? null : mark);
+  }
 }
 
 function announceUpdate(found: UpdateInfo) {
@@ -94,6 +126,7 @@ let state: WorkspaceState = {
   busyProjects: [],
   toast: null,
   update: null,
+  commandStates: {},
 };
 const listeners = new Set<() => void>();
 const latestSessions = new Map<string, Session>();
@@ -243,6 +276,7 @@ export const workspace = {
           update({ resources: { ...state.resources, ...usage } });
         },
         setStackStatus,
+        setCommandState,
       );
       void api.pendingUpdate().then((found) => {
         if (found) announceUpdate(found);

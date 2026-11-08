@@ -1,8 +1,9 @@
 use super::{
+    command::CommandTracker,
     cwd::CwdParser,
     output::{OutputBuffer, OutputStream},
     shells::{linux_sweep, shell_command, Launch},
-    Engine, EngineEvent, EventSink, ExitEvent, LaunchOptions,
+    CommandEvent, Engine, EngineEvent, EventSink, ExitEvent, LaunchOptions,
 };
 use crate::{
     error::{AppError, AppResult, ErrorCode},
@@ -19,7 +20,7 @@ use std::{
         Arc, Weak,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// Pseudo consoles being closed off-thread (see `Process::drop`), so `shutdown` can
@@ -68,6 +69,7 @@ pub(super) struct Process {
     /// A WSL session's Linux processes have been ended.
     swept: AtomicBool,
     cwd: Mutex<CwdState>,
+    command: Mutex<CommandTracker>,
     log: Option<RunLog>,
     /// How long the shell ran before it joined its job, for diagnostics and benches.
     pub(super) outside_job: Option<Duration>,
@@ -203,6 +205,7 @@ impl Process {
             stop_requested: AtomicBool::new(false),
             swept: AtomicBool::new(false),
             cwd: Mutex::default(),
+            command: Mutex::default(),
             log,
             outside_job: pty.outside_job,
             start: pty.start,
@@ -227,6 +230,7 @@ impl Process {
             stop_requested: AtomicBool::new(false),
             swept: AtomicBool::new(false),
             cwd: Mutex::default(),
+            command: Mutex::default(),
             log: None,
             outside_job: None,
             start: StartPath::Uncontained,
@@ -297,12 +301,32 @@ impl Process {
         }
     }
 
+    fn send_command_state(&self, sink: &EventSink, state: super::CommandState) {
+        sink(EngineEvent::Command(CommandEvent {
+            id: self.id.clone(),
+            state,
+        }));
+    }
+
+    /// Input reached the shell; Enter can start a command in a shell without marks.
+    pub(super) fn input_sent(&self, sink: &EventSink, data: &str) {
+        let state = self.command.lock().input(data, Instant::now());
+        if let Some(state) = state {
+            self.send_command_state(sink, state);
+        }
+    }
+
     /// Stores output and forwards it to the UI.
     pub(super) fn publish(self: &Arc<Self>, sink: &EventSink, bytes: &[u8]) {
         if let Some(log) = &self.log {
             log.write(bytes);
         }
         self.report_cwd(sink, bytes);
+        // Read here, before any buffering, so hidden sessions report too.
+        let states = self.command.lock().output(bytes, Instant::now());
+        for state in states {
+            self.send_command_state(sink, state);
+        }
         let mut output = self.output.lock();
         let chunk = output.push(bytes);
         self.stream.push(chunk.seq, bytes);

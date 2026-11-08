@@ -25,7 +25,8 @@ use std::{
 /// Version 7 added `gpuRendering`, on by default.
 /// Version 8 turned it off by default: with WebGL a session could stall for
 /// seconds, or for good, during a 10-session flood. Older files load with it off.
-pub const SCHEMA_VERSION: u32 = 8;
+/// Version 9 added `commandStatus`; older files load with it on.
+pub const SCHEMA_VERSION: u32 = 9;
 
 const FONT_SIZE: std::ops::RangeInclusive<u32> = 10..=24;
 const SCROLLBACK: std::ops::RangeInclusive<u32> = 1_000..=100_000;
@@ -119,6 +120,9 @@ pub struct Settings {
     /// Draw visible terminals with WebGL.
     #[serde(default)]
     pub gpu_rendering: bool,
+    /// Mark tabs with the status of their command, through shell integration.
+    #[serde(default = "turned_on")]
+    pub command_status: bool,
 }
 
 fn default_scheme() -> String {
@@ -146,6 +150,7 @@ impl Default for Settings {
             terminal_scheme: default_scheme(),
             custom_scheme: None,
             gpu_rendering: false,
+            command_status: true,
         }
     }
 }
@@ -318,7 +323,8 @@ mod tests {
                 "theme": "system",
                 "terminalScheme": "ink",
                 "customScheme": null,
-                "gpuRendering": false
+                "gpuRendering": false,
+                "commandStatus": true
             })
         );
         assert!(!file.exists());
@@ -346,6 +352,7 @@ mod tests {
                 terminal_scheme: "custom".into(),
                 custom_scheme: Some(sample_scheme()),
                 gpu_rendering: false,
+                command_status: false,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -441,7 +448,7 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 8"));
+            .contains("\"schemaVersion\": 9"));
         assert!(store.settings.notifications);
         fs::remove_dir_all(root).unwrap();
     }
@@ -459,7 +466,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
         store.save(store.settings.clone()).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 8"));
+        assert!(saved.contains("\"schemaVersion\": 9"));
         assert!(saved.contains("\"automaticUpdates\": true"));
         fs::remove_dir_all(root).unwrap();
     }
@@ -482,7 +489,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 8"));
+        assert!(saved.contains("\"schemaVersion\": 9"));
         assert!(saved.contains("\"language\": \"en\""));
         assert_eq!(SettingsStore::open(file).settings.language, Language::En);
         fs::remove_dir_all(root).unwrap();
@@ -508,7 +515,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 8"));
+        assert!(saved.contains("\"schemaVersion\": 9"));
         let reopened = SettingsStore::open(file).settings;
         assert_eq!(reopened.theme, Theme::Light);
         assert_eq!(reopened.language, Language::Ar);
@@ -516,7 +523,7 @@ mod tests {
     }
 
     #[test]
-    fn a_version_6_file_loads_with_gpu_rendering_off_and_saves_as_version_8() {
+    fn a_version_6_file_loads_with_gpu_rendering_off_and_saves_as_version_9() {
         let root = folder();
         let file = root.join("settings.json");
         let old = r#"{"schemaVersion":6,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showToolWslDistributions":false,"notifications":true,"automaticUpdates":true,"language":"ar","theme":"light","terminalScheme":"paper","customScheme":null}}"#;
@@ -533,7 +540,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 8"));
+        assert!(saved.contains("\"schemaVersion\": 9"));
         assert!(SettingsStore::open(file).settings.gpu_rendering);
         fs::remove_dir_all(root).unwrap();
     }
@@ -549,6 +556,30 @@ mod tests {
         assert!(!store.settings.gpu_rendering);
         assert_eq!(store.settings.font_size, 15);
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_8_file_loads_with_command_status_on_and_saves_as_version_9() {
+        let root = folder();
+        let file = root.join("settings.json");
+        let old = r#"{"schemaVersion":8,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showToolWslDistributions":false,"notifications":true,"automaticUpdates":true,"language":"ar","theme":"light","terminalScheme":"paper","customScheme":null,"gpuRendering":true}}"#;
+        fs::write(&file, old).unwrap();
+        let mut store = SettingsStore::open(file.clone());
+        assert_eq!(store.load_error, None);
+        assert!(store.settings.command_status);
+        assert!(store.settings.gpu_rendering, "a version 8 choice is kept");
+        assert_eq!(fs::read_to_string(&file).unwrap(), old);
+        store
+            .save(Settings {
+                command_status: false,
+                ..store.settings.clone()
+            })
+            .unwrap();
+        assert!(fs::read_to_string(&file)
+            .unwrap()
+            .contains("\"schemaVersion\": 9"));
+        assert!(!SettingsStore::open(file).settings.command_status);
         fs::remove_dir_all(root).unwrap();
     }
 

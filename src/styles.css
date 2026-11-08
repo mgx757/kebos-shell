@@ -3002,3 +3002,36 @@ kbd,
   height: 1.1em;
   vertical-align: text-bottom;
 }
+
+/* Command status before a session's name (tab and panel header). */
+.command-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.command-running {
+  border: 2px solid var(--amber-line);
+  border-top-color: var(--amber);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+.command-success {
+  color: var(--go);
+}
+.command-failed {
+  color: var(--stop);
+}
+.command-finished {
+  color: var(--paper-3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .command-running {
+    animation: none;
+    width: 8px;
+    height: 8px;
+    border: none;
+    background: var(--amber);
+  }
+}

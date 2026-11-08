@@ -2,7 +2,7 @@
 //! Tauri types, so every command's error paths can be tested directly.
 use crate::{
     alerts::{Alert, Alerts, Host as AlertsHost, ProjectRules},
-    engine::{Engine, EngineEvent, EventSink, FrameSink, LaunchOptions, Notice},
+    engine::{Engine, EngineEvent, EventSink, FrameSink, Integration, LaunchOptions, Notice},
     error::{AppError, AppResult, ErrorCode},
     i18n,
     logs::{LogContents, LogStore, RunLogInfo},
@@ -35,6 +35,8 @@ pub struct AppState {
     /// Shows a notification; set once the window system is up.
     notifier: OnceLock<Notifier>,
     pub resources: Arc<Mutex<ResourceSnapshot>>,
+    /// The shell integration scripts, or `None` if they couldn't be written.
+    integration: Option<Arc<Integration>>,
     diagnostics: PathBuf,
     /// One lock per project, taken around every Start, Stop, Restart, edit and
     /// removal of that project, and by the restart supervisor. Projects never
@@ -45,6 +47,18 @@ pub struct AppState {
     /// This state, for the threads that run stacks.
     this: Weak<AppState>,
     home: String,
+}
+
+/// Writes the shell integration scripts. Without them sessions simply show no
+/// command status.
+fn install_integration(data: &Path) -> Option<Arc<Integration>> {
+    match Integration::install(&data.join("shell-integration")) {
+        Ok(integration) => Some(Arc::new(integration)),
+        Err(error) => {
+            tracing::warn!(error = %error.message, "shell integration not installed");
+            None
+        }
+    }
 }
 
 impl AppState {
@@ -88,6 +102,7 @@ impl AppState {
             logs,
             supervisor: supervisor.clone(),
             resources: Arc::new(Mutex::new(ResourceSnapshot::default())),
+            integration: install_integration(data),
             diagnostics: data.join("diagnostics"),
             project_locks: Mutex::new(HashMap::new()),
             stack_runs: stacks::Runs::default(),
@@ -141,6 +156,11 @@ impl AppState {
             resources: self.resources.lock().clone(),
             shells: self.engine.shells().entries(),
         }
+    }
+
+    /// The integration for a new interactive session, if tabs show command status.
+    fn integration_for(&self, settings: &Settings) -> Option<Arc<Integration>> {
+        self.integration.clone().filter(|_| settings.command_status)
     }
 
     pub fn get_settings(&self) -> Settings {
@@ -204,6 +224,7 @@ impl AppState {
         };
         let options = LaunchOptions {
             load_profile: settings.load_powershell_profile,
+            integration: self.integration_for(&settings),
             ..LaunchOptions::default()
         };
         let mut restored = RestoredLayout {
@@ -269,6 +290,7 @@ impl AppState {
         let directory = directory.unwrap_or_else(|| self.new_session_directory(&settings));
         let options = LaunchOptions {
             load_profile: settings.load_powershell_profile,
+            integration: self.integration_for(&settings),
             ..LaunchOptions::default()
         };
         if security::check_permission(permission)? == Permission::Administrator {

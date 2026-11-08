@@ -108,6 +108,12 @@ export const ar: Messages = {
     close: 'إغلاق تبويب {name}',
     closeSession: 'إغلاق الجلسة',
   },
+  command: {
+    running: 'أمر قيد التشغيل',
+    succeeded: 'نجح الأمر',
+    finished: 'انتهى الأمر',
+    failed: 'فشل الأمر برمز الخروج {code}',
+  },
   rename: {
     label: 'إعادة تسمية {name}',
     menu: 'إعادة تسمية',

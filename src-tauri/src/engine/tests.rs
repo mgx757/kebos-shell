@@ -756,6 +756,57 @@ fn pwsh_uses_the_same_arguments_as_powershell() {
     );
 }
 
+/// Interactive sessions load the fixed scripts by path; project runs never do.
+#[test]
+fn the_integration_is_loaded_by_path_in_interactive_sessions_only() {
+    let detected = every_shell();
+    let integration = Arc::new(Integration {
+        power_shell: r"C:\Users\O'Neil\oluza.ps1".into(),
+        bash: r"C:\Users\O'Neil\oluza.bash".into(),
+    });
+    let options = LaunchOptions {
+        integration: Some(integration),
+        ..LaunchOptions::default()
+    };
+    let with = |shell: &Shell, command: Option<&str>| {
+        shells::shell_command(shell, command, &options, &launch_for(&detected)).unwrap()
+    };
+    let env = |command: &crate::pty::ShellCommand, name: &str| {
+        command
+            .env
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+    };
+    let power_shell = with(&Shell::Powershell, None).args.join(" ");
+    assert!(
+        power_shell.ends_with(r"; . 'C:\Users\O''Neil\oluza.ps1'"),
+        "{power_shell}"
+    );
+    let bash = with(&Shell::GitBash, None).args;
+    assert_eq!(bash, ["--rcfile", "C:/Users/O'Neil/oluza.bash", "-i"]);
+    let cmd = env(&with(&Shell::Cmd, None), "PROMPT").unwrap();
+    assert!(cmd.starts_with(r"$E]133;D$E\$E]133;A$E\$E]9;9;"), "{cmd}");
+    assert!(cmd.ends_with(r"$E]133;B$E\"), "{cmd}");
+    let wsl = with(&Shell::Wsl("Ubuntu".into()), None);
+    assert_eq!(wsl.args[4..7], ["--exec", "sh", "-c"]);
+    assert_eq!(
+        env(&wsl, "OLUZA_BASH_RC").as_deref(),
+        Some(r"C:\Users\O'Neil\oluza.bash")
+    );
+    assert!(env(&wsl, "WSLENV").unwrap().ends_with(":OLUZA_BASH_RC/p"));
+    for shell in [
+        Shell::Powershell,
+        Shell::GitBash,
+        Shell::Cmd,
+        Shell::Wsl("Ubuntu".into()),
+    ] {
+        let run = with(&shell, Some("echo hi"));
+        let line = format!("{} {:?} {:?}", run.args.join(" "), run.verbatim, run.env);
+        assert!(!line.contains("oluza.") && !line.contains("133"), "{line}");
+    }
+}
+
 #[test]
 fn git_bash_starts_where_it_was_asked_to_and_quotes_its_command() {
     let interactive = command_for(&Shell::GitBash, None, false);
@@ -1213,4 +1264,230 @@ fn sessions_can_be_renamed_within_the_limits() {
         ErrorCode::NotFound
     );
     engine.shutdown();
+}
+
+/// An engine that records command states, and options with the integration on.
+fn command_engine() -> (
+    Arc<Engine>,
+    Arc<parking_lot::Mutex<Vec<CommandState>>>,
+    LaunchOptions,
+    std::path::PathBuf,
+) {
+    let states = Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let seen = states.clone();
+    let engine = Engine::new(Arc::new(move |event| {
+        if let EngineEvent::Command(event) = event {
+            seen.lock().push(event.state);
+        }
+    }));
+    let folder = std::env::temp_dir().join(format!("oluza-integration {}", uuid::Uuid::new_v4()));
+    let options = LaunchOptions {
+        integration: Some(Arc::new(Integration::install(&folder).unwrap())),
+        ..LaunchOptions::default()
+    };
+    (engine, states, options, folder)
+}
+
+fn wait_states(
+    states: &parking_lot::Mutex<Vec<CommandState>>,
+    expected: &[CommandState],
+    seconds: u64,
+) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(seconds);
+    loop {
+        let seen = states.lock().clone();
+        if seen == expected {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline && seen.len() <= expected.len(),
+            "states were {seen:?}, wanted {expected:?}"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Lets the read-only scripts be deleted.
+fn remove_integration(folder: &Path) {
+    for file in ["oluza.ps1", "oluza.bash"] {
+        let path = folder.join(file);
+        let _ = std::process::Command::new("attrib")
+            .arg("-R")
+            .arg(&path)
+            .status();
+    }
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+/// Runs `commands` one after another in an integrated session and checks the
+/// states they lead to.
+fn command_states_are_reported(shell: Shell, commands: &[(&str, &[CommandState])]) {
+    let (engine, states, options, folder) = command_engine();
+    if !installed(&engine, &shell) {
+        return;
+    }
+    let root = std::env::temp_dir().to_string_lossy().into_owned();
+    let session = engine
+        .spawn_with(shell, &root, None, None, None, &options)
+        .unwrap();
+    wait_output(&engine, &session.id, "\x1b]133;B", 30);
+    let mut expected = Vec::new();
+    for (command, then) in commands {
+        // The previous prompt is drawn before the next command is typed.
+        let prompts = output_text(&engine, &session.id).matches("133;B").count();
+        engine.write(&session.id, command).unwrap();
+        expected.extend_from_slice(then);
+        wait_states(&states, &expected, 30);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while output_text(&engine, &session.id).matches("133;B").count() <= prompts {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no prompt after {command:?}"
+            );
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+    engine.shutdown();
+    remove_integration(&folder);
+}
+
+const RUN: CommandState = CommandState::Running;
+
+fn power_shell_command_states(shell: Shell) {
+    command_states_are_reported(
+        shell,
+        &[
+            (
+                "Start-Sleep 2\r",
+                &[RUN, CommandState::Success { code: Some(0) }],
+            ),
+            (
+                "Start-Sleep -Milliseconds 400; cmd /c exit 3\r",
+                &[RUN, CommandState::Failed { code: 3 }],
+            ),
+            (
+                "Start-Sleep -Milliseconds 400; Get-Item C:\\no-such-oluza-file\r",
+                &[RUN, CommandState::Failed { code: 1 }],
+            ),
+            ("cmd /c exit 3\r", &[RUN, CommandState::Idle]),
+            // An empty line is not a command.
+            ("\r", &[]),
+        ],
+    );
+}
+
+#[test]
+fn powershell_reports_command_states() {
+    power_shell_command_states(Shell::Powershell);
+}
+
+#[test]
+fn pwsh_reports_command_states() {
+    power_shell_command_states(Shell::Pwsh);
+}
+
+#[test]
+fn cmd_reports_command_states_without_exit_codes() {
+    command_states_are_reported(
+        Shell::Cmd,
+        &[(
+            "ping -n 2 127.0.0.1 >nul\r",
+            &[RUN, CommandState::Success { code: None }],
+        )],
+    );
+}
+
+#[test]
+fn git_bash_reports_command_states() {
+    command_states_are_reported(
+        Shell::GitBash,
+        &[
+            ("sleep 1\r", &[RUN, CommandState::Success { code: Some(0) }]),
+            (
+                "sleep 1; (exit 4)\r",
+                &[RUN, CommandState::Failed { code: 4 }],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn wsl_bash_reports_command_states() {
+    command_states_are_reported(
+        Shell::Wsl("Ubuntu".into()),
+        &[(
+            "sleep 1; (exit 4)\r",
+            &[RUN, CommandState::Failed { code: 4 }],
+        )],
+    );
+}
+
+/// Output without escape sequences, as the screen shows it.
+fn visible(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\x1b' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('[') => {
+                for c in chars.by_ref() {
+                    if ('@'..='~').contains(&c) {
+                        break;
+                    }
+                }
+            }
+            Some(']') => {
+                while let Some(c) = chars.next() {
+                    if c == '\x07' || (c == '\x1b' && chars.next_if_eq(&'\\').is_some()) {
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The integration adds marks only: the prompt reads exactly as before.
+#[test]
+fn the_power_shell_prompt_text_is_unchanged() {
+    let (engine, _, options, folder) = command_engine();
+    let root = std::env::temp_dir().to_string_lossy().into_owned();
+    let prompt = format!("PS {}> ", root.trim_end_matches('\\'));
+    let plain = engine
+        .spawn_with(
+            Shell::Powershell,
+            &root,
+            None,
+            None,
+            None,
+            &LaunchOptions::default(),
+        )
+        .unwrap();
+    let marked = engine
+        .spawn_with(Shell::Powershell, &root, None, None, None, &options)
+        .unwrap();
+    wait_output(&engine, &marked.id, "\x1b]133;B", 30);
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while !visible(&output_text(&engine, &plain.id)).contains(&prompt) {
+        assert!(std::time::Instant::now() < deadline, "no plain prompt");
+        thread::sleep(Duration::from_millis(50));
+    }
+    let raw = output_text(&engine, &marked.id);
+    let start = raw.rfind("\x1b]133;A\x07").unwrap() + "\x1b]133;A\x07".len();
+    let end = start + raw[start..].find("\x1b]133;B\x07").unwrap();
+    assert_eq!(
+        visible(&raw[start..end]).trim_start_matches(['\r', '\n']),
+        prompt
+    );
+    assert!(
+        !visible(&raw).contains("133"),
+        "a mark leaked into the text"
+    );
+    engine.shutdown();
+    remove_integration(&folder);
 }

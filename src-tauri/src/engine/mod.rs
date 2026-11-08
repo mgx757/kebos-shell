@@ -4,7 +4,9 @@
 #[cfg(test)]
 #[cfg(windows)]
 mod bench;
+mod command;
 mod cwd;
+mod integration;
 mod output;
 mod process;
 mod shells;
@@ -16,6 +18,8 @@ use crate::error::{AppError, AppResult, ErrorCode};
 use crate::logs::LogStore;
 #[cfg(test)]
 use crate::models::OutputSnapshot;
+pub use command::CommandState;
+pub use integration::Integration;
 pub use output::FrameSink;
 
 use crate::history::History;
@@ -57,6 +61,15 @@ pub enum EngineEvent {
     Changed(SessionInfo),
     /// A message for the user that isn't tied to a command they are waiting on.
     Notice(Notice),
+    /// The status of a session's current or last command (`session-command-state`).
+    Command(CommandEvent),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CommandEvent {
+    pub id: String,
+    #[serde(flatten)]
+    pub state: CommandState,
 }
 
 /// A notice as a code and its values; the frontend words it in the interface
@@ -77,6 +90,9 @@ pub struct LaunchOptions {
     pub env: Vec<(String, String)>,
     /// Values to mask in this session's saved log.
     pub secrets: Vec<String>,
+    /// The shell integration scripts, when tabs show command status. Used by
+    /// interactive sessions only.
+    pub integration: Option<Arc<Integration>>,
 }
 
 pub struct TreeUsage {
@@ -551,7 +567,10 @@ impl Engine {
                 "Input exceeds 1 MiB. Paste a smaller selection.",
             ));
         }
-        self.process(id)?.write(data)
+        let process = self.process(id)?;
+        process.write(data)?;
+        process.input_sent(&self.sink, data);
+        Ok(())
     }
 
     pub fn resize(&self, id: &str, cols: u16, rows: u16) -> AppResult<()> {

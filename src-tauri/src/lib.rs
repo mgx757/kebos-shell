@@ -431,6 +431,9 @@ pub fn run() {
                     EngineEvent::Notice(text) => {
                         let _ = handle.emit_to("main", "notice", text);
                     }
+                    EngineEvent::Command(state) => {
+                        let _ = handle.emit_to("main", "session-command-state", state);
+                    }
                     EngineEvent::Output(_) => {}
                 }),
             )

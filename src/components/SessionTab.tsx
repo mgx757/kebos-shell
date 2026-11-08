@@ -5,6 +5,7 @@ import type { Session } from '../types';
 import { useWorkspace, workspace } from '../workspace';
 import { RenameInput, SessionMenu } from './RenameInput';
 import { ShellIcon } from './ui';
+import CommandMark from './CommandMark';
 import { t } from '../i18n';
 
 /** Further than this and a press on a tab is a drag, not a click. */
@@ -79,6 +80,7 @@ export default function SessionTab({
       }}
     >
       <ShellIcon small shell={session.shell} />
+      <CommandMark session={session} />
       {renaming ? (
         <RenameInput session={session} className="tab-rename" />
       ) : (

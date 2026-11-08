@@ -16,6 +16,7 @@ const ACK_EVERY_BYTES = 256 * 1024;
 import { RenameInput, SessionMenu } from './RenameInput';
 import SearchBar from './SearchBar';
 import { IconButton, ShellIcon } from './ui';
+import CommandMark from './CommandMark';
 import { t } from '../i18n';
 import { activeScheme, xtermTheme } from '../theme';
 import { enableWebgl } from '../renderer';
@@ -305,6 +306,7 @@ export default function TerminalView({
             }}
           >
             <ShellIcon small shell={session.shell} />
+            <CommandMark session={session} />
             {renamingHere ? (
               <RenameInput session={session} className="panel-rename" />
             ) : (

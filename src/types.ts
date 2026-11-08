@@ -231,6 +231,8 @@ export interface Settings {
   terminalScheme: string;
   customScheme: CustomScheme | null;
   gpuRendering: boolean;
+  /** Mark tabs with their command's status, through shell integration. */
+  commandStatus: boolean;
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
@@ -252,7 +254,16 @@ export const defaultSettings: Settings = {
   terminalScheme: 'ink',
   customScheme: null,
   gpuRendering: false,
+  commandStatus: true,
 };
+/** A session's command, from `session-command-state`. `code` is missing in
+ * shells that can't report one (cmd). */
+export type CommandState =
+  | { state: 'idle' }
+  | { state: 'running' }
+  | { state: 'success'; code: number | null }
+  | { state: 'failed'; code: number };
+export type CommandStateEvent = CommandState & { id: string };
 /** One shell the back end looked for. */
 export interface ShellEntry {
   id: Shell;

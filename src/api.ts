@@ -20,6 +20,7 @@ import type {
   Permission,
   Stack,
   StackStatus,
+  CommandStateEvent,
   UpdateInfo,
   Notice,
 } from './types';
@@ -160,6 +161,7 @@ export async function connectEvents(
   onUpdate: (update: UpdateInfo) => void,
   onSystem: (usage: SystemUsage) => void,
   onStack: (status: StackStatus) => void,
+  onCommand: (event: CommandStateEvent) => void,
 ) {
   const subscriptions = await Promise.allSettled([
     listen<Session>('session-changed', ({ payload }) => onSession(payload)),
@@ -170,6 +172,9 @@ export async function connectEvents(
     listen<UpdateInfo>('update-available', ({ payload }) => onUpdate(payload)),
     listen<SystemUsage>('system-usage', ({ payload }) => onSystem(payload)),
     listen<StackStatus>('stack-changed', ({ payload }) => onStack(payload)),
+    listen<CommandStateEvent>('session-command-state', ({ payload }) =>
+      onCommand(payload),
+    ),
   ]);
   // The back end samples projects every 2 s and global CPU and memory every
   // 1 s while the window is visible, and every 10 s while it is hidden.

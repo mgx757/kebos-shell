@@ -147,6 +147,36 @@ try {
   checks.push(
     'Native PowerShell input/output through Tauri IPC and xterm keyboard',
   );
+  // Command status on the tab: a ring while Start-Sleep runs, then a check;
+  // a failing command shows a cross with its exit code.
+  const tabMark = (state) =>
+    page.locator(`[data-tab-id="${first.id}"] [data-command-state="${state}"]`);
+  await ipc(page, 'write_terminal', { id: first.id, data: 'Start-Sleep 2\r' });
+  await waitFor(
+    async () => (await tabMark('running').count()) === 1,
+    'running mark on the tab',
+  );
+  await waitFor(
+    async () =>
+      (await tabMark('success')
+        .getAttribute('aria-label')
+        .catch(() => '')) === 'Command succeeded',
+    'success mark on the tab',
+  );
+  await ipc(page, 'write_terminal', {
+    id: first.id,
+    data: 'Start-Sleep -Milliseconds 500; cmd /c exit 3\r',
+  });
+  await waitFor(
+    async () =>
+      (await tabMark('failed')
+        .getAttribute('aria-label')
+        .catch(() => '')) === 'Command failed with exit code 3',
+    'failure mark with exit code 3 on the tab',
+  );
+  checks.push(
+    'Command status marks on the tab (running, success, exit code 3)',
+  );
   // A 5 MiB burst streams through the output channel and its last line shows
   // in the visible terminal.
   await ipc(page, 'write_terminal', {

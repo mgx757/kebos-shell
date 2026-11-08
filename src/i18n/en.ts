@@ -99,6 +99,12 @@ export const en = {
     close: 'Close {name} tab',
     closeSession: 'Close session',
   },
+  command: {
+    running: 'Command running',
+    succeeded: 'Command succeeded',
+    finished: 'Command finished',
+    failed: 'Command failed with exit code {code}',
+  },
   rename: {
     label: 'Rename {name}',
     menu: 'Rename',
