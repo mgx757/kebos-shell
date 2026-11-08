@@ -22,7 +22,8 @@ use std::{
 /// Version 5 added `language`; older files load with `system`.
 /// Version 6 added `theme`, `terminalScheme` and `customScheme`; older files load
 /// with `system`, `ink` and no imported scheme.
-pub const SCHEMA_VERSION: u32 = 6;
+/// Version 7 added `gpuRendering`; older files load with it on.
+pub const SCHEMA_VERSION: u32 = 7;
 
 const FONT_SIZE: std::ops::RangeInclusive<u32> = 10..=24;
 const SCROLLBACK: std::ops::RangeInclusive<u32> = 1_000..=100_000;
@@ -61,9 +62,7 @@ const BUILT_IN_SCHEMES: [&str; 6] = [
 ];
 
 fn is_hex_colour(text: &str) -> bool {
-    text.len() == 7
-        && text.starts_with('#')
-        && text[1..].bytes().all(|b| b.is_ascii_hexdigit())
+    text.len() == 7 && text.starts_with('#') && text[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 fn validate_scheme(scheme: &CustomScheme) -> AppResult<()> {
@@ -115,6 +114,9 @@ pub struct Settings {
     pub terminal_scheme: String,
     #[serde(default)]
     pub custom_scheme: Option<CustomScheme>,
+    /// Draw visible terminals with WebGL.
+    #[serde(default = "turned_on")]
+    pub gpu_rendering: bool,
 }
 
 fn default_scheme() -> String {
@@ -141,6 +143,7 @@ impl Default for Settings {
             theme: Theme::System,
             terminal_scheme: default_scheme(),
             custom_scheme: None,
+            gpu_rendering: true,
         }
     }
 }
@@ -309,7 +312,8 @@ mod tests {
                 "language": "system",
                 "theme": "system",
                 "terminalScheme": "ink",
-                "customScheme": null
+                "customScheme": null,
+                "gpuRendering": true
             })
         );
         assert!(!file.exists());
@@ -336,6 +340,7 @@ mod tests {
                 theme: Theme::Light,
                 terminal_scheme: "custom".into(),
                 custom_scheme: Some(sample_scheme()),
+                gpu_rendering: false,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -431,7 +436,7 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 6"));
+            .contains("\"schemaVersion\": 7"));
         assert!(store.settings.notifications);
         fs::remove_dir_all(root).unwrap();
     }
@@ -449,7 +454,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
         store.save(store.settings.clone()).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 6"));
+        assert!(saved.contains("\"schemaVersion\": 7"));
         assert!(saved.contains("\"automaticUpdates\": true"));
         fs::remove_dir_all(root).unwrap();
     }
@@ -472,7 +477,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 6"));
+        assert!(saved.contains("\"schemaVersion\": 7"));
         assert!(saved.contains("\"language\": \"en\""));
         assert_eq!(SettingsStore::open(file).settings.language, Language::En);
         fs::remove_dir_all(root).unwrap();
@@ -498,10 +503,33 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 6"));
+        assert!(saved.contains("\"schemaVersion\": 7"));
         let reopened = SettingsStore::open(file).settings;
         assert_eq!(reopened.theme, Theme::Light);
         assert_eq!(reopened.language, Language::Ar);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_6_file_loads_with_gpu_rendering_on_and_saves_as_version_7() {
+        let root = folder();
+        let file = root.join("settings.json");
+        let old = r#"{"schemaVersion":6,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showToolWslDistributions":false,"notifications":true,"automaticUpdates":true,"language":"ar","theme":"light","terminalScheme":"paper","customScheme":null}}"#;
+        fs::write(&file, old).unwrap();
+        let mut store = SettingsStore::open(file.clone());
+        assert_eq!(store.load_error, None);
+        assert!(store.settings.gpu_rendering);
+        assert_eq!(store.settings.terminal_scheme, "paper");
+        assert_eq!(fs::read_to_string(&file).unwrap(), old);
+        store
+            .save(Settings {
+                gpu_rendering: false,
+                ..store.settings.clone()
+            })
+            .unwrap();
+        let saved = fs::read_to_string(&file).unwrap();
+        assert!(saved.contains("\"schemaVersion\": 7"));
+        assert!(!SettingsStore::open(file).settings.gpu_rendering);
         fs::remove_dir_all(root).unwrap();
     }
 

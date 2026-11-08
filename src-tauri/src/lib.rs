@@ -297,6 +297,12 @@ async fn open_diagnostics_folder(state: AppHandleState<'_>) -> AppResult<()> {
     .await
 }
 
+/// Records, once, that WebGL failed and terminals use the DOM renderer.
+#[tauri::command]
+fn log_renderer_fallback(reason: String) {
+    diagnostics::log_renderer_fallback(&reason);
+}
+
 /// Opens a terminal link. There is no opener capability: this one command is
 /// the only way out, and it takes http and https only.
 #[tauri::command]
@@ -500,6 +506,7 @@ pub fn run() {
             read_project_log,
             open_project_log_folder,
             open_diagnostics_folder,
+            log_renderer_fallback,
             open_url,
             check_for_updates,
             pending_update,

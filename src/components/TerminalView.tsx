@@ -18,6 +18,7 @@ import SearchBar from './SearchBar';
 import { IconButton, ShellIcon } from './ui';
 import { t } from '../i18n';
 import { activeScheme, xtermTheme } from '../theme';
+import { enableWebgl } from '../renderer';
 
 interface Props {
   session: Session;
@@ -53,7 +54,8 @@ export default function TerminalView({
   note,
 }: Props) {
   const { settings, searching } = useWorkspace();
-  const { fontSize, scrollback, terminalScheme, customScheme } = settings;
+  const { fontSize, scrollback, terminalScheme, customScheme, gpuRendering } =
+    settings;
   const [search, setSearch] = useState<SearchAddon | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
@@ -256,6 +258,13 @@ export default function TerminalView({
     term.options.scrollback = scrollback;
     fitRef.current?.();
   }, [fontSize, scrollback]);
+
+  // WebGL only while the panel is visible, so hidden sessions hold no context.
+  useEffect(() => {
+    const term = terminalRef.current;
+    if (!term || !shown || !gpuRendering) return;
+    return enableWebgl(term) ?? undefined;
+  }, [shown, gpuRendering, id, readOnly, copy, replay]);
 
   useEffect(() => {
     if (shown) {

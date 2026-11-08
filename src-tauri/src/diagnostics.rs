@@ -161,6 +161,26 @@ fn install_panic_hook() {
     }));
 }
 
+static RENDERER_FALLBACK_LOGGED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Notes, once per run, that terminals fell back to the DOM renderer. `reason`
+/// comes from the page, so it is cut short and stripped of control characters.
+pub fn log_renderer_fallback(reason: &str) {
+    if RENDERER_FALLBACK_LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let reason: String = reason
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(120)
+        .collect();
+    tracing::warn!(
+        reason,
+        "terminal renderer: WebGL unavailable, using the DOM renderer"
+    );
+}
+
 /// Logs what the app started as: version, Windows build and elevation.
 pub fn log_start() {
     tracing::info!(

@@ -1,16 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SearchAddon, ISearchOptions } from '@xterm/addon-search';
+import { activeScheme, searchDecorations } from '../theme';
+import { useWorkspace } from '../workspace';
 import { CaseSensitive, ChevronDown, ChevronUp, X } from 'lucide-react';
 import { IconButton } from './ui';
 import { t } from '../i18n';
-
-/** Amber marks the current match; the rest stay quiet. */
-const DECORATIONS: ISearchOptions['decorations'] = {
-  matchBackground: '#3A3324',
-  matchOverviewRuler: '#7F7A71',
-  activeMatchBackground: '#FFB020',
-  activeMatchColorOverviewRuler: '#FFB020',
-};
 
 export default function SearchBar({
   search,
@@ -23,7 +17,12 @@ export default function SearchBar({
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [found, setFound] = useState({ index: -1, count: 0 });
   const input = useRef<HTMLInputElement>(null);
-  const options: ISearchOptions = { caseSensitive, decorations: DECORATIONS };
+  // Colours come from the terminal's scheme, so they stay readable in all of them.
+  const { terminalScheme, customScheme } = useWorkspace().settings;
+  const decorations = searchDecorations(
+    activeScheme({ terminalScheme, customScheme }),
+  );
+  const options: ISearchOptions = { caseSensitive, decorations };
 
   useEffect(() => {
     input.current?.focus();

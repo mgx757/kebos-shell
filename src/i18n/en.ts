@@ -352,6 +352,9 @@ export const en = {
       notifications: 'Notifications',
       notificationsNote:
         'Show Windows notifications for project alerts. Each project sets its own rules.',
+      gpu: 'GPU-accelerated rendering',
+      gpuNote:
+        'Draw visible terminals with the graphics card for smoother output. Turn it off if text looks wrong.',
     },
     permissions: {
       title: 'Session permissions',

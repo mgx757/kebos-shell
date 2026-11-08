@@ -35,7 +35,7 @@ function scheme(
   return { name: '', background, foreground, cursor, selection, ansi };
 }
 
-const builtIn: Record<BuiltInSchemeId, CustomScheme> = {
+export const builtIn: Record<BuiltInSchemeId, CustomScheme> = {
   ink: scheme('#07080b', '#e9e4da', '#ffb020', '#4a3a1a', [
     '#1b1f28', '#ff7a68', '#93d79a', '#ffc657', '#86acff', '#d6a2ff', '#74d4cf', '#e9e4da',
     '#77726a', '#ffa193', '#b5e8b9', '#ffdb8f', '#afc8ff', '#e6c4ff', '#a0e8e4', '#ffffff',
@@ -163,6 +163,78 @@ export function xtermTheme(s: CustomScheme): ITheme {
     brightMagenta,
     brightCyan,
     brightWhite,
+  };
+}
+
+type Rgb = [number, number, number];
+
+const rgb = (colour: string): Rgb => [
+  parseInt(colour.slice(1, 3), 16),
+  parseInt(colour.slice(3, 5), 16),
+  parseInt(colour.slice(5, 7), 16),
+];
+
+/** `from` moved `amount` (0 to 1) of the way towards `to`, as `#rrggbb`. */
+function mix(from: string, to: string, amount: number): string {
+  const a = rgb(from);
+  const b = rgb(to);
+  return `#${a
+    .map((value, i) =>
+      Math.round(value + (b[i] - value) * amount)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`;
+}
+
+function luminance(colour: string): number {
+  const [r, g, b] = rgb(colour).map((value) => {
+    const c = value / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG contrast ratio of two `#rrggbb` colours, 1 to 21. */
+export function contrastRatio(a: string, b: string): number {
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+/** Text must stay at least this readable on a highlight (WCAG AA). */
+const READABLE = 4.5;
+
+/**
+ * What a scheme's text needs on a highlight: AA, or for a scheme whose own
+ * text is softer than that (Solarized), 90% of what it has on its background.
+ */
+export const readableOn = (s: CustomScheme) =>
+  Math.min(READABLE, contrastRatio(s.foreground, s.background) * 0.9);
+
+/**
+ * Search highlights for a scheme. The search addon cannot recolour the text
+ * under a match, so the fill only tints the scheme's own background, far enough
+ * to see but never so far that the foreground stops being readable; a border in
+ * the accent colour carries the rest. The current match is tinted more strongly
+ * than the others, as far as readable text allows.
+ */
+export function searchDecorations(s: CustomScheme) {
+  const accent =
+    contrastRatio(s.cursor, s.background) >= 3 ? s.cursor : s.foreground;
+  let strength = 0.6;
+  while (
+    strength > 0.1 &&
+    contrastRatio(s.foreground, mix(s.background, accent, strength)) <
+      readableOn(s)
+  )
+    strength -= 0.05;
+  return {
+    matchBackground: mix(s.background, accent, strength / 2),
+    matchBorder: mix(s.background, accent, 0.6),
+    matchOverviewRuler: mix(s.background, accent, 0.6),
+    activeMatchBackground: mix(s.background, accent, strength),
+    activeMatchBorder: accent,
+    activeMatchColorOverviewRuler: accent,
   };
 }
 

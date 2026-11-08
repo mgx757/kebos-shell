@@ -230,6 +230,7 @@ export interface Settings {
   /** A built-in scheme id, or `custom` for the imported one. */
   terminalScheme: string;
   customScheme: CustomScheme | null;
+  gpuRendering: boolean;
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
@@ -250,6 +251,7 @@ export const defaultSettings: Settings = {
   theme: 'system',
   terminalScheme: 'ink',
   customScheme: null,
+  gpuRendering: true,
 };
 /** One shell the back end looked for. */
 export interface ShellEntry {

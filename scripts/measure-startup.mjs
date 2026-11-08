@@ -29,6 +29,8 @@ const idleSeconds = Number(option('idle', '60'));
 const sessions = Number(option('sessions', '10'));
 const mib = Number(option('mib', '10'));
 const out = option('out', null);
+// `--no-gpu` keeps the DOM renderer for the flood too, for a before-and-after.
+const noGpu = args.includes('--no-gpu');
 const basePort = 9339;
 const executable = path.join(
   root,
@@ -115,7 +117,12 @@ async function flood(view, ids, folder) {
     data: `$p = '${stampFile(index)}'; $line = 'x' * 1022; $block = ($line + "\`r\`n") * 64; $out = [Console]::Out; for ($i = 0; $i -lt ${blocks}; $i++) { $out.Write($block); if ($i % 16 -eq 15) { [IO.File]::AppendAllText($p, "$([DateTimeOffset]::Now.ToUnixTimeMilliseconds())\`n") } }; [IO.File]::AppendAllText($p, "$([DateTimeOffset]::Now.ToUnixTimeMilliseconds())\`n"); $out.WriteLine('OLUZA_BENCH_' + 'DONE')\r`,
   }));
   const startedAt = await view.evaluate(async (commands) => {
-    const probe = (window.__oluzaBench = { maxGap: 0, frames: 0, stop: false });
+    const probe = (window.__oluzaBench = {
+      maxGap: 0,
+      frames: 0,
+      stop: false,
+      t0: performance.now(),
+    });
     let last = performance.now();
     const frame = (now) => {
       probe.maxGap = Math.max(probe.maxGap, now - last);
@@ -167,6 +174,7 @@ async function flood(view, ids, folder) {
   );
   const probe = await view.evaluate(() => {
     window.__oluzaBench.stop = true;
+    window.__oluzaBench.t1 = performance.now();
     return window.__oluzaBench;
   });
   const all = await stamps();
@@ -179,6 +187,7 @@ async function flood(view, ids, folder) {
     floodMiBEach: mib,
     floodFrameGapMs: probe.maxGap,
     floodFrames: probe.frames,
+    floodFps: probe.frames / ((probe.t1 - probe.t0) / 1000),
     fastestSessionMs: Math.min(...finish),
     slowestSessionMs: Math.max(...finish),
     longestSessionStallMs: Math.max(...stall),
@@ -190,6 +199,31 @@ async function once(run, profile, prime = false) {
   const result = path.join(root, 'test-results', `targets-${Date.now()}`);
   const data = path.join(result, 'appdata');
   await mkdir(data, { recursive: true });
+  // The prompt checks above read text from the DOM renderer's rows, which WebGL
+  // does not fill. So the app starts with GPU rendering off, and the flood turns
+  // it on (unless --no-gpu) once the sessions are open.
+  await writeFile(
+    path.join(data, 'settings.json'),
+    JSON.stringify({
+      schemaVersion: 7,
+      settings: {
+        fontSize: 13,
+        scrollback: 5000,
+        defaultShell: 'powershell',
+        defaultDirectory: '',
+        loadPowershellProfile: false,
+        restoreSessions: true,
+        showToolWslDistributions: false,
+        notifications: true,
+        automaticUpdates: true,
+        language: 'en',
+        theme: 'system',
+        terminalScheme: 'ink',
+        customScheme: null,
+        gpuRendering: false,
+      },
+    }),
+  );
   const started = performance.now();
   const app = spawn(executable, [], {
     cwd: root,
@@ -245,6 +279,16 @@ async function once(run, profile, prime = false) {
     view = await webview(browser);
     const ids = await openSessions(view);
     await sleep(1000);
+    if (!noGpu) {
+      await view.evaluate(async () => {
+        const invoke = window.__TAURI_INTERNALS__.invoke;
+        const settings = await invoke('get_settings');
+        await invoke('save_settings', {
+          settings: { ...settings, gpuRendering: true },
+        });
+      });
+      await sleep(1000);
+    }
     const flooded = await flood(view, ids, path.join(result, 'flood'));
     const sample = {
       bench: 'targets',

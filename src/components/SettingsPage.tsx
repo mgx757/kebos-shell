@@ -242,6 +242,17 @@ function TerminalSettings() {
             onChange={(notifications) => save({ notifications })}
           />
         </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>{t('settings.terminal.gpu')}</h3>
+            <p>{t('settings.terminal.gpuNote')}</p>
+          </div>
+          <Switch
+            label={t('settings.terminal.gpu')}
+            checked={settings.gpuRendering}
+            onChange={(gpuRendering) => save({ gpuRendering })}
+          />
+        </div>
       </div>
       {error ? (
         <div className="inline-error settings-error" role="alert">

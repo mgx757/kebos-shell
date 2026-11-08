@@ -98,6 +98,8 @@ export const api = {
   openProjectLogFolder: (projectId: string) =>
     call<void>('open_project_log_folder', { projectId }),
   openDiagnosticsFolder: () => call<void>('open_diagnostics_folder'),
+  logRendererFallback: (reason: string) =>
+    call<void>('log_renderer_fallback', { reason }),
   openUrl: (url: string) => call<void>('open_url', { url }),
   checkForUpdates: () => call<UpdateInfo | null>('check_for_updates'),
   pendingUpdate: () => call<UpdateInfo | null>('pending_update'),

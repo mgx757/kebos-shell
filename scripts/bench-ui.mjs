@@ -5,7 +5,7 @@
 //   node scripts/bench-ui.mjs [--out docs/bench/file.json] [--runs 3] [--mib 100]
 import { chromium } from '@playwright/test';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { summarize } from './bench-stats.mjs';
@@ -19,6 +19,8 @@ const option = (name, fallback) => {
 const runs = Number(option('runs', '3'));
 const out = option('out', null);
 const mib = Number(option('mib', '100'));
+// `--no-gpu` starts the app with GPU-accelerated rendering off (the DOM renderer).
+const noGpu = args.includes('--no-gpu');
 const timeoutMs = Number(option('timeout', String(20 * 60 * 1000)));
 const executable = path.join(
   root,
@@ -116,6 +118,29 @@ async function once(run) {
   const port = basePort + run;
   const result = path.join(root, 'test-results', `bench-ui-${Date.now()}`);
   await mkdir(path.join(result, 'appdata'), { recursive: true });
+  if (noGpu)
+    await writeFile(
+      path.join(result, 'appdata', 'settings.json'),
+      JSON.stringify({
+        schemaVersion: 7,
+        settings: {
+          fontSize: 13,
+          scrollback: 5000,
+          defaultShell: 'powershell',
+          defaultDirectory: '',
+          loadPowershellProfile: false,
+          restoreSessions: true,
+          showToolWslDistributions: false,
+          notifications: true,
+          automaticUpdates: true,
+          language: 'en',
+          theme: 'system',
+          terminalScheme: 'ink',
+          customScheme: null,
+          gpuRendering: false,
+        },
+      }),
+    );
   const app = spawn(executable, [], {
     cwd: root,
     env: {
@@ -171,7 +196,11 @@ async function once(run) {
     monitor = sampler(app.pid, tree(app.pid));
     await sleep(600);
     const blocks = Math.round((mib * 1024) / 64);
-    const command = `$line = 'x' * 1022; $block = ($line + "\`r\`n") * 64; $out = [Console]::Out; for ($i = 0; $i -lt ${blocks}; $i++) { $out.Write($block) }; $out.WriteLine('OLUZA_BENCH_' + 'DONE')\r`;
+    // With WebGL the rows are a canvas with no text to read, so the shell marks the
+    // end with a file. Output is acknowledged only after it is written to the
+    // terminal, so the shell finishes when the terminal has taken the last byte.
+    const marker = path.join(result, 'flood-done');
+    const command = `$line = 'x' * 1022; $block = ($line + "\`r\`n") * 64; $out = [Console]::Out; for ($i = 0; $i -lt ${blocks}; $i++) { $out.Write($block) }; $out.WriteLine('OLUZA_BENCH_' + 'DONE'); [IO.File]::WriteAllText('${marker.replaceAll("'", "''")}', '1')\r`;
     // The probe runs in the page: it records the longest gap between animation
     // frames, and when the end marker first shows in the visible terminal.
     const startedAt = await page.evaluate(
@@ -183,19 +212,11 @@ async function once(run) {
           frames: 0,
           done: null,
         });
-        const rows = document.querySelector(
-          '.terminal-slot:not(.slot-hidden) .xterm-rows',
-        );
-        let last = performance.now(),
-          checked = last;
+        let last = performance.now();
         const frame = (now) => {
           probe.maxGap = Math.max(probe.maxGap, now - last);
           probe.frames++;
           last = now;
-          if (now - checked > 50) {
-            checked = now;
-            if (rows.textContent.includes('OLUZA_BENCH_DONE')) probe.done = now;
-          }
           if (probe.done === null) requestAnimationFrame(frame);
         };
         requestAnimationFrame(frame);
@@ -206,14 +227,19 @@ async function once(run) {
       },
       { id, command },
     );
-    const probe = await waitFor(
+    await waitFor(
       () =>
-        page.evaluate(() =>
-          window.__oluzaBench.done === null ? null : { ...window.__oluzaBench },
+        access(marker).then(
+          () => true,
+          () => false,
         ),
-      'end marker rendered',
+      'end marker written',
       timeoutMs,
     );
+    const probe = await page.evaluate(() => {
+      window.__oluzaBench.done = performance.now();
+      return { ...window.__oluzaBench };
+    });
     const finishedAt = probe.wallStarted + (probe.done - probe.started);
     await sleep(600);
     monitor.stop();
