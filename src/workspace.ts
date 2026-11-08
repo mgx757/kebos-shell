@@ -26,6 +26,14 @@ import {
   noticeText,
 } from './types';
 import { setLanguage, t } from './i18n';
+import {
+  clampGroup,
+  closeTab,
+  groupOf,
+  groupPanes,
+  placeNew,
+  swapTabs,
+} from './groups';
 
 interface WorkspaceState {
   ready: boolean;
@@ -45,6 +53,8 @@ interface WorkspaceState {
   layout: Layout;
   panes: (string | null)[];
   focusedPane: number;
+  /** The tab group the 2 or 4 panels show; it follows from the panels. */
+  group: number;
   colSplit: number;
   rowSplit: number;
   creating: boolean;
@@ -127,6 +137,7 @@ let state: WorkspaceState = {
   layout: 1,
   panes: [null, null, null, null],
   focusedPane: 0,
+  group: 0,
   colSplit: SPLIT_EQUAL,
   rowSplit: SPLIT_EQUAL,
   creating: false,
@@ -183,6 +194,42 @@ function upsertSession(session: Session) {
   update({ sessions: [...sessions, latest] });
 }
 
+/** The tabs, in order; project sessions have none. */
+const tabIds = (sessions: Session[]) =>
+  sessions.filter((s) => !s.projectId).map((s) => s.id);
+
+/** Puts the tabs in `order`, leaving project sessions where they are. */
+function withTabOrder(sessions: Session[], order: string[]) {
+  const byId = new Map(sessions.map((s) => [s.id, s]));
+  let next = 0;
+  return sessions.map((s) =>
+    s.projectId ? s : (byId.get(order[next++] ?? '') ?? s),
+  );
+}
+
+/**
+ * In 2 and 4 panels the panels show one tab group: the group of `focus`, which
+ * is then focused, or else `group`, kept within the groups that exist.
+ */
+function arranged(
+  sessions: Session[],
+  layout: Layout,
+  focus: string | null,
+  group = state.group,
+): Partial<WorkspaceState> {
+  if (layout === 1) return {};
+  const tabs = tabIds(sessions);
+  const at = focus ? tabs.indexOf(focus) : -1;
+  const shown =
+    at >= 0 ? groupOf(at, layout) : clampGroup(group, tabs.length, layout);
+  return {
+    group: shown,
+    panes: groupPanes(tabs, shown, layout),
+    focusedPane:
+      at >= 0 ? at % layout : Math.min(state.focusedPane, layout - 1),
+  };
+}
+
 /**
  * A panel left empty next to tabs that are in hidden panels (or lost theirs to a
  * tab that couldn't start) would greet the user with nothing to look at.
@@ -211,15 +258,24 @@ function setStackStatus(status: StackStatus) {
 /** Brings the saved tabs back and says, once, what could not come back. */
 async function restoreSessions() {
   const restored = await api.restoreSessions();
-  if (restored.sessions.length)
+  if (restored.sessions.length) {
+    const sessions = [...state.sessions, ...restored.sessions];
+    // A layout saved before groups existed may show any tabs; the group of
+    // the focused one is shown.
+    const focus =
+      restored.panes[restored.focusedPane] ??
+      restored.panes.find((p) => p) ??
+      null;
     update({
-      sessions: [...state.sessions, ...restored.sessions],
+      sessions,
       panes: visiblePanes(restored),
       layout: restored.layout,
       focusedPane: restored.focusedPane,
       colSplit: restored.colSplit,
       rowSplit: restored.rowSplit,
+      ...arranged(sessions, restored.layout, focus, 0),
     });
+  }
   const notes = [];
   if (restored.administratorSessions)
     notes.push(
@@ -369,25 +425,63 @@ export const workspace = {
     } else if (next !== state.rowSplit) update({ rowSplit: next });
   },
   setLayout(layout: Layout) {
-    const available = state.sessions.filter((s) => !s.projectId);
-    const panes = [...state.panes];
-    for (let i = 0; i < layout; i++) {
-      if (!panes[i])
-        panes[i] = available.find((s) => !panes.includes(s.id))?.id ?? null;
-    }
-    update({
-      layout,
-      panes,
-      focusedPane: Math.min(state.focusedPane, layout - 1),
-      page: 'terminal',
-    });
+    const active = state.panes[state.focusedPane] ?? null;
+    if (layout === 1)
+      update({
+        layout,
+        panes: [active ?? tabIds(state.sessions)[0] ?? null, null, null, null],
+        focusedPane: 0,
+        page: 'terminal',
+      });
+    else
+      update({
+        layout,
+        ...arranged(state.sessions, layout, active),
+        page: 'terminal',
+      });
   },
+  /** Shows a tab: in split layouts, its whole group. */
   selectSession(id: string, pane = state.focusedPane) {
+    if (state.layout > 1) {
+      update({
+        ...arranged(state.sessions, state.layout, id),
+        page: 'terminal',
+      });
+      return;
+    }
     const panes = [...state.panes];
     const otherPane = panes.indexOf(id);
     if (otherPane >= 0 && otherPane !== pane) panes[otherPane] = panes[pane];
     panes[pane] = id;
     update({ panes, focusedPane: pane, page: 'terminal' });
+  },
+  /**
+   * Puts a session in a panel, from a panel's dropdown. In split layouts the
+   * two tabs swap places, since a panel shows the tab at its place in the group;
+   * an empty panel takes the session as the last tab.
+   */
+  assignSession(id: string, pane: number) {
+    if (state.layout === 1) {
+      workspace.selectSession(id, pane);
+      return;
+    }
+    const tabs = tabIds(state.sessions);
+    const there = tabs[state.group * state.layout + pane];
+    const order = there
+      ? swapTabs(tabs, id, there)
+      : [...tabs.filter((tab) => tab !== id), id];
+    const sessions = withTabOrder(state.sessions, order);
+    update({
+      sessions,
+      ...arranged(sessions, state.layout, id),
+      page: 'terminal',
+    });
+  },
+  /** Shows tab group `group` (from 0) and focuses its first tab. */
+  showGroup(group: number) {
+    if (state.layout === 1) return;
+    const first = tabIds(state.sessions)[group * state.layout];
+    if (first) workspace.selectSession(first);
   },
   async createSession(
     shell: Shell,
@@ -400,8 +494,22 @@ export const workspace = {
     update({ creating: true });
     try {
       const session = await api.createSession(shell, permission);
-      upsertSession(session);
-      workspace.selectSession(session.id, targetPane);
+      if (state.layout > 1) {
+        // The new tab goes last: the shown group's free slot, or a new group.
+        const { group } = placeNew(
+          tabIds(state.sessions).length,
+          state.group,
+          state.layout,
+        );
+        upsertSession(session);
+        update({
+          ...arranged(state.sessions, state.layout, session.id, group),
+          page: 'terminal',
+        });
+      } else {
+        upsertSession(session);
+        workspace.selectSession(session.id, targetPane);
+      }
     } catch (error) {
       workspace.notify(message(error), true);
     } finally {
@@ -428,7 +536,15 @@ export const workspace = {
     // Removing the tab shifts everything after it, so this lands past the target
     // when moving right and before it when moving left.
     sessions.splice(to, 0, moved);
-    update({ sessions });
+    // The order makes the groups; the focused tab stays in view.
+    update({
+      sessions,
+      ...arranged(
+        sessions,
+        state.layout,
+        state.panes[state.focusedPane] ?? null,
+      ),
+    });
   },
   /** Moves a tab one place, past any project sessions, which have no tab. */
   moveSession(id: string, step: -1 | 1) {
@@ -440,13 +556,23 @@ export const workspace = {
     try {
       await api.closeSession(id);
       const sessions = state.sessions.filter((s) => s.id !== id);
+      latestSessions.delete(id);
+      if (state.layout > 1) {
+        // Later tabs shift left, so the groups stay full from the left.
+        const { focus } = closeTab(
+          tabIds(state.sessions),
+          id,
+          state.panes[state.focusedPane] ?? null,
+        );
+        update({ sessions, ...arranged(sessions, state.layout, focus) });
+        return;
+      }
       const panes = state.panes.map((p) => (p === id ? null : p));
       const index = state.panes.indexOf(id);
       if (index >= 0)
         panes[index] =
           sessions.find((s) => !s.projectId && !panes.includes(s.id))?.id ??
           null;
-      latestSessions.delete(id);
       update({ sessions, panes });
     } catch (error) {
       workspace.notify(message(error), true);

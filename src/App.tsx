@@ -33,7 +33,7 @@ import ProjectsPage from './components/ProjectsPage';
 import AboutPage from './components/AboutPage';
 import SessionsPage from './components/SessionsPage';
 import SplitDividers from './components/SplitDividers';
-import SessionTab from './components/SessionTab';
+import TabBar from './components/TabBar';
 import SettingsPage from './components/SettingsPage';
 import TerminalView from './components/TerminalView';
 import {
@@ -219,23 +219,14 @@ export default function App() {
             OLUZA <b>Shell</b>
           </span>
         </div>
-        <div
-          className="top-tabs"
-          role="tablist"
-          aria-label={t('app.sessionTabs')}
-        >
-          {sessions.map((session) => (
-            <SessionTab
-              key={session.id}
-              session={session}
-              selected={session.id === activeId && onTerminal}
-              inView={
-                onTerminal &&
-                state.panes.slice(0, state.layout).includes(session.id)
-              }
-            />
-          ))}
-        </div>
+        <TabBar
+          sessions={sessions}
+          activeId={activeId ?? null}
+          onTerminal={onTerminal}
+          panes={state.panes}
+          layout={state.layout}
+          group={state.group}
+        />
         <div className="session-add">
           <button
             className={`add-tab ${menuOpen ? 'active' : ''}`}
@@ -469,7 +460,7 @@ export default function App() {
                             defaultValue=""
                             onChange={(e) => {
                               if (e.target.value)
-                                workspace.selectSession(e.target.value, pane);
+                                workspace.assignSession(e.target.value, pane);
                             }}
                           >
                             <option value="" disabled>
@@ -546,7 +537,11 @@ export default function App() {
                 state.gpu.name,
                 `${t('status.gpuMemory')}: ${formatMemory(state.gpu.usedMemory)} / ${formatMemory(state.gpu.totalMemory)}`,
                 ...(state.gpu.otherAdapters.length
-                  ? [t('status.gpuOthers', { names: state.gpu.otherAdapters.join(', ') })]
+                  ? [
+                      t('status.gpuOthers', {
+                        names: state.gpu.otherAdapters.join(', '),
+                      }),
+                    ]
                   : []),
               ].join('\n')}
             >

@@ -35,7 +35,6 @@ interface Props {
   note?: string;
 }
 
-
 const permissionLabel = (p: Session['permission']) =>
   p === 'user'
     ? t('permission.user')
@@ -145,9 +144,7 @@ export default function TerminalView({
           }
           attachment = attached;
           if (attached.truncated)
-            term.writeln(
-              `\x1b[90m[${t('terminal.trimmed')}]\x1b[0m`,
-            );
+            term.writeln(`\x1b[90m[${t('terminal.trimmed')}]\x1b[0m`);
           // The history frame comes first; frames are in order on the channel.
           pending.forEach(([seq, data]) => write(seq, data));
           pending = [];
@@ -209,9 +206,7 @@ export default function TerminalView({
           navigator.clipboard
             .readText()
             .then((text) => term.paste(text))
-            .catch(() =>
-              workspace.notify(t('terminal.clipboardDenied'), true),
-            );
+            .catch(() => workspace.notify(t('terminal.clipboardDenied'), true));
         }
         return false;
       }
@@ -314,7 +309,7 @@ export default function TerminalView({
                 aria-label={t('terminal.sessionInPanel', { panel: pane + 1 })}
                 value={id}
                 onChange={(event) =>
-                  workspace.selectSession(event.target.value, pane)
+                  workspace.assignSession(event.target.value, pane)
                 }
               >
                 {sessions.map((s) => (

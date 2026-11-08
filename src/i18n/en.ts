@@ -103,6 +103,8 @@ export const en = {
   tab: {
     close: 'Close {name} tab',
     closeSession: 'Close session',
+    group: 'Tab group {n}',
+    showGroup: 'Show tab group {n}',
   },
   command: {
     running: 'Command running',
@@ -148,6 +150,7 @@ export const en = {
     close: 'Close {name}',
     rename: 'Rename current session',
     switchTo: 'Switch to {name}',
+    goToGroup: 'Go to tab group {n}',
     search: 'Search terminal',
     settings: 'Open Settings',
     about: 'Open About & Updates',

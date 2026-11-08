@@ -112,6 +112,8 @@ export const ar: Messages = {
   tab: {
     close: 'إغلاق تبويب {name}',
     closeSession: 'إغلاق الجلسة',
+    group: 'مجموعة التبويبات {n}',
+    showGroup: 'عرض مجموعة التبويبات {n}',
   },
   command: {
     running: 'أمر قيد التشغيل',
@@ -157,6 +159,7 @@ export const ar: Messages = {
     close: 'إغلاق {name}',
     rename: 'إعادة تسمية الجلسة الحالية',
     switchTo: 'التبديل إلى {name}',
+    goToGroup: 'الانتقال إلى مجموعة التبويبات {n}',
     search: 'بحث في الطرفية',
     settings: 'فتح الإعدادات',
     about: 'فتح حول والتحديثات',

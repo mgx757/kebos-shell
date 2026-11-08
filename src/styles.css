@@ -275,6 +275,11 @@ kbd {
   box-shadow: 0 0 0 1px var(--line-2);
 }
 
+.tab-strip {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
 .top-tabs {
   display: flex;
   align-items: stretch;
@@ -282,9 +287,119 @@ kbd {
   overflow-x: auto;
   scrollbar-width: none;
   padding-inline-start: 6px;
+  --fade: 28px;
 }
 .top-tabs::-webkit-scrollbar {
   display: none;
+}
+/* Fade edges where tabs are scrolled out of sight. */
+.top-tabs.fade-left {
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade));
+}
+.top-tabs.fade-right {
+  mask-image: linear-gradient(to left, transparent, #000 var(--fade));
+}
+.top-tabs.fade-left.fade-right {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade),
+    #000 calc(100% - var(--fade)),
+    transparent
+  );
+}
+
+/* Tab groups in split layouts. Six dark tints, by group index; with them the
+   tab text is at least 4.5:1 in Ink and Paper, and the chip text 6:1. */
+.tab-group {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  min-width: 0;
+  margin-inline-end: 4px;
+  background: color-mix(in srgb, var(--g) 14%, var(--ink-1));
+  border-top: 2px solid transparent;
+  transition: background 0.12s;
+}
+.tab-group .top-tab {
+  color: #9a958b;
+}
+.tab-group.shown {
+  background: color-mix(in srgb, var(--g) 32%, var(--ink-1));
+  border-top-color: var(--g);
+}
+.tab-group.shown .top-tab {
+  color: var(--paper-2);
+}
+.tab-group .top-tab.active {
+  color: var(--paper);
+}
+[data-tint='0'] {
+  --g: #1f6266;
+}
+[data-tint='1'] {
+  --g: #4d3d80;
+}
+[data-tint='2'] {
+  --g: #4e5a1b;
+}
+[data-tint='3'] {
+  --g: #7a3626;
+}
+[data-tint='4'] {
+  --g: #25518a;
+}
+[data-tint='5'] {
+  --g: #6f2a58;
+}
+:root[data-theme='light'] .tab-group {
+  background: color-mix(in srgb, var(--g) 8%, var(--ink-1));
+}
+:root[data-theme='light'] .tab-group.shown {
+  background: color-mix(in srgb, var(--g) 16%, var(--ink-1));
+}
+:root[data-theme='light'] .tab-group .top-tab,
+:root[data-theme='light'] .tab-group.shown .top-tab {
+  color: var(--paper-3);
+}
+:root[data-theme='light'] .tab-group .top-tab.active {
+  color: var(--paper);
+}
+.group-chip {
+  flex: none;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  margin-inline: 6px 2px;
+  padding-inline: 5px;
+  border-radius: 6px;
+  background: var(--g);
+  color: #f2eee6;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: box-shadow 0.12s;
+}
+:root[data-theme='light'] .group-chip {
+  color: #ffffff;
+}
+.group-chip:hover {
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+.group-chip[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px var(--amber);
+}
+/* The shown group's chip, kept at the start while its group is scrolled away. */
+.group-chip.pinned {
+  margin-inline: 8px 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-group,
+  .group-chip {
+    transition: none;
+  }
 }
 .top-tab {
   position: relative;

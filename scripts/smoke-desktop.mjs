@@ -284,6 +284,77 @@ try {
     1,
   );
   checks.push('Session directory, open session, and layouts 1/2/4');
+
+  // Tab groups: in four panels, eight sessions make two groups.
+  await page
+    .getByRole('button', { name: 'New session menu', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Split 4', exact: true }).click();
+  await page.keyboard.press('Escape');
+  for (let open = 4; open < 8; open++) {
+    await page
+      .locator('.terminal-slot:not(.slot-hidden) .xterm-helper-textarea')
+      .first()
+      .focus();
+    await page.keyboard.press('Control+Shift+T');
+    await waitFor(
+      async () => (await page.getByRole('tab').count()) === open + 1,
+      `tab ${open + 1} for the groups`,
+    );
+  }
+  const chips = page.locator('[data-group-chip]');
+  assert.equal(await chips.count(), 2);
+  const tabIds = () =>
+    page
+      .getByRole('tab')
+      .evaluateAll((tabs) => tabs.map((tab) => tab.dataset.tabId));
+  const shownPanels = () =>
+    page
+      .locator(
+        '.terminal-slot:not(.slot-hidden) select[aria-label^="Session in panel"]',
+      )
+      .evaluateAll((selects) =>
+        selects
+          .map((s) => [s.getAttribute('aria-label'), s.value])
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([, value]) => value),
+      );
+  await page
+    .getByRole('button', { name: 'Show tab group 1', exact: true })
+    .click();
+  await waitFor(
+    async () =>
+      JSON.stringify(await shownPanels()) ===
+      JSON.stringify((await tabIds()).slice(0, 4)),
+    'group 1 shows sessions 1-4',
+  );
+  await page
+    .getByRole('button', { name: 'Show tab group 2', exact: true })
+    .click();
+  await waitFor(
+    async () =>
+      JSON.stringify(await shownPanels()) ===
+      JSON.stringify((await tabIds()).slice(4, 8)),
+    'group 2 shows sessions 5-8',
+  );
+  await page.screenshot({ path: path.join(result, 'tab-groups.png') });
+  for (let open = 8; open > 4; open--) {
+    await page
+      .getByRole('tab')
+      .last()
+      .getByRole('button', { name: /^Close .* tab$/ })
+      .click();
+    await waitFor(
+      async () => (await page.getByRole('tab').count()) === open - 1,
+      'an extra group tab closes',
+    );
+  }
+  await page
+    .getByRole('button', { name: 'New session menu', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Single panel', exact: true }).click();
+  await page.keyboard.press('Escape');
+  checks.push('Four panels with eight sessions make two tab groups');
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   await page.getByRole('button', { name: 'Add project', exact: true }).click();
   await page.getByLabel('Project name', { exact: true }).fill('Smoke project');

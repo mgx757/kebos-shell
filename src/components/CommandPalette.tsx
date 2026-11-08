@@ -5,6 +5,7 @@ import type { KeyboardEvent } from 'react';
 import type { Layout } from '../types';
 
 import { shellChoices } from '../types';
+import { groupCount } from '../groups';
 
 import { workspace, useWorkspace } from '../workspace';
 import { Modal } from './ui';
@@ -29,8 +30,16 @@ const LAYOUTS = [
 ] as const satisfies readonly (readonly [Layout, string])[];
 
 function useCommands(): Command[] {
-  const { shells, sessions, projects, stacks, panes, focusedPane, settings } =
-    useWorkspace();
+  const {
+    shells,
+    sessions,
+    projects,
+    stacks,
+    panes,
+    focusedPane,
+    settings,
+    layout,
+  } = useWorkspace();
   const language = useLanguage();
   return useMemo(() => {
     const active = panes[focusedPane];
@@ -90,6 +99,17 @@ function useCommands(): Command[] {
         group: t('palette.groups.session'),
 
         run: () => workspace.selectSession(session.id),
+      });
+    const tabCount = sessions.filter((s) => !s.projectId).length;
+    for (let group = 0; group < groupCount(tabCount, layout); group++)
+      commands.push({
+        id: `group-${group}`,
+
+        label: t('palette.goToGroup', { n: group + 1 }),
+
+        group: t('palette.groups.session'),
+
+        run: () => workspace.showGroup(group),
       });
     for (const [layout, label] of LAYOUTS)
       commands.push({
@@ -175,6 +195,7 @@ function useCommands(): Command[] {
     panes,
     focusedPane,
     settings,
+    layout,
     language,
   ]);
 }
