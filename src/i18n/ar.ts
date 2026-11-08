@@ -113,6 +113,7 @@ export const ar: Messages = {
     close: 'إغلاق تبويب {name}',
     closeSession: 'إغلاق الجلسة',
     group: 'مجموعة التبويبات {n}',
+    groupSessions: 'المجموعة {n} · {count} جلسات',
     showGroup: 'عرض مجموعة التبويبات {n}',
   },
   command: {

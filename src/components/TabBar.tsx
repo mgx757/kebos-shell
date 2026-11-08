@@ -8,7 +8,7 @@ import {
 import type { WheelEvent } from 'react';
 import type { Layout, Session } from '../types';
 import { GROUP_TINTS, groupsOf } from '../groups';
-import { workspace } from '../workspace';
+import { useWorkspace, workspace } from '../workspace';
 import { t } from '../i18n';
 import SessionTab from './SessionTab';
 
@@ -17,24 +17,36 @@ function GroupChip({
   group,
   shown,
   pinned = false,
+  count,
+  mark = null,
 }: {
   group: number;
   shown: boolean;
   pinned?: boolean;
+  /** Sessions in a collapsed group, for its tooltip. */
+  count?: number;
+  /** The command state to show as a dot on a collapsed group's chip. */
+  mark?: string | null;
 }) {
   return (
     <button
       type="button"
-      className={`group-chip ${pinned ? 'pinned' : ''}`}
+      className={`group-chip ${pinned ? 'pinned' : ''} ${mark ? 'has-mark' : ''}`}
+      data-mark={mark ?? undefined}
       data-tint={group % GROUP_TINTS}
       data-group-chip={pinned ? undefined : group}
       aria-label={t('tab.showGroup', { n: group + 1 })}
       aria-pressed={shown}
-      title={t('tab.group', { n: group + 1 })}
+      title={
+        count === undefined
+          ? t('tab.group', { n: group + 1 })
+          : t('tab.groupSessions', { n: group + 1, count })
+      }
       tabIndex={pinned ? -1 : 0}
       onClick={() => workspace.showGroup(group)}
     >
       {group + 1}
+      {mark ? <i className={`chip-dot chip-dot-${mark}`} aria-hidden="true" /> : null}
     </button>
   );
 }
@@ -63,6 +75,18 @@ export default function TabBar({
   const [fade, setFade] = useState({ left: false, right: false });
   const [chipHidden, setChipHidden] = useState(false);
   const grouped = layout > 1;
+  const { commandStates, settings } = useWorkspace();
+  // A collapsed group's running, ✓ or ✕ command shows as a dot on its chip;
+  // a failure outranks a running command, which outranks a success.
+  const groupMark = (members: Session[]): string | null => {
+    if (!settings.commandStatus) return null;
+    const states = members
+      .filter((s) => s.status === 'running')
+      .map((s) => commandStates[s.id]?.state);
+    for (const state of ['failed', 'running', 'success'] as const)
+      if (states.includes(state)) return state;
+    return null;
+  };
   const inView = (id: string) =>
     onTerminal && panes.slice(0, layout).includes(id);
 
@@ -140,8 +164,19 @@ export default function TabBar({
                 data-tint={index % GROUP_TINTS}
                 role="presentation"
               >
-                <GroupChip group={index} shown={index === group} />
-                {members.map(tab)}
+                {index === group ? (
+                  <>
+                    <GroupChip group={index} shown />
+                    {members.map(tab)}
+                  </>
+                ) : (
+                  <GroupChip
+                    group={index}
+                    shown={false}
+                    count={members.length}
+                    mark={groupMark(members)}
+                  />
+                )}
               </div>
             ))
           : sessions.map(tab)}

@@ -105,6 +105,7 @@ export const en = {
     closeSession: 'Close session',
     group: 'Tab group {n}',
     showGroup: 'Show tab group {n}',
+    groupSessions: 'Group {n} · {count} sessions',
   },
   command: {
     running: 'Command running',

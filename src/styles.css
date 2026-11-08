@@ -119,7 +119,7 @@
   --titlebar: 46px;
   --rail-narrow: 52px;
   --rail: var(--rail-narrow);
-  --rail-open: 188px;
+  --rail-open: 76px;
   --statusbar: 30px;
 
   color-scheme: dark;
@@ -391,6 +391,28 @@ kbd {
 .group-chip[aria-pressed='true'] {
   box-shadow: 0 0 0 2px var(--amber);
 }
+/* A collapsed group is only its chip; the dot is its running, ✓ or ✕ mark. */
+.group-chip {
+  position: relative;
+}
+.chip-dot {
+  position: absolute;
+  top: -3px;
+  inset-inline-end: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--ink-1);
+}
+.chip-dot-running {
+  background: var(--amber);
+}
+.chip-dot-success {
+  background: var(--go);
+}
+.chip-dot-failed {
+  background: var(--stop);
+}
 /* The shown group's chip, kept at the start while its group is scrolled away. */
 .group-chip.pinned {
   margin-inline: 8px 4px;
@@ -536,8 +558,9 @@ kbd {
 }
 
 /* Rail ----------------------------------------------------------------------
-   The grid always gives the rail its narrow width. Opening it slides the panel
-   out over the content, so nothing moves and no terminal refits. */
+   The grid always gives the rail its narrow width. Opening it slides a slightly
+   wider panel out over the content, each icon with its name under it, so
+   nothing moves and no terminal refits. */
 .rail {
   position: relative;
   z-index: 30;
@@ -580,10 +603,12 @@ kbd {
 .rail-item {
   position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 14px;
+  justify-content: center;
+  gap: 0;
   height: 40px;
-  padding: 0 11px;
+  padding: 0;
   margin: 0 6px;
   border-radius: var(--r-md);
   color: var(--paper-3);
@@ -597,11 +622,21 @@ kbd {
 }
 .rail-item span {
   display: none;
-  font-size: 13px;
+  max-width: 100%;
+  padding-inline: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+  font-size: 10.5px;
+  line-height: 1.2;
   font-weight: 500;
 }
+.rail-panel.open .rail-item {
+  height: 52px;
+  gap: 3px;
+}
 .rail-panel.open .rail-item span {
-  display: inline;
+  display: block;
 }
 .rail-item:hover {
   color: var(--paper);
@@ -635,9 +670,7 @@ kbd {
   box-shadow: 0 0 0 2px var(--ink-1);
 }
 .rail-panel.open .rail-dot {
-  inset-inline-start: auto;
-  inset-inline-end: 12px;
-  top: 16px;
+  top: 6px;
 }
 .rail-count {
   position: absolute;

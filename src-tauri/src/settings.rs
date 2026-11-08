@@ -29,7 +29,8 @@ use std::{
 /// Version 10 added `rail`.
 /// Version 11 dropped `rail` (the side rail opens on hover) and added
 /// `colouredPrompt`; older files load with it on, and their `rail` is ignored.
-pub const SCHEMA_VERSION: u32 = 11;
+/// Version 12 made English the default language; a saved `system` becomes `en`.
+pub const SCHEMA_VERSION: u32 = 12;
 
 const FONT_SIZE: std::ops::RangeInclusive<u32> = 10..=24;
 const SCROLLBACK: std::ops::RangeInclusive<u32> = 1_000..=100_000;
@@ -110,7 +111,7 @@ pub struct Settings {
     #[serde(default = "turned_on")]
     pub automatic_updates: bool,
     /// `system`, `en` or `ar`.
-    #[serde(default)]
+    #[serde(default = "english")]
     pub language: Language,
     /// `system`, `dark` or `light`.
     #[serde(default)]
@@ -151,7 +152,7 @@ impl Default for Settings {
             show_tool_wsl_distributions: false,
             notifications: true,
             automatic_updates: true,
-            language: Language::System,
+            language: Language::En,
             theme: Theme::System,
             terminal_scheme: default_scheme(),
             custom_scheme: None,
@@ -210,6 +211,10 @@ pub fn validate(settings: &Settings) -> AppResult<()> {
     Ok(())
 }
 
+fn english() -> Language {
+    Language::En
+}
+
 fn load(data: &[u8]) -> AppResult<Settings> {
     let read_error =
         |e: String| AppError::storage(preserved(&format!("Could not read settings.json: {e}.")));
@@ -229,6 +234,14 @@ fn load(data: &[u8]) -> AppResult<Settings> {
         // Version 10 stored the side rail's state; the rail now opens on hover.
         if let Some(settings) = value.get_mut("settings").and_then(Value::as_object_mut) {
             settings.remove("rail");
+        }
+    }
+    if found < 12 {
+        // Version 12 made English the default; `system` stays selectable.
+        if let Some(settings) = value.get_mut("settings").and_then(Value::as_object_mut) {
+            if settings.get("language").and_then(Value::as_str) == Some("system") {
+                settings.insert("language".into(), Value::String("en".into()));
+            }
         }
     }
     let mut file: SettingsFile =
@@ -333,7 +346,7 @@ mod tests {
                 "showToolWslDistributions": false,
                 "notifications": true,
                 "automaticUpdates": true,
-                "language": "system",
+                "language": "en",
                 "theme": "system",
                 "terminalScheme": "ink",
                 "customScheme": null,
@@ -464,7 +477,7 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 11"));
+            .contains("\"schemaVersion\": 12"));
         assert!(store.settings.notifications);
         fs::remove_dir_all(root).unwrap();
     }
@@ -482,20 +495,20 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
         store.save(store.settings.clone()).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 11"));
+        assert!(saved.contains("\"schemaVersion\": 12"));
         assert!(saved.contains("\"automaticUpdates\": true"));
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn a_version_4_file_loads_with_the_system_language_and_saves_as_version_6() {
+    fn a_version_4_file_loads_with_english_and_saves_as_version_6() {
         let root = folder();
         let file = root.join("settings.json");
         let old = r#"{"schemaVersion":4,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showToolWslDistributions":false,"notifications":true,"automaticUpdates":false}}"#;
         fs::write(&file, old).unwrap();
         let mut store = SettingsStore::open(file.clone());
         assert_eq!(store.load_error, None);
-        assert_eq!(store.settings.language, Language::System);
+        assert_eq!(store.settings.language, Language::En);
         assert!(!store.settings.automatic_updates);
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
         store
@@ -505,10 +518,25 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 11"));
+        assert!(saved.contains("\"schemaVersion\": 12"));
         assert!(saved.contains("\"language\": \"en\""));
         assert_eq!(SettingsStore::open(file).settings.language, Language::En);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_11_system_language_becomes_english_and_other_languages_stay() {
+        let root = folder();
+        let file = root.join("settings.json");
+        let make = |language: &str| {
+            format!(r#"{{"schemaVersion":11,"settings":{{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"language":"{language}"}}}}"#)
+        };
+        fs::write(&file, make("system")).unwrap();
+        assert_eq!(SettingsStore::open(file.clone()).settings.language, Language::En);
+        fs::write(&file, make("ar")).unwrap();
+        assert_eq!(SettingsStore::open(file.clone()).settings.language, Language::Ar);
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(Settings::default().language, Language::En);
     }
 
     #[test]
@@ -531,7 +559,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 11"));
+        assert!(saved.contains("\"schemaVersion\": 12"));
         let reopened = SettingsStore::open(file).settings;
         assert_eq!(reopened.theme, Theme::Light);
         assert_eq!(reopened.language, Language::Ar);
@@ -556,7 +584,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 11"));
+        assert!(saved.contains("\"schemaVersion\": 12"));
         assert!(SettingsStore::open(file).settings.gpu_rendering);
         fs::remove_dir_all(root).unwrap();
     }
@@ -594,7 +622,7 @@ mod tests {
             .unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 11"));
+            .contains("\"schemaVersion\": 12"));
         assert!(!SettingsStore::open(file).settings.command_status);
         fs::remove_dir_all(root).unwrap();
     }
@@ -620,7 +648,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 11"));
+        assert!(saved.contains("\"schemaVersion\": 12"));
         assert!(!saved.contains("rail"));
         assert!(!SettingsStore::open(file).settings.coloured_prompt);
         fs::remove_dir_all(root).unwrap();

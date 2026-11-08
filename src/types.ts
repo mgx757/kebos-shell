@@ -261,7 +261,7 @@ export const defaultSettings: Settings = {
   showToolWslDistributions: false,
   notifications: true,
   automaticUpdates: true,
-  language: 'system',
+  language: 'en',
   theme: 'system',
   terminalScheme: 'ink',
   customScheme: null,

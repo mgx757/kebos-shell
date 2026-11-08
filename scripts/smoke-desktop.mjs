@@ -304,6 +304,34 @@ try {
   }
   const chips = page.locator('[data-group-chip]');
   assert.equal(await chips.count(), 2);
+  // Only the shown group is expanded: group 2 is a bare chip with its count.
+  await page
+    .getByRole('button', { name: 'Show tab group 1', exact: true })
+    .click();
+  await waitFor(
+    async () => (await page.locator('.tab-group.shown .top-tab').count()) === 4,
+    'group 1 expanded',
+  );
+  assert.equal(
+    await page.locator('.tab-group:not(.shown) .top-tab').count(),
+    0,
+    'a collapsed group shows no tabs',
+  );
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'Show tab group 2', exact: true })
+      .getAttribute('title'),
+    'Group 2 · 4 sessions',
+  );
+  await page
+    .getByRole('button', { name: 'Show tab group 2', exact: true })
+    .click();
+  await waitFor(
+    async () =>
+      (await page.locator('.tab-group.shown .top-tab').count()) === 4 &&
+      (await page.locator('.tab-group:not(.shown) .top-tab').count()) === 0,
+    'clicking chip 2 expands group 2 and collapses group 1',
+  );
   const tabIds = () =>
     page
       .getByRole('tab')
@@ -1016,6 +1044,24 @@ try {
     document.querySelector('.rail-panel')?.classList.contains('open'),
   );
   assert.equal(await railWidth(), before, 'the rail does not push the layout');
+  const panelWidth = await page
+    .locator('.rail-panel')
+    .evaluate((el) => el.getBoundingClientRect().width);
+  assert.ok(
+    panelWidth >= 72 && panelWidth <= 80,
+    `the open rail is 72-80 px wide (${panelWidth})`,
+  );
+  assert.equal(
+    await page
+      .locator('.rail-panel.open .rail-item span')
+      .first()
+      .evaluate((el) => {
+        const icon = el.parentElement.querySelector('svg').getBoundingClientRect();
+        return el.getBoundingClientRect().top >= icon.bottom - 1;
+      }),
+    true,
+    'the name sits under the icon',
+  );
   await page.screenshot({ path: path.join(result, 'rail-open.png') });
   await page.mouse.move(600, 400);
   await page.waitForFunction(
