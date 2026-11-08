@@ -233,6 +233,8 @@ export interface Settings {
   gpuRendering: boolean;
   /** Mark tabs with their command's status, through shell integration. */
   commandStatus: boolean;
+  /** `auto` collapses the side rail in windows narrower than 900 px. */
+  rail: 'auto' | 'collapsed' | 'expanded';
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
@@ -255,6 +257,7 @@ export const defaultSettings: Settings = {
   customScheme: null,
   gpuRendering: false,
   commandStatus: true,
+  rail: 'auto',
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */

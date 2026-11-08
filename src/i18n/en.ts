@@ -32,6 +32,8 @@ export const en = {
     aboutLabel: 'About & Updates',
     settings: 'Settings',
     settingsLabel: 'Settings & Security',
+    collapse: 'Collapse side rail',
+    expand: 'Expand side rail',
   },
   emptyPanel: {
     singleTitle: 'Start with a command line',
@@ -146,6 +148,7 @@ export const en = {
     search: 'Search terminal',
     settings: 'Open Settings',
     about: 'Open About & Updates',
+    toggleRail: 'Toggle side rail',
     project: {
       start: 'Start {name}',
       stop: 'Stop {name}',

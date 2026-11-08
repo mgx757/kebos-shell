@@ -218,7 +218,7 @@ export default function TerminalView({
       if (
         event.ctrlKey &&
         event.shiftKey &&
-        ['KeyT', 'KeyW', 'KeyF', 'KeyP', 'PageUp', 'PageDown'].includes(
+        ['KeyT', 'KeyW', 'KeyF', 'KeyP', 'KeyB', 'PageUp', 'PageDown'].includes(
           event.code,
         )
       )

@@ -34,6 +34,8 @@ export const ar: Messages = {
     aboutLabel: 'حول والتحديثات',
     settings: 'الإعدادات',
     settingsLabel: 'الإعدادات والأمان',
+    collapse: 'طي الشريط الجانبي',
+    expand: 'توسيع الشريط الجانبي',
   },
   emptyPanel: {
     singleTitle: 'ابدأ بسطر أوامر',
@@ -155,6 +157,7 @@ export const ar: Messages = {
     search: 'بحث في الطرفية',
     settings: 'فتح الإعدادات',
     about: 'فتح حول والتحديثات',
+    toggleRail: 'تبديل الشريط الجانبي',
     project: {
       start: 'بدء {name}',
       stop: 'إيقاف {name}',

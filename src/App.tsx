@@ -1,9 +1,17 @@
-import { useCallback, useEffect, useState, type MouseEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
+  ChevronsLeft,
   CircleQuestionMark,
   FolderKanban,
   LoaderCircle,
@@ -19,7 +27,7 @@ import {
 } from 'lucide-react';
 import { desktop, errorMessage } from './api';
 import type { Layout, Page } from './types';
-import { workspace, useWorkspace } from './workspace';
+import { workspace, useRailCollapsed, useWorkspace } from './workspace';
 import CommandPalette from './components/CommandPalette';
 import NewSessionMenu from './components/NewSessionMenu';
 import ProjectsPage from './components/ProjectsPage';
@@ -69,6 +77,28 @@ export default function App() {
   const [quitOpen, setQuitOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [maximized, setMaximized] = useState(false);
+  const collapsed = useRailCollapsed();
+  const railRef = useRef<HTMLElement>(null);
+  const wasCollapsed = useRef(collapsed);
+  // The page grid jumps to the new width at once, so the terminals refit a
+  // single time; only the rail itself animates between the two widths.
+  useLayoutEffect(() => {
+    const rail = railRef.current;
+    const before = wasCollapsed.current;
+    wasCollapsed.current = collapsed;
+    if (!rail || before === collapsed) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const wide = 'var(--rail-wide)';
+    const narrow = 'var(--rail-narrow)';
+    const animation = rail.animate(
+      [
+        { width: before ? narrow : wide },
+        { width: collapsed ? narrow : wide },
+      ],
+      { duration: 150, easing: 'ease-out' },
+    );
+    return () => animation.cancel();
+  }, [collapsed]);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const toggleMenu = () => setMenuOpen((open) => !open);
@@ -130,6 +160,10 @@ export default function App() {
         event.preventDefault();
         setPaletteOpen(true);
       }
+      if (event.code === 'KeyB') {
+        event.preventDefault();
+        workspace.toggleRail();
+      }
       if (event.code === 'KeyF') {
         event.preventDefault();
         workspace.openSearch();
@@ -190,7 +224,7 @@ export default function App() {
     { page: 'projects', label: t('rail.projects'), icon: FolderKanban },
   ];
   return (
-    <div className="application">
+    <div className={`application ${collapsed ? 'rail-collapsed' : ''}`}>
       {paletteOpen ? <CommandPalette onClose={closePalette} /> : null}
       <header className="titlebar" onDoubleClick={titlebarDoubleClick}>
         <div className="brand" data-tauri-drag-region>
@@ -258,8 +292,17 @@ export default function App() {
       </header>
 
       <div className="application-body">
-        <nav className="rail" aria-label={t('rail.label')}>
+        <nav ref={railRef} className="rail" aria-label={t('rail.label')}>
           <div className="rail-group">
+            <button
+              title={collapsed ? t('rail.expand') : t('rail.collapse')}
+              aria-label={collapsed ? t('rail.expand') : t('rail.collapse')}
+              aria-expanded={!collapsed}
+              className="rail-toggle"
+              onClick={() => workspace.toggleRail()}
+            >
+              <ChevronsLeft size={18} strokeWidth={1.75} />
+            </button>
             {navItems.map((item) => (
               <button
                 key={item.page}

@@ -158,6 +158,16 @@ function useCommands(): Command[] {
       },
 
       {
+        id: 'toggle-rail',
+
+        label: t('palette.toggleRail'),
+
+        group: t('palette.groups.app'),
+
+        run: () => workspace.toggleRail(),
+      },
+
+      {
         id: 'about',
 
         label: t('palette.about'),

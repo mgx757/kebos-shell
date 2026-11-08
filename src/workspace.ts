@@ -161,6 +161,28 @@ function update(patch: Partial<WorkspaceState>) {
   listeners.forEach((fn) => fn());
   reportArrangement();
 }
+const NARROW = '(max-width: 899px)';
+
+/** Whether the side rail is icons-only: by choice, or in a narrow window. */
+export function collapsedRail(rail: Settings['rail']) {
+  if (rail !== 'auto') return rail === 'collapsed';
+  return typeof matchMedia === 'function' && matchMedia(NARROW).matches;
+}
+
+/** The rail state, kept current as the window crosses the 900 px line. */
+export function useRailCollapsed() {
+  const rail = useWorkspace().settings.rail;
+  return useSyncExternalStore(
+    (listen) => {
+      if (typeof matchMedia !== 'function') return () => undefined;
+      const query = matchMedia(NARROW);
+      query.addEventListener('change', listen);
+      return () => query.removeEventListener('change', listen);
+    },
+    () => collapsedRail(rail),
+  );
+}
+
 function message(error: unknown) {
   return errorMessage(error);
 }
@@ -452,6 +474,13 @@ export const workspace = {
     });
     settingsChain = saved.catch(() => {});
     return saved;
+  },
+  /** Collapses or expands the side rail, and remembers the choice. */
+  toggleRail() {
+    const rail = collapsedRail(state.settings.rail) ? 'expanded' : 'collapsed';
+    void workspace
+      .saveSettings({ rail })
+      .catch((error) => workspace.notify(message(error), true));
   },
   async saveProject(project: Project) {
     const projects = await api.saveProject(project);
