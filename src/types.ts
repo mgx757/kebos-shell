@@ -180,7 +180,17 @@ export interface Resources {
   sampledAt: number;
 }
 /** Global CPU and memory, sent every second in their own event. */
-export type SystemUsage = Pick<Resources, 'cpu' | 'usedMemory' | 'totalMemory'>;
+export type GpuUsage = {
+  name: string;
+  utilization: number;
+  usedMemory: number;
+  totalMemory: number;
+  otherAdapters: string[];
+};
+export type SystemUsage = Pick<
+  Resources,
+  'cpu' | 'usedMemory' | 'totalMemory'
+> & { gpu: GpuUsage | null };
 /** A notice from the back end: a code and its values, worded by `noticeText`. */
 export type Notice = {
   code: 'port_in_use';

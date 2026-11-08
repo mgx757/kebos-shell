@@ -129,6 +129,7 @@ pub fn start_system(
     let control = control.clone();
     threads::spawn("oluza-system-usage", move || {
         let mut system = System::new();
+        let mut gpu = crate::gpu::GpuSampler::new();
         loop {
             let Some(engine) = weak.upgrade() else {
                 break;
@@ -139,7 +140,11 @@ pub fn start_system(
             drop(engine);
             if control.is_active() {
                 if let Err(error) = threads::catch("the system usage sampler", || {
-                    emit(system_usage(&mut system));
+                    let mut usage = system_usage(&mut system);
+                    if threads::catch("the GPU sampler", || usage.gpu = gpu.sample()).is_err() {
+                        gpu = crate::gpu::GpuSampler::new();
+                    }
+                    emit(usage);
                 }) {
                     tracing::debug!(%error, "system usage sample failed");
                 }
@@ -161,6 +166,7 @@ fn system_usage(system: &mut System) -> SystemUsage {
         cpu: system.global_cpu_usage(),
         used_memory,
         total_memory,
+        gpu: None,
     }
 }
 

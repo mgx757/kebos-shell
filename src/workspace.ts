@@ -40,6 +40,7 @@ interface WorkspaceState {
   settings: Settings;
   shells: ShellEntry[];
   resources: Resources;
+  gpu: import('./types').GpuUsage | null;
   page: Page;
   layout: Layout;
   panes: (string | null)[];
@@ -113,6 +114,7 @@ let state: WorkspaceState = {
     { id: 'powershell', label: 'PowerShell', available: true },
     { id: 'cmd', label: 'Command Prompt', available: true },
   ],
+  gpu: null,
   resources: {
     cpu: 0,
     usedMemory: 0,
@@ -282,7 +284,8 @@ export const workspace = {
         announceUpdate,
         (usage) => {
           liveSystemAt = Date.now();
-          update({ resources: { ...state.resources, ...usage } });
+          const { gpu, ...resources } = usage;
+          update({ gpu, resources: { ...state.resources, ...resources } });
         },
         setStackStatus,
         setCommandState,

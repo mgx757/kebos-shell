@@ -539,6 +539,27 @@ export default function App() {
             />
             <b>{measured ? `${state.resources.cpu.toFixed(0)}%` : '—'}</b>
           </span>
+          {state.gpu && (
+            <span
+              className="status-item"
+              title={[
+                state.gpu.name,
+                `${t('status.gpuMemory')}: ${formatMemory(state.gpu.usedMemory)} / ${formatMemory(state.gpu.totalMemory)}`,
+                ...(state.gpu.otherAdapters.length
+                  ? [t('status.gpuOthers', { names: state.gpu.otherAdapters.join(', ') })]
+                  : []),
+              ].join('\n')}
+            >
+              {t('status.gpu')}
+              <StripeMeter
+                value={state.gpu.utilization}
+                label={t('status.systemGpu')}
+              />
+              <b className="status-wide" dir="ltr">
+                {`${state.gpu.utilization.toFixed(0)}% · ${formatMemory(state.gpu.usedMemory)}`}
+              </b>
+            </span>
+          )}
           <span className="status-item" title={t('status.systemMemory')}>
             {t('status.ram')}
             <StripeMeter

@@ -16,6 +16,7 @@ mod diagnostics;
 mod engine;
 mod envfile;
 mod error;
+mod gpu;
 #[cfg(windows)]
 mod history;
 mod i18n;
