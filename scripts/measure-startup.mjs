@@ -31,9 +31,12 @@ const mib = Number(option('mib', '10'));
 const out = option('out', null);
 // `--no-gpu` keeps the DOM renderer for the flood too, for a before-and-after.
 const noGpu = args.includes('--no-gpu');
-// `--profile file.json` records the page's CPU during the first run's flood and
-// prints where the main-thread time went.
+// `--profile file.json` records the page's CPU during every run's flood and, for
+// a run whose longest frame gap is over the limit, saves it (as file-run-N.json)
+// and prints where the main-thread time went.
 const profileOut = option('profile', null);
+// A session whose stamps stop moving for this long ends the run as stalled.
+const stallSeconds = Number(option('stall', '60'));
 const basePort = 9339;
 const executable = path.join(
   root,
@@ -128,7 +131,10 @@ async function flood(view, ids, folder) {
     });
     let last = performance.now();
     const frame = (now) => {
-      probe.maxGap = Math.max(probe.maxGap, now - last);
+      if (now - last > probe.maxGap) {
+        probe.maxGap = now - last;
+        probe.maxGapAt = last;
+      }
       probe.frames++;
       last = now;
       if (!probe.stop) requestAnimationFrame(frame);
@@ -152,12 +158,27 @@ async function flood(view, ids, folder) {
           .catch(() => []),
       ),
     );
-  await waitFor(
-    async () => (await stamps()).every((s) => s.length >= expected),
-    'every shell to finish',
-    600000,
-    250,
-  );
+  let progress = '',
+    movedAt = Date.now();
+  for (;;) {
+    const all = await stamps();
+    if (all.every((s) => s.length >= expected)) break;
+    const now = all.map((s) => s.length).join(',');
+    if (now !== progress) {
+      progress = now;
+      movedAt = Date.now();
+    } else if (Date.now() - movedAt > stallSeconds * 1000) {
+      const stuck = all
+        .map((s, index) =>
+          s.length < expected ? `${index}:${s.length}` : null,
+        )
+        .filter(Boolean);
+      throw new Error(
+        `stalled: no stamp for ${stallSeconds} s (session:MiB ${stuck.join(' ')})`,
+      );
+    }
+    await sleep(250);
+  }
   // Only the end of each session's output is left to arrive now.
   await waitFor(
     () =>
@@ -189,6 +210,7 @@ async function flood(view, ids, folder) {
     floodSessions: ids.length,
     floodMiBEach: mib,
     floodFrameGapMs: probe.maxGap,
+    floodFrameGapAt: probe.maxGapAt,
     floodFrames: probe.frames,
     floodFps: probe.frames / ((probe.t1 - probe.t0) / 1000),
     fastestSessionMs: Math.min(...finish),
@@ -202,10 +224,14 @@ async function flood(view, ids, folder) {
  * IPC channel and the app), scripts Tauri evaluates to deliver channel messages
  * (no URL), and the engine's own entries (GC, idle).
  */
-function profileSummary(profile) {
+function profileSummary(profile, window = null) {
   const nodes = new Map(profile.nodes.map((n) => [n.id, n]));
   const self = new Map();
+  // `window` is [from, to] in µs after the profile started: only those samples.
+  let at = 0;
   profile.samples.forEach((id, i) => {
+    at += profile.timeDeltas[i] ?? 0;
+    if (window && (at < window[0] || at > window[1])) return;
     self.set(id, (self.get(id) ?? 0) + (profile.timeDeltas[i] ?? 0));
   });
   const groups = {};
@@ -231,8 +257,15 @@ function profileSummary(profile) {
     Object.entries(o)
       .sort((a, b) => b[1] - a[1])
       .slice(0, n)
-      .map(([k, ms]) => `${(ms / 1000).toFixed(2)} s ${((100 * ms) / total).toFixed(1)}% ${k}`);
-  return { totalS: total / 1000, groups: top(groups, 12), functions: top(functions, 25) };
+      .map(
+        ([k, ms]) =>
+          `${(ms / 1000).toFixed(2)} s ${((100 * ms) / total).toFixed(1)}% ${k}`,
+      );
+  return {
+    totalS: total / 1000,
+    groups: top(groups, 12),
+    functions: top(functions, 25),
+  };
 }
 
 async function once(run, profile, prime = false) {
@@ -342,19 +375,57 @@ async function once(run, profile, prime = false) {
       );
       await sleep(1000);
     }
-    const cdp =
-      profileOut && run === 1 ? await view.context().newCDPSession(view) : null;
+    const pageErrors = [];
+    view.on('pageerror', (error) =>
+      pageErrors.push(String(error.stack ?? error).slice(0, 600)),
+    );
+    view.on('console', (message) => {
+      if (message.type() === 'error')
+        pageErrors.push(`console: ${message.text().slice(0, 600)}`);
+    });
+    const cdp = profileOut ? await view.context().newCDPSession(view) : null;
     if (cdp) {
       await cdp.send('Profiler.enable');
       await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
       await cdp.send('Profiler.start');
     }
-    const flooded = await flood(view, ids, path.join(result, 'flood'));
+    // The page's clock when the profile started, to find the gap in it.
+    const profiledAt = cdp ? await view.evaluate(() => performance.now()) : 0;
+    let flooded;
+    try {
+      flooded = await flood(view, ids, path.join(result, 'flood'));
+    } catch (error) {
+      if (pageErrors.length)
+        console.log(`  run ${run} page errors:\n${pageErrors.join('\n')}`);
+      throw error;
+    }
     if (cdp) {
       const { profile } = await cdp.send('Profiler.stop');
-      await writeFile(path.resolve(root, profileOut), JSON.stringify(profile));
-      console.log(JSON.stringify(profileSummary(profile), null, 2));
+      if (flooded.floodFrameGapMs > LIMITS.frameGapMs) {
+        const file = path
+          .resolve(root, profileOut)
+          .replace(/\.json$/, `-run-${run}.json`);
+        await writeFile(file, JSON.stringify(profile));
+        console.log(
+          `  run ${run}: frame gap ${Math.round(flooded.floodFrameGapMs)} ms, profile ${file}`,
+        );
+        const from = (flooded.floodFrameGapAt - profiledAt) * 1000;
+        console.log(
+          JSON.stringify(
+            {
+              gap: profileSummary(profile, [
+                from,
+                from + flooded.floodFrameGapMs * 1000,
+              ]),
+              flood: profileSummary(profile),
+            },
+            null,
+            2,
+          ),
+        );
+      }
     }
+    if (pageErrors.length) flooded.pageErrors = pageErrors;
     const sample = {
       bench: 'targets',
       startupMs,
@@ -417,8 +488,19 @@ const profile = path.join(
 const coldStartMs = await once(0, profile, true);
 await sleep(2000);
 const samples = [];
-for (let run = 1; run <= runs; run++) samples.push(await once(run, profile));
-const summary = summarize(samples);
+const failures = [];
+for (let run = 1; run <= runs; run++) {
+  try {
+    samples.push(await once(run, profile));
+  } catch (error) {
+    console.log(`  run ${run} failed: ${error.message}`);
+    failures.push({ run, error: error.message });
+  }
+}
+if (!samples.length) throw new Error('every run failed');
+console.log(`failed runs: ${failures.length} of ${runs}`);
+const summary = summarize(samples.map(({ pageErrors, ...s }) => s));
+summary.failures = failures;
 summary.coldStartMs = coldStartMs;
 summary.orphansEndedBefore = Number(orphans.match(/hosts: (\d+)/)?.[1] ?? 0);
 console.log(

@@ -102,3 +102,22 @@ The 1.3 target is 30 frames per second on average during the 10-session flood. I
 - **Fix:** WebGL is off by default. Settings version 8 turns it off in older files, and it can still be turned on in Settings. WebGL off reached 34–40 fps in the 3 runs without the round trip, and 13–37 fps in the 3 with it. Frame rate varies widely between runs on this machine, with any setup.
 - **Tried and dropped:** holding a hidden session's output and writing it in 1 MiB pieces when the page is idle. The frame rate didn't change (30.4 fps on average with it, 29.2 without, both within run-to-run spread), and the sessions finished later (slowest 15–18 s against 14–14.5 s).
 - **What's left:** Tauri's channel delivery and the browser's own work ("program" in the profile) now take most of the main thread, and xterm takes only 13%. Getting above 30 fps reliably needs fewer IPC messages, for example one channel shared by all sessions.
+
+## 1.4: flood stalls
+
+The same 10-session flood of 100 MiB, after the 1.4 tab groups, with `--idle 1`. `--profile` now records every run and keeps the profile of any run with a frame gap over 200 ms, with a summary of only the samples inside the longest gap. Page errors are recorded, and a session whose stamps don't move for 60 s (`--stall`) ends that run as stalled instead of waiting 10 minutes ([data](v1.4-flood.json)).
+
+| Run | WebGL off: frame gap | fps | slowest session | longest stamp gap | WebGL on: frame gap | fps | slowest session | longest stamp gap |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | **2034 ms** | 31.8 | 24.2 s | 5.0 s | 117 ms | 43.5 | 18.4 s | 2.9 s |
+| 2 | 117 ms | 43.2 | 25.6 s | 4.1 s | 117 ms | 39.0 | 17.8 s | 2.6 s |
+| 3 | 133 ms | 36.0 | 25.2 s | 4.2 s | 133 ms | 47.7 | 15.1 s | 6.5 s |
+| 4 | (no flood) | | | | 117 ms | 37.0 | 17.1 s | 4.0 s |
+| 5 | 119 ms | 35.3 | 19.4 s | 2.9 s | **1233 ms** | 39.7 | 16.6 s | 5.9 s |
+| 6 | | | | | 117 ms | 39.3 | 17.2 s | 6.1 s |
+
+- **WebGL off, the 2 s gap is outside the app.** The profile has one sample that covers 3.07 s, longer than the gap itself. The sampler never ran in that time, so the whole page process was not scheduled; a page busy with its own work, even native work or GC, is still sampled. The rest of the gap was garbage collection (0.5 s), and the app and xterm together took under 2%. Nothing in the app causes it, so nothing was changed.
+- **WebGL on, the 1.2 s gap is mostly garbage collection** (0.78 s, 63%), plus a 372 ms hole in the samples like the one above, Tauri's message delivery (15%) and xterm (7%).
+- **WebGL on had no stall in 6 runs.** Every session finished, the slowest in 18.4 s. No page errors were recorded. In 1.3, two of three runs stalled a session for 7–17 s or for good. No change in this part targeted the stall, and the exact cause was never found, so it is not known which 1.4 change, if any, removed it. WebGL stays off by default and marked experimental, and its Settings note no longer warns about stalls.
+- **A risk that stays:** in xterm 6.0.0, if parsing one written chunk throws, the write queue stops for good. Later writes don't restart it, so their callbacks never run, the page never acknowledges, and the engine holds the shell at the 1 MiB high watermark. That would look exactly like the 1.3 stall. It didn't happen in these runs, so it was not changed. Any page error recorded by the bench in a stalled run points here.
+- **WebGL off run 4 never flooded:** the fourth `Ctrl+Shift+T` didn't open a session within 30 s. The bench now records such a run as failed and carries on.

@@ -374,8 +374,7 @@ export const en = {
       notificationsNote:
         'Show Windows notifications for project alerts. Each project sets its own rules.',
       gpu: 'GPU-accelerated rendering',
-      gpuNote:
-        'Draws visible terminals with the graphics card. It can stall sessions under heavy output.',
+      gpuNote: 'Draws visible terminals with the graphics card.',
       experimental: 'Experimental',
       commandStatus: 'Show command status on tabs',
       colouredPrompt: 'Coloured prompt',
