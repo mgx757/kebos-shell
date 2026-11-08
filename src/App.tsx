@@ -306,17 +306,19 @@ export default function App() {
                     setMenuOpen(false);
                   }}
                 >
-                  <item.icon size={20} strokeWidth={1.75} />
+                  <i className="rail-icon">
+                    <item.icon size={20} strokeWidth={1.75} />
+                    {item.page === 'sessions' && sessions.length ? (
+                      <em className="rail-count">{sessions.length}</em>
+                    ) : null}
+                    {item.page === 'projects' &&
+                    state.sessions.some(
+                      (s) => s.projectId && s.status === 'running',
+                    ) ? (
+                      <em className="rail-live" />
+                    ) : null}
+                  </i>
                   <span aria-hidden="true">{item.label}</span>
-                  {item.page === 'sessions' && sessions.length ? (
-                    <em className="rail-count">{sessions.length}</em>
-                  ) : null}
-                  {item.page === 'projects' &&
-                  state.sessions.some(
-                    (s) => s.projectId && s.status === 'running',
-                  ) ? (
-                    <em className="rail-live" />
-                  ) : null}
                 </button>
               ))}
             </div>
@@ -328,15 +330,17 @@ export default function App() {
                 className={`rail-item ${state.page === 'about' ? 'active' : ''}`}
                 onClick={() => workspace.navigate('about')}
               >
-                <CircleQuestionMark size={20} strokeWidth={1.75} />
+                <i className="rail-icon">
+                  <CircleQuestionMark size={20} strokeWidth={1.75} />
+                  {state.update ? (
+                    <em
+                      className="rail-dot"
+                      role="img"
+                      aria-label={t('rail.updateDot')}
+                    />
+                  ) : null}
+                </i>
                 <span aria-hidden="true">{t('rail.about')}</span>
-                {state.update ? (
-                  <em
-                    className="rail-dot"
-                    role="img"
-                    aria-label={t('rail.updateDot')}
-                  />
-                ) : null}
               </button>
               <button
                 title={railOpen ? undefined : t('rail.settingsLabel')}

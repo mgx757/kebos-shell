@@ -675,23 +675,32 @@ kbd {
   border-end-start-radius: 0;
   background: var(--amber);
 }
+/* Badges are anchored to the icon's own box, at its top-end corner. */
+.rail-icon {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  font-style: normal;
+}
+.rail-icon svg {
+  display: block;
+}
 .rail-dot {
   position: absolute;
-  top: 7px;
-  inset-inline-start: 24px;
+  top: -5px;
+  inset-inline-end: -6px;
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--amber);
   box-shadow: 0 0 0 2px var(--ink-1);
 }
-.rail-panel.open .rail-dot {
-  top: 6px;
-}
 .rail-count {
   position: absolute;
-  top: 2px;
-  inset-inline-start: 24px;
+  top: -10px;
+  inset-inline-end: -14px;
   min-width: 17px;
   height: 17px;
   padding: 0 4px;
@@ -708,8 +717,8 @@ kbd {
 }
 .rail-live {
   position: absolute;
-  top: 6px;
-  inset-inline-start: 26px;
+  top: -4px;
+  inset-inline-end: -5px;
   width: 7px;
   height: 7px;
   border-radius: 50%;
