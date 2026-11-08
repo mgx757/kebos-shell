@@ -244,7 +244,10 @@ function TerminalSettings() {
         </div>
         <div className="settings-row settings-control">
           <div>
-            <h3>{t('settings.terminal.gpu')}</h3>
+            <h3 className="settings-heading-badge">
+              {t('settings.terminal.gpu')}
+              <Badge tone="warning">{t('settings.terminal.experimental')}</Badge>
+            </h3>
             <p>{t('settings.terminal.gpuNote')}</p>
           </div>
           <Switch

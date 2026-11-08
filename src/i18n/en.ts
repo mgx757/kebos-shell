@@ -354,7 +354,11 @@ export const en = {
         'Show Windows notifications for project alerts. Each project sets its own rules.',
       gpu: 'GPU-accelerated rendering',
       gpuNote:
-        'Draw visible terminals with the graphics card for smoother output. Turn it off if text looks wrong.',
+        'Draws visible terminals with the graphics card. It can stall sessions under heavy output.',
+      experimental: 'Experimental',
+      commandStatus: 'Show command status on tabs',
+      commandStatusNote:
+        'Mark tabs while a command runs and when it succeeds or fails. Applies to new sessions.',
     },
     permissions: {
       title: 'Session permissions',

@@ -1384,6 +1384,11 @@ kbd {
   font-size: 14px;
   font-weight: 600;
 }
+.settings-heading-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .settings-row p {
   margin-top: 2px;
   font-size: 13px;
