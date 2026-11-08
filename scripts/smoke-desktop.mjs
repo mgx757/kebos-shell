@@ -935,12 +935,55 @@ try {
     assert.equal(refused, 'invalid_input', url);
   }
   checks.push('open_url refuses file: and every other non-web scheme');
+  // Collapsible side rail: collapse, check the toggle's name, expand again.
+  const railToggle = (name) => page.getByRole('button', { name, exact: true });
+  // A narrow window starts collapsed, so expand first if it is.
+  if (await railToggle('Expand side rail').count())
+    await railToggle('Expand side rail').click();
+  await railToggle('Collapse side rail').click();
+  await railToggle('Expand side rail').waitFor();
+  await page.screenshot({ path: path.join(result, 'rail-collapsed.png') });
+  await railToggle('Expand side rail').click();
+  await railToggle('Collapse side rail').waitFor();
+  checks.push('Side rail collapses and expands');
+
+  // Arabic pass: relaunch with the language forced to Arabic (the English
+  // override would win over the setting), then check dir="rtl", a translated
+  // rail label, and that a terminal path stays left-to-right.
   assert.deepEqual(
     failures,
     [],
     `Uncaught frontend errors: ${failures.join('\n')}`,
   );
   await closeGracefully(page);
+  appEnv.OLUZA_SHELL_LANG = 'ar';
+  page = await launch();
+  assert.equal(await page.evaluate(() => document.documentElement.dir), 'rtl');
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'ar');
+  await page
+    .getByRole('navigation', { name: 'التنقل الرئيسي', exact: true })
+    .waitFor();
+  const pathDir = await page
+    .locator('.panel-path bdi')
+    .first()
+    .evaluate((el) => getComputedStyle(el).direction);
+  assert.equal(pathDir, 'ltr');
+  await page.screenshot({ path: path.join(result, 'arabic-terminal.png') });
+  checks.push(
+    'Arabic: dir="rtl", translated rail label, terminal path stays LTR',
+  );
+  assert.deepEqual(
+    failures,
+    [],
+    `Uncaught frontend errors: ${failures.join('\n')}`,
+  );
+  // The window's buttons are Arabic now, so end the app directly.
+  app.kill();
+  await waitFor(
+    () => app.exitCode !== null || app.signalCode !== null,
+    'app exit',
+    15000,
+  );
   const report = {
     passed: true,
     date: new Date().toISOString(),

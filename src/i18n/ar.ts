@@ -347,10 +347,10 @@ export const ar: Messages = {
       },
       import: 'استيراد نظام ألوان',
       importNote:
-        'نظام ألوان Windows Terminal بصيغة JSON: ١٦ لونًا مع الخلفية والنص والمؤشر والتحديد.',
+        'نظام ألوان Windows Terminal بصيغة JSON: 16 لونًا مع الخلفية والنص والمؤشر والتحديد.',
       importButton: 'استيراد النظام',
       importInvalid:
-        'نظام ألوان غير صالح. يلزمه اسم و١٦ لونًا وخلفية ولون نص ومؤشر وتحديد (background وforeground وcursorColor وselectionBackground)، كلها بصيغة #rrggbb.',
+        'نظام ألوان غير صالح. يلزمه اسم و16 لونًا وخلفية ولون نص ومؤشر وتحديد (background وforeground وcursorColor وselectionBackground)، كلها بصيغة #rrggbb.',
       previewLabel: 'معاينة ألوان الطرفية',
       previewSelected: 'نص محدد',
     },

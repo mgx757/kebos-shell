@@ -25,6 +25,7 @@ await mkdir(output, { recursive: true });
 // The shipped app reads the real settings and ignores OLUZA_SHELL_LANG, and the
 // test looks for English names. So the language is set to "en" in settings.json
 // before launch, and the file is put back exactly as it was in `finally`.
+// GPU rendering is turned off too: the test reads the terminal text from the DOM.
 const settingsFile = path.join(
   process.env.APPDATA ?? '',
   'com.oluza.shell',
@@ -50,15 +51,19 @@ try {
         notifications: true,
         automaticUpdates: true,
         language: 'en',
+        gpuRendering: false,
       },
     };
   } else {
     const current = JSON.parse(originalSettings.toString('utf8'));
     assert(
-      current.schemaVersion <= 5 && current.settings,
+      current.schemaVersion <= 10 && current.settings,
       'settings.json is from a newer version; the test will not change it',
     );
-    next = { ...current, settings: { ...current.settings, language: 'en' } };
+    next = {
+      ...current,
+      settings: { ...current.settings, language: 'en', gpuRendering: false },
+    };
   }
   await mkdir(path.dirname(settingsFile), { recursive: true });
   await writeFile(settingsFile, JSON.stringify(next, null, 2));
@@ -121,7 +126,8 @@ try {
   );
   // The profile may restore a layout focused on another shell: use PowerShell.
   await page
-    .getByRole('tab', { name: /PowerShell/ })
+    .locator('[role="tab"]:visible')
+    .filter({ hasText: /PowerShell/ })
     .first()
     .click();
   const id = await page.locator('.top-tab.active').getAttribute('data-tab-id');

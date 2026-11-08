@@ -2,6 +2,28 @@
 
 Built from the verification records in `docs/`. Newest first.
 
+## 1.3.0
+
+Arabic, light theme, and a clearer view of what each terminal is doing.
+
+- **Arabic interface.** Choose English, Arabic or the Windows language in Settings (Language / اللغة). The whole app, its errors and its notifications switch at once with no restart, and the layout mirrors for right-to-left. Terminal output, paths, commands, ports and versions stay left-to-right.
+- **Light theme and terminal colours.** App theme: System, Dark (Ink) or Light (Paper). Terminal colour schemes: Ink, Paper, One Dark, Solarized Dark, Solarized Light and Dracula, or import a Windows Terminal scheme. Changes apply live to open terminals.
+- **Command status on tabs.** A tab and its panel header show a spinning ring while a command runs, then a green check or a red cross with the exit code. Only commands over 300 ms show it. It works in PowerShell 5.1 and 7, Git Bash, WSL bash and Command Prompt (which shows a check only). Turn it off with "Show command status on tabs".
+- **Collapsible side rail.** Collapse the rail to icons with the button at its top. It is remembered, and a window narrower than 900 px starts collapsed.
+- **GPU-accelerated rendering is experimental and off by default.** It can stall a session, so it is now a setting you turn on, marked experimental. When it is off, terminals use the standard renderer.
+- **Smoother output.** Fixed a stall when a terminal floods with output, and hidden panels no longer re-lay out on every scroll. A 100 MiB flood keeps its longest frame gap near 34 ms (median of 3 runs; one run hit 2.3 s).
+
+### الإصدار 1.3.0
+
+العربية، والمظهر الفاتح، ورؤية أوضح لما تفعله كل طرفية.
+
+- **واجهة عربية.** اختر الإنجليزية أو العربية أو لغة ويندوز من الإعدادات (Language / اللغة). يتغير التطبيق كله وأخطاؤه وتنبيهاته فورًا دون إعادة تشغيل، وينعكس التخطيط للكتابة من اليمين إلى اليسار. تبقى مخرجات الطرفية والمسارات والأوامر والمنافذ والإصدارات من اليسار إلى اليمين.
+- **مظهر فاتح وألوان الطرفية.** مظهر التطبيق: النظام أو الداكن (Ink) أو الفاتح (Paper). ألوان الطرفية: Ink وPaper وOne Dark وSolarized Dark وSolarized Light وDracula، أو استورد نظام ألوان Windows Terminal. تُطبَّق التغييرات فورًا على الطرفيات المفتوحة.
+- **حالة الأمر على التبويبات.** يعرض التبويب ورأس اللوحة حلقة دوّارة أثناء تشغيل أمر، ثم علامة صح خضراء أو علامة خطأ حمراء مع رمز الخروج. تظهر فقط للأوامر التي تتجاوز 300 مللي ثانية. تعمل في PowerShell 5.1 و7 وGit Bash وbash في WSL وCommand Prompt (علامة صح فقط). يمكن إيقافها من خيار «إظهار حالة الأمر على التبويبات».
+- **شريط جانبي قابل للطي.** اطوِ الشريط إلى أيقونات بالزر في أعلاه. يُحفظ اختيارك، وتبدأ النافذة الأضيق من 900 بكسل مطويّة.
+- **العرض بتسريع وحدة الرسوميات تجريبي ومعطّل افتراضيًا.** قد يتسبب في تجمّد جلسة، لذلك أصبح خيارًا تفعّله بنفسك ومعلَّمًا بأنه تجريبي. عند إيقافه تستخدم الطرفيات العارض العادي.
+- **مخرجات أسلس.** أُصلح تجمّد الطرفية عند تدفق مخرجات كبيرة، ولم تعد اللوحات المخفية تعيد التخطيط مع كل تمرير. يبقى أطول فاصل بين الإطارات قرابة 34 مللي ثانية عند تدفق 100 ميبي بايت (الوسيط من 3 تشغيلات؛ أحدها بلغ 2.3 ثانية).
+
 ## 1.2.0
 
 Start a whole setup at once, and a simpler terminal.
