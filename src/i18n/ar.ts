@@ -682,6 +682,8 @@ export const ar: Messages = {
       shutting_down: 'OLUZA Shell قيد الإغلاق.',
       busy: 'إنه يتوقف بالفعل. حاول مجددًا بعد لحظة.',
       shell_unavailable: 'هذه الصدفة غير مثبتة على هذا الكمبيوتر.',
+      ssh_not_installed:
+        'عميل OpenSSH غير مثبت. أضفه من الإعدادات ← النظام ← الميزات الاختيارية.',
       io: 'أبلغ Windows عن خطأ.',
     },
   },

@@ -34,6 +34,7 @@ mod security;
 mod session_layout;
 mod settings;
 mod shell_detect;
+mod ssh;
 mod storage;
 mod threads;
 mod toast;
@@ -113,6 +114,58 @@ async fn rename_session(
 #[tauri::command]
 fn update_session_layout(state: AppHandleState<'_>, layout: session_layout::Arrangement) {
     state.update_session_layout(layout);
+}
+
+#[tauri::command]
+fn list_hosts(state: AppHandleState<'_>) -> Vec<ssh::Host> {
+    state.list_hosts()
+}
+
+#[tauri::command]
+async fn add_host(state: AppHandleState<'_>, host: ssh::HostInput) -> AppResult<Vec<ssh::Host>> {
+    blocking("add_host", state, move |s| s.add_host(host)).await
+}
+
+#[tauri::command]
+async fn update_host(state: AppHandleState<'_>, host: ssh::Host) -> AppResult<Vec<ssh::Host>> {
+    blocking("update_host", state, move |s| s.update_host(host)).await
+}
+
+#[tauri::command]
+async fn remove_host(state: AppHandleState<'_>, id: String) -> AppResult<Vec<ssh::Host>> {
+    blocking("remove_host", state, move |s| s.remove_host(&id)).await
+}
+
+#[tauri::command]
+async fn import_ssh_config(state: AppHandleState<'_>) -> AppResult<ssh::ConfigImport> {
+    blocking("import_ssh_config", state, |s| s.import_ssh_config()).await
+}
+
+#[tauri::command]
+async fn add_imported_hosts(
+    state: AppHandleState<'_>,
+    entries: Vec<ssh::ImportedHost>,
+) -> AppResult<Vec<ssh::Host>> {
+    blocking("add_imported_hosts", state, move |s| {
+        s.add_imported_hosts(entries)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn host_public_key(state: AppHandleState<'_>, identity_file: String) -> AppResult<String> {
+    blocking("host_public_key", state, move |s| {
+        s.host_public_key(&identity_file)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn reconnect_session(state: AppHandleState<'_>, id: String) -> AppResult<SessionInfo> {
+    blocking("reconnect_session", state, move |s| {
+        s.reconnect_session(&id)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -441,6 +494,9 @@ pub fn run() {
                     EngineEvent::Command(state) => {
                         let _ = handle.emit_to("main", "session-command-state", state);
                     }
+                    EngineEvent::Disconnected(event) => {
+                        let _ = handle.emit_to("main", "session-disconnected", event);
+                    }
                     EngineEvent::Output(_) => {}
                 }),
             )
@@ -489,6 +545,14 @@ pub fn run() {
             rename_session,
             update_session_layout,
             restore_sessions,
+            list_hosts,
+            add_host,
+            update_host,
+            remove_host,
+            import_ssh_config,
+            add_imported_hosts,
+            host_public_key,
+            reconnect_session,
             create_session,
             close_session,
             write_terminal,

@@ -29,6 +29,8 @@ pub enum ErrorCode {
     ShellUnavailable,
     /// Any other operating-system failure.
     Io,
+    /// `ssh.exe` (the Windows OpenSSH Client) is not on this machine.
+    SshNotInstalled,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -53,6 +55,7 @@ impl ErrorCode {
             Self::Busy => "busy",
             Self::ShellUnavailable => "shell_unavailable",
             Self::Io => "io",
+            Self::SshNotInstalled => "ssh_not_installed",
         }
     }
 }

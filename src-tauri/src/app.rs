@@ -15,6 +15,7 @@ use crate::{
     secrets, security,
     session_layout::{Arrangement, LayoutFile, RestoredLayout},
     settings::{Settings, SettingsStore},
+    ssh::{self, Host as SshHost, HostInput, HostStore},
     storage::{self, ProjectStore},
 };
 use parking_lot::Mutex;
@@ -28,6 +29,7 @@ pub struct AppState {
     pub engine: Arc<Engine>,
     store: Mutex<ProjectStore>,
     settings: Mutex<SettingsStore>,
+    hosts: Mutex<HostStore>,
     layout: Arc<LayoutFile>,
     logs: Arc<LogStore>,
     supervisor: Arc<Supervisor>,
@@ -98,6 +100,7 @@ impl AppState {
             engine,
             store: Mutex::new(store),
             settings: Mutex::new(settings),
+            hosts: Mutex::new(HostStore::open(data.join("hosts.json"))),
             layout,
             logs,
             supervisor: supervisor.clone(),
@@ -240,11 +243,26 @@ impl AppState {
             } else {
                 self.home.clone()
             };
-            let name = Some(tab.name);
-            match self
-                .engine
-                .spawn_with(tab.shell, &directory, None, None, name, &options)
-            {
+            // An SSH tab comes back not connected: nothing connects by itself.
+            let result = match &tab.shell {
+                Shell::Ssh(host) if self.hosts.lock().get(host).is_none() => {
+                    Err(AppError::not_found("This SSH host no longer exists."))
+                }
+                #[cfg(windows)]
+                Shell::Ssh(_) => {
+                    self.engine
+                        .spawn_disconnected(tab.shell.clone(), &directory, tab.name.clone())
+                }
+                _ => self.engine.spawn_with(
+                    tab.shell,
+                    &directory,
+                    None,
+                    None,
+                    Some(tab.name),
+                    &options,
+                ),
+            };
+            match result {
                 Ok(session) => {
                     ids.push(Some(session.id.clone()));
                     restored.sessions.push(session);
@@ -288,6 +306,15 @@ impl AppState {
         directory: Option<String>,
     ) -> AppResult<SessionInfo> {
         let settings = self.get_settings();
+        if let Shell::Ssh(host) = &shell {
+            if security::check_permission(permission)? == Permission::Administrator {
+                return Err(AppError::new(
+                    ErrorCode::PermissionUnavailable,
+                    "SSH sessions can't run as administrator.",
+                ));
+            }
+            return self.connect_host(host, None);
+        }
         let directory = directory.unwrap_or_else(|| self.new_session_directory(&settings));
         let options = LaunchOptions {
             load_profile: settings.load_powershell_profile,
@@ -306,6 +333,88 @@ impl AppState {
         }
         self.engine
             .spawn_with(shell, &directory, None, None, None, &options)
+    }
+
+    pub fn list_hosts(&self) -> Vec<SshHost> {
+        self.hosts.lock().list()
+    }
+
+    pub fn add_host(&self, input: HostInput) -> AppResult<Vec<SshHost>> {
+        self.hosts.lock().add(input)
+    }
+
+    pub fn update_host(&self, host: SshHost) -> AppResult<Vec<SshHost>> {
+        self.hosts.lock().update(host)
+    }
+
+    pub fn remove_host(&self, id: &str) -> AppResult<Vec<SshHost>> {
+        self.hosts.lock().remove(id)
+    }
+
+    pub fn import_ssh_config(&self) -> AppResult<ssh::ConfigImport> {
+        ssh::read_config(&self.home)
+    }
+
+    /// Adds the hosts the user ticked in the import preview. The first entry that
+    /// can't be used stops the import with the reason.
+    pub fn add_imported_hosts(&self, entries: Vec<ssh::ImportedHost>) -> AppResult<Vec<SshHost>> {
+        let mut hosts = self.hosts.lock();
+        for entry in &entries {
+            hosts.add(ssh::entry_input(entry))?;
+        }
+        Ok(hosts.list())
+    }
+
+    pub fn host_public_key(&self, identity_file: &str) -> AppResult<String> {
+        ssh::public_key(identity_file)
+    }
+
+    /// Starts `ssh.exe` for a host. `replace` is a disconnected session of the same
+    /// host that this one takes over: it is closed once the new one runs.
+    fn connect_host(&self, host_id: &str, replace: Option<&str>) -> AppResult<SessionInfo> {
+        let host = self
+            .hosts
+            .lock()
+            .get(host_id)
+            .ok_or_else(|| AppError::not_found("This SSH host no longer exists."))?;
+        let options = LaunchOptions {
+            ssh: Some(crate::engine::SshLaunch {
+                program: ssh::find_ssh()?,
+                args: ssh::arguments(&host)?,
+            }),
+            ..LaunchOptions::default()
+        };
+        let directory = self.new_session_directory(&self.get_settings());
+        let session = self.engine.spawn_with(
+            Shell::Ssh(host.id.clone()),
+            &directory,
+            None,
+            None,
+            Some(host.name.clone()),
+            &options,
+        )?;
+        if let Some(old) = replace {
+            let _ = self.engine.close(old);
+        }
+        Ok(session)
+    }
+
+    /// Connects a disconnected or restored SSH session again. The new session
+    /// takes the old one's place; the interface keeps the tab and its scrollback.
+    pub fn reconnect_session(&self, id: &str) -> AppResult<SessionInfo> {
+        let old = self
+            .engine
+            .list()
+            .into_iter()
+            .find(|s| s.id == id)
+            .ok_or_else(|| AppError::not_found("This session no longer exists."))?;
+        let Shell::Ssh(host) = &old.shell else {
+            return Err(AppError::invalid("Only SSH sessions can be reconnected."));
+        };
+        if old.status == SessionStatus::Running {
+            return Err(AppError::invalid("This session is still connected."));
+        }
+        self.connect_host(host, Some(id))
     }
 
     pub fn close_session(&self, id: &str) -> AppResult<()> {

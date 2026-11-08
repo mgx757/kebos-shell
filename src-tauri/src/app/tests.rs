@@ -631,3 +631,100 @@ fn a_project_session_cannot_be_renamed() {
 }
 
 mod stacks;
+
+/// A stand-in for `ssh.exe` that prints its arguments and a failure, then exits 255.
+#[cfg(windows)]
+#[test]
+fn a_dropped_ssh_session_is_reported_and_can_be_reconnected_and_restored() {
+    let disconnects = Arc::new(Mutex::new(Vec::new()));
+    let seen = disconnects.clone();
+    let sink: EventSink = Arc::new(move |event| {
+        if let EngineEvent::Disconnected(event) = event {
+            seen.lock().push(event);
+        }
+    });
+    let f = fixture_with_sink(Policy::default(), sink);
+    let s = &f.state;
+    let fake = f.root.join("fake-ssh.cmd");
+    fs::write(
+        &fake,
+        "@echo off\r\necho ARGS: %*\r\necho ssh: connect to host x port 22: Connection refused\r\nexit /b 255\r\n",
+    )
+    .unwrap();
+    std::env::set_var("OLUZA_SHELL_SSH_PATH", &fake);
+    let hosts = s
+        .add_host(ssh::HostInput {
+            name: "Build box".into(),
+            host: "build.example.com".into(),
+            port: 2222,
+            user: "deploy".into(),
+            identity_file: None,
+            jump_host: None,
+            group_color: None,
+        })
+        .unwrap();
+    let host = hosts[0].clone();
+    let session = s
+        .create_session(Shell::Ssh(host.id.clone()), "user", None)
+        .unwrap();
+    assert_eq!(session.name, "Build box");
+    let wait = |what: &str, done: &dyn Fn() -> bool| {
+        for _ in 0..200 {
+            if done() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        panic!("timed out waiting for {what}");
+    };
+    wait("the disconnect event", &|| !disconnects.lock().is_empty());
+    let event = disconnects.lock()[0].clone();
+    assert_eq!(event.id, session.id);
+    assert_eq!(
+        event.message,
+        "ssh: connect to host x port 22: Connection refused"
+    );
+    let text = String::from_utf8_lossy(
+        &s.engine
+            .output(&session.id)
+            .unwrap()
+            .chunks
+            .iter()
+            .flat_map(|c| c.data.clone())
+            .collect::<Vec<u8>>(),
+    )
+    .into_owned();
+    assert!(
+        text.contains("ARGS: -p 2222 -- deploy@build.example.com"),
+        "{text}"
+    );
+
+    // Reconnect: a new session takes the old one's place.
+    let again = s.reconnect_session(&session.id).unwrap();
+    assert_ne!(again.id, session.id);
+    assert_eq!(again.name, "Build box");
+    assert!(s.engine.list().iter().all(|x| x.id != session.id));
+    wait("the second disconnect", &|| disconnects.lock().len() == 2);
+    assert_eq!(code(s.reconnect_session("nope")), ErrorCode::NotFound);
+
+    // The dropped tab is saved, and comes back not connected.
+    s.update_session_layout(arrangement(&[&again], [Some(&again), None, None, None], 1));
+    s.save_layout_on_exit();
+    s.engine.close(&again.id).unwrap();
+    let restored = s.restore_sessions().unwrap();
+    assert_eq!(restored.sessions.len(), 1);
+    let back = &restored.sessions[0];
+    assert_eq!(back.shell, Shell::Ssh(host.id.clone()));
+    assert_eq!(back.status, SessionStatus::Exited);
+    assert_eq!(back.pid, None);
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(disconnects.lock().len(), 2, "restoring must not connect");
+
+    // Removing the host makes the saved tab unrestorable.
+    s.remove_host(&host.id).unwrap();
+    assert_eq!(
+        code(s.create_session(Shell::Ssh(host.id), "user", None)),
+        ErrorCode::NotFound
+    );
+    std::env::remove_var("OLUZA_SHELL_SSH_PATH");
+}

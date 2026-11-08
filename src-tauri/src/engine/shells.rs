@@ -150,6 +150,19 @@ pub(super) fn shell_command(
     launch: &Launch,
 ) -> AppResult<ShellCommand> {
     let label = shell.label();
+    if let Shell::Ssh(_) = shell {
+        let Some(ssh) = &options.ssh else {
+            return Err(AppError::not_found("This SSH host no longer exists."));
+        };
+        // No shell integration and no coloured prompt: the prompt is the remote's.
+        return Ok(ShellCommand {
+            program: ssh.program.clone(),
+            args: ssh.args.clone(),
+            verbatim: None,
+            env: options.env.clone(),
+            label,
+        });
+    }
     let Some(detected) = launch.detected.program(shell) else {
         return Err(AppError::new(
             ErrorCode::ShellUnavailable,
@@ -242,7 +255,7 @@ pub(super) fn shell_command(
             cmd
         }
         // `program` returns a path for these two whenever it returns anything.
-        (Shell::Pwsh | Shell::GitBash, None) => {
+        (Shell::Pwsh | Shell::GitBash, None) | (Shell::Ssh(_), _) => {
             return Err(AppError::new(
                 ErrorCode::ShellUnavailable,
                 format!("{label} is not installed."),

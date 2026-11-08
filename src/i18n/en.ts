@@ -653,6 +653,8 @@ export const en = {
       shutting_down: 'OLUZA Shell is closing.',
       busy: 'It is already stopping. Try again in a moment.',
       shell_unavailable: 'That shell is not installed on this computer.',
+      ssh_not_installed:
+        'The OpenSSH Client is not installed. Add it in Settings → System → Optional features.',
       io: 'Windows reported an error.',
     },
   },

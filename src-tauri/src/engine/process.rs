@@ -3,7 +3,7 @@ use super::{
     cwd::CwdParser,
     output::{OutputBuffer, OutputStream},
     shells::{linux_sweep, shell_command, Launch},
-    CommandEvent, Engine, EngineEvent, EventSink, ExitEvent, LaunchOptions,
+    CommandEvent, DisconnectEvent, Engine, EngineEvent, EventSink, ExitEvent, LaunchOptions,
 };
 use crate::{
     error::{AppError, AppResult, ErrorCode},
@@ -367,6 +367,19 @@ impl Process {
         sink(EngineEvent::Changed(info.clone()));
     }
 
+    /// The last line of the session's recent output (see `ssh::last_error_line`).
+    fn last_output_line(&self) -> String {
+        let output = self.output.lock();
+        let mut tail: Vec<u8> = Vec::new();
+        for chunk in output.chunks.iter().rev() {
+            tail.splice(0..0, chunk.data.iter().copied());
+            if tail.len() >= 4096 {
+                break;
+            }
+        }
+        crate::ssh::last_error_line(&tail)
+    }
+
     pub(super) fn write(&self, data: &str) -> AppResult<()> {
         let exited = || AppError::not_found("This process has exited.");
         match &self.backend {
@@ -683,11 +696,20 @@ fn wait_for_child(waiting: &Weak<Process>, engine: &Weak<Engine>, sink: &EventSi
                 drop(info);
                 local.writer.lock().take();
                 local.console.lock().take();
+                let ssh_dropped = exited.shell.is_ssh() && code == 255 && !stop_requested;
                 if let Some(engine) = engine.upgrade() {
                     engine.report_exit(ExitEvent {
                         session: exited,
                         stop_requested,
                     });
+                }
+                if ssh_dropped {
+                    // The reader may still be draining the last of the output.
+                    thread::sleep(Duration::from_millis(250));
+                    sink(EngineEvent::Disconnected(DisconnectEvent {
+                        id: process.id.clone(),
+                        message: process.last_output_line(),
+                    }));
                 }
                 break;
             }

@@ -25,8 +25,9 @@ use std::{
 
 /// Version 2 (1.1) had terminal pages; version 3 is flat again, so a version 2
 /// file is flattened into one list of tabs and the panels of its current page.
-/// Version 4 adds the divider positions.
-pub const SCHEMA_VERSION: u32 = 4;
+/// Version 4 adds the divider positions. Version 5 (1.5) can hold SSH tabs, which
+/// are saved even when not connected.
+pub const SCHEMA_VERSION: u32 = 5;
 /// Divider positions are the first column's or row's share in thousandths.
 pub const SPLIT_MIN: u16 = 150;
 pub const SPLIT_MAX: u16 = 850;
@@ -151,6 +152,8 @@ fn migrate(from: u32, mut value: Value) -> Option<Value> {
             fields.insert("colSplit".into(), SPLIT_EQUAL.into());
             fields.insert("rowSplit".into(), SPLIT_EQUAL.into());
         }
+        // SSH tabs are new; the shape is the same.
+        4 => {}
         _ => return None,
     }
     fields.insert("schemaVersion".into(), (from + 1).into());
@@ -182,7 +185,9 @@ pub fn compose(arrangement: &Arrangement, sessions: &[SessionInfo]) -> SavedLayo
     let saved = |session: &&SessionInfo| {
         session.project_id.is_none()
             && session.permission != Permission::Administrator
-            && session.status == SessionStatus::Running
+            && (session.status == SessionStatus::Running
+                // An SSH tab that dropped or was never connected stays saved.
+                || (session.shell.is_ssh() && matches!(session.exit_code, None | Some(255))))
     };
     let tabs: Vec<&SessionInfo> = arrangement
         .tabs
@@ -474,12 +479,26 @@ mod tests {
     }
 
     #[test]
+    fn a_version_4_file_loads_and_a_version_5_one_can_hold_ssh_tabs() {
+        let v4 = r#"{"schemaVersion":4,"tabs":[{"name":"A","shell":"cmd","cwd":"C:\\"}],"panes":[0,null,null,null],"layout":1,"focusedPane":0,"colSplit":500,"rowSplit":500,"administratorSessions":0}"#;
+        let layout = parse(v4.as_bytes()).unwrap();
+        assert_eq!(layout.schema_version, SCHEMA_VERSION);
+        assert_eq!(layout.tabs[0].shell, Shell::Cmd);
+        let id = "6f1c2a3e-8b44-4c55-9d66-0a1b2c3d4e5f";
+        let v5 = v4
+            .replace(r#""schemaVersion":4"#, r#""schemaVersion":5"#)
+            .replace(r#""shell":"cmd""#, &format!(r#""shell":"ssh:{id}""#));
+        let saved = parse(v5.as_bytes()).unwrap();
+        assert_eq!(saved.tabs[0].shell, Shell::Ssh(id.into()));
+    }
+
+    #[test]
     fn an_unusable_file_is_set_aside_not_lost() {
         let good = r#"{"schemaVersion":1,"tabs":[],"panes":[null,null,null,null],"layout":1,"focusedPane":0,"administratorSessions":0}"#;
         assert!(parse(good.as_bytes()).is_some());
         for bad in [
             "{ not json".to_string(),
-            good.replace(r#""schemaVersion":1"#, r#""schemaVersion":5"#),
+            good.replace(r#""schemaVersion":1"#, r#""schemaVersion":6"#),
             good.replace(r#""layout":1"#, r#""layout":3"#),
             good.replace(r#""focusedPane":0"#, r#""focusedPane":4"#),
             good.replace("[null,null,null,null]", "[0,null,null,null]"),

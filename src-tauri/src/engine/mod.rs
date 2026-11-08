@@ -63,6 +63,16 @@ pub enum EngineEvent {
     Notice(Notice),
     /// The status of a session's current or last command (`session-command-state`).
     Command(CommandEvent),
+    /// An SSH session ended with exit code 255 (`session-disconnected`).
+    Disconnected(DisconnectEvent),
+}
+
+/// `ssh.exe` exits with 255 when the connection failed or dropped.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DisconnectEvent {
+    pub id: String,
+    /// The last line `ssh` printed, or empty.
+    pub message: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -95,6 +105,15 @@ pub struct LaunchOptions {
     pub integration: Option<Arc<Integration>>,
     /// Colour the default prompt of PowerShell and cmd (see `shells.rs`).
     pub coloured_prompt: bool,
+    /// For an SSH session: the `ssh.exe` to run and its checked arguments.
+    pub ssh: Option<SshLaunch>,
+}
+
+/// What an SSH session runs (see `ssh.rs`).
+#[derive(Clone)]
+pub struct SshLaunch {
+    pub program: std::path::PathBuf,
+    pub args: Vec<String>,
 }
 
 pub struct TreeUsage {
@@ -419,6 +438,45 @@ impl Engine {
             project = info.project_id.as_deref(),
             "session created"
         );
+        Ok(info)
+    }
+
+    /// A session that was never connected: it has no process, shows as exited
+    /// and is started by `ssh_connect`. A restored SSH tab starts out like this.
+    #[cfg(windows)]
+    pub fn spawn_disconnected(
+        &self,
+        shell: Shell,
+        directory: &str,
+        name: String,
+    ) -> AppResult<SessionInfo> {
+        if self.shutting_down.load(Ordering::Relaxed) {
+            return Err(AppError::new(
+                ErrorCode::ShuttingDown,
+                "Application is shutting down.",
+            ));
+        }
+        let info = SessionInfo {
+            id: uuid::Uuid::new_v4().to_string(),
+            name,
+            shell,
+            directory: directory.into(),
+            permission: Permission::User,
+            status: SessionStatus::Exited,
+            pid: None,
+            project_id: None,
+            started_at: now(),
+            exit_code: None,
+            containment: Containment::BestEffort,
+            restart_count: 0,
+            restart_state: RestartState::Idle,
+            restart_at: None,
+            cwd: None,
+            readiness: None,
+        };
+        let process = Arc::new(Process::remote(info.clone()));
+        self.processes.lock().insert(info.id.clone(), process);
+        (self.sink)(EngineEvent::Changed(info.clone()));
         Ok(info)
     }
 

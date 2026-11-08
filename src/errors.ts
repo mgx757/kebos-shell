@@ -11,7 +11,8 @@ export type ErrorCode =
   | 'shutting_down'
   | 'busy'
   | 'shell_unavailable'
-  | 'io';
+  | 'io'
+  | 'ssh_not_installed';
 
 /** A rejected command, carrying the back end's error code. */
 export class AppError extends Error {
@@ -51,6 +52,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   'shutting_down',
   'busy',
   'shell_unavailable',
+  'ssh_not_installed',
   'io',
 ];
 

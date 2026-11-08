@@ -120,6 +120,8 @@ impl Detected {
             Shell::Pwsh => self.pwsh.clone().map(Some),
             Shell::GitBash => self.git_bash.clone().map(Some),
             Shell::Wsl(name) => self.wsl.contains(name).then_some(None),
+            // `ssh.exe` is found when the command is built, per session.
+            Shell::Ssh(_) => Some(None),
         }
     }
 }

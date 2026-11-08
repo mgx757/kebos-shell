@@ -1,7 +1,7 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A shell, stored and sent as its id: `powershell`, `cmd`, `pwsh`, `git-bash`
-/// or `wsl:<distribution>`.
+/// `wsl:<distribution>` or `ssh:<host id>`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Shell {
     Powershell,
@@ -9,6 +9,8 @@ pub enum Shell {
     Pwsh,
     GitBash,
     Wsl(String),
+    /// An SSH host, by its id in `hosts.json`.
+    Ssh(String),
 }
 
 impl Shell {
@@ -19,6 +21,7 @@ impl Shell {
             Self::Pwsh => "PowerShell 7".into(),
             Self::GitBash => "Git Bash".into(),
             Self::Wsl(name) => name.clone(),
+            Self::Ssh(_) => "SSH".into(),
         }
     }
 
@@ -29,6 +32,7 @@ impl Shell {
             Self::Pwsh => "pwsh".into(),
             Self::GitBash => "git-bash".into(),
             Self::Wsl(name) => format!("wsl:{name}"),
+            Self::Ssh(host) => format!("ssh:{host}"),
         }
     }
 
@@ -41,7 +45,12 @@ impl Shell {
             _ => id
                 .strip_prefix("wsl:")
                 .filter(|name| Self::valid_distribution(name))
-                .map(|name| Self::Wsl(name.into())),
+                .map(|name| Self::Wsl(name.into()))
+                .or_else(|| {
+                    id.strip_prefix("ssh:")
+                        .filter(|host| crate::logs::valid_project_id(host))
+                        .map(|host| Self::Ssh(host.into()))
+                }),
         }
     }
 
@@ -55,6 +64,10 @@ impl Shell {
 
     pub fn is_wsl(&self) -> bool {
         matches!(self, Self::Wsl(_))
+    }
+
+    pub fn is_ssh(&self) -> bool {
+        matches!(self, Self::Ssh(_))
     }
 }
 
@@ -450,6 +463,10 @@ mod tests {
             (Shell::Pwsh, "pwsh"),
             (Shell::GitBash, "git-bash"),
             (Shell::Wsl("Ubuntu-22.04".into()), "wsl:Ubuntu-22.04"),
+            (
+                Shell::Ssh("6f1c2a3e-8b44-4c55-9d66-0a1b2c3d4e5f".into()),
+                "ssh:6f1c2a3e-8b44-4c55-9d66-0a1b2c3d4e5f",
+            ),
         ] {
             let json = format!("\"{id}\"");
             assert_eq!(serde_json::to_string(&shell).unwrap(), json);
@@ -461,6 +478,9 @@ mod tests {
             "wsl:has space",
             "wsl:a\"b",
             "wsl:a;b",
+            "ssh:",
+            "ssh:-oProxyCommand=x",
+            "ssh:not-a-uuid",
             "PowerShell",
         ] {
             assert_eq!(Shell::parse(id), None, "{id}");
