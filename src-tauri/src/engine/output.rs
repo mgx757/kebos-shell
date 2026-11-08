@@ -45,9 +45,10 @@ impl OutputBuffer {
 /// Receives one frame (see [`frame`]); returns false once the receiver is gone.
 pub type FrameSink = Arc<dyn Fn(Vec<u8>) -> bool + Send + Sync>;
 
-/// A coalesced batch is sent 8 ms after its first byte, or at once at 64 KiB.
+/// A coalesced batch is sent 8 ms after its first byte, or at once at 256 KiB.
+/// Every frame costs the page an IPC round trip, so a flood sends few large ones.
 pub(super) const FLUSH_AFTER: Duration = Duration::from_millis(8);
-pub(super) const FLUSH_BYTES: usize = 64 * 1024;
+pub(super) const FLUSH_BYTES: usize = 256 * 1024;
 /// The reader pauses while more than this is sent but not acknowledged...
 pub(super) const HIGH_WATER: u64 = 1024 * 1024;
 /// ...until it falls under this.

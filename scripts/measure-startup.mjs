@@ -31,6 +31,9 @@ const mib = Number(option('mib', '10'));
 const out = option('out', null);
 // `--no-gpu` keeps the DOM renderer for the flood too, for a before-and-after.
 const noGpu = args.includes('--no-gpu');
+// `--profile file.json` records the page's CPU during the first run's flood and
+// prints where the main-thread time went.
+const profileOut = option('profile', null);
 const basePort = 9339;
 const executable = path.join(
   root,
@@ -194,6 +197,44 @@ async function flood(view, ids, folder) {
   };
 }
 
+/**
+ * Self time by where the code lives: the xterm chunk, the app chunk (React, the
+ * IPC channel and the app), scripts Tauri evaluates to deliver channel messages
+ * (no URL), and the engine's own entries (GC, idle).
+ */
+function profileSummary(profile) {
+  const nodes = new Map(profile.nodes.map((n) => [n.id, n]));
+  const self = new Map();
+  profile.samples.forEach((id, i) => {
+    self.set(id, (self.get(id) ?? 0) + (profile.timeDeltas[i] ?? 0));
+  });
+  const groups = {};
+  const functions = {};
+  for (const [id, us] of self) {
+    const { callFrame: f } = nodes.get(id);
+    const file = f.url.split('/').pop() ?? '';
+    const group = f.url
+      ? file.startsWith('terminal-')
+        ? 'xterm'
+        : file.startsWith('index-')
+          ? 'app (React, IPC, app code)'
+          : file
+      : f.functionName.startsWith('(')
+        ? f.functionName
+        : 'no URL (Tauri message delivery)';
+    groups[group] = (groups[group] ?? 0) + us / 1000;
+    const key = `${group} | ${f.functionName || '(anonymous)'}:${f.lineNumber}:${f.columnNumber}`;
+    functions[key] = (functions[key] ?? 0) + us / 1000;
+  }
+  const total = Object.values(groups).reduce((a, b) => a + b, 0);
+  const top = (o, n) =>
+    Object.entries(o)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, n)
+      .map(([k, ms]) => `${(ms / 1000).toFixed(2)} s ${((100 * ms) / total).toFixed(1)}% ${k}`);
+  return { totalS: total / 1000, groups: top(groups, 12), functions: top(functions, 25) };
+}
+
 async function once(run, profile, prime = false) {
   const port = basePort + run;
   const result = path.join(root, 'test-results', `targets-${Date.now()}`);
@@ -280,16 +321,40 @@ async function once(run, profile, prime = false) {
     const ids = await openSessions(view);
     await sleep(1000);
     if (!noGpu) {
-      await view.evaluate(async () => {
-        const invoke = window.__TAURI_INTERNALS__.invoke;
-        const settings = await invoke('get_settings');
-        await invoke('save_settings', {
-          settings: { ...settings, gpuRendering: true },
-        });
-      });
+      // Through the page, since a direct save_settings call leaves the page's
+      // copy of the settings as it was and WebGL would never load.
+      await view
+        .getByRole('button', { name: 'Settings & Security', exact: true })
+        .click();
+      await view
+        .getByRole('switch', { name: 'GPU-accelerated rendering', exact: true })
+        .click();
+      await view.getByRole('button', { name: 'Terminal', exact: true }).click();
+      await waitFor(
+        () =>
+          view.evaluate(
+            () =>
+              !!document.querySelector(
+                '.terminal-slot:not(.slot-hidden) canvas',
+              ),
+          ),
+        'WebGL canvas',
+      );
       await sleep(1000);
     }
+    const cdp =
+      profileOut && run === 1 ? await view.context().newCDPSession(view) : null;
+    if (cdp) {
+      await cdp.send('Profiler.enable');
+      await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
+      await cdp.send('Profiler.start');
+    }
     const flooded = await flood(view, ids, path.join(result, 'flood'));
+    if (cdp) {
+      const { profile } = await cdp.send('Profiler.stop');
+      await writeFile(path.resolve(root, profileOut), JSON.stringify(profile));
+      console.log(JSON.stringify(profileSummary(profile), null, 2));
+    }
     const sample = {
       bench: 'targets',
       startupMs,

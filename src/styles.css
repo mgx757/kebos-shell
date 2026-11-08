@@ -648,8 +648,14 @@ kbd {
   min-height: 0;
   display: flex;
 }
+/* Laid out but never painted, focused or read out. Not display: none, under
+   which xterm's DOM renderer can't measure a character and lays the page out
+   again for every cell it draws as output scrolls. */
 .terminal-slot.slot-hidden {
-  display: none;
+  position: absolute;
+  inset: 4px;
+  content-visibility: hidden;
+  pointer-events: none;
 }
 
 .terminal-panel {

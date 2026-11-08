@@ -89,3 +89,14 @@ The recorded medians fell 8% from v0.3.0 to v0.4.0 (5.39 to 4.94 MiB/s). Those r
 - **The flood** prints 10 MiB per session, 100 MiB in all. Each shell stamps a file after every MiB, so measuring adds no IPC load. The longest gap between two stamps of any session was 3.4 s (worst run 3.6 s), about twice the average of 1.4 s per MiB.
 - **The UI is slow during the flood, though within the limit.** The worst run came within 16 ms of the frame-gap limit, and the page drew about 180 frames in 15 s, or 12 per second.
 - **Conditions.** The WebView2 debugging port was open, as every run needs it. This PowerShell has no user profile, so a slow profile adds its own time to the start-up figure. No fix was needed, because no target was missed.
+
+## 1.3: frame rate of the 10-session flood
+
+The 1.3 target is 30 frames per second on average during the 10-session flood. It is **not met**: 29.2 fps on average over 3 runs (30.9, 32.4, 24.2), up from 10.6. The longest frame gap was 117 ms in two runs and 1.43 s once.
+
+- **WebGL was never on in the earlier flood runs.** The bench turned it on with a direct `save_settings` call. That call doesn't tell the page, so the page kept the DOM renderer. The bench now switches it on in Settings and waits for the WebGL canvas. `--profile file.json` records the page's CPU during the first run's flood.
+- **Cause: hidden panels.** A profile of the flood showed 26% of the main thread in the DOM renderer's character measurement, all from sessions in hidden panels. Every scroll makes xterm refresh the selection, and that redraws every row, even while the panel is hidden. Hidden slots used `display: none`, where a character measures 0 px. A width of 0 is never cached, so each cell forced the page to lay out again.
+- **Fix:** hidden slots now use `content-visibility: hidden`. They are still unpainted, can't take focus and are left out of the accessibility tree, but characters measure normally and the widths are cached. That cut xterm's share of the flood from 7.9 s to 2.9 s.
+- **Larger output frames:** the engine sends a batch at 256 KiB instead of 64 KiB, because every frame costs the page an IPC round trip. Delivering the channel messages was 20% of the main thread.
+- **Tried and dropped:** holding a hidden session's output and writing it in 1 MiB pieces when the page is idle. The frame rate didn't change (30.4 fps on average with it, 29.2 without, both within run-to-run spread), and the sessions finished later (slowest 15–18 s against 14–14.5 s).
+- **What's left:** Tauri's channel delivery and the browser's own work ("program" in the profile) now take most of the main thread, and xterm takes only 13%. Getting above 30 fps reliably needs fewer IPC messages, for example one channel shared by all sessions.
