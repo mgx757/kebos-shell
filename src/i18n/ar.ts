@@ -34,8 +34,7 @@ export const ar: Messages = {
     aboutLabel: 'حول والتحديثات',
     settings: 'الإعدادات',
     settingsLabel: 'الإعدادات والأمان',
-    collapse: 'طي الشريط الجانبي',
-    expand: 'توسيع الشريط الجانبي',
+    updateDot: 'يتوفر تحديث',
   },
   emptyPanel: {
     singleTitle: 'ابدأ بسطر أوامر',
@@ -157,7 +156,6 @@ export const ar: Messages = {
     search: 'بحث في الطرفية',
     settings: 'فتح الإعدادات',
     about: 'فتح حول والتحديثات',
-    toggleRail: 'تبديل الشريط الجانبي',
     project: {
       start: 'بدء {name}',
       stop: 'إيقاف {name}',
@@ -265,11 +263,17 @@ export const ar: Messages = {
     },
   },
   updates: {
+    banner: 'الإصدار {version} من OLUZA Shell متاح',
+    updateNow: 'حدّث الآن',
+    whatsNew: 'ما الجديد',
+    later: 'لاحقًا',
+    notesTitle: 'ما الجديد في {version}',
+    noNotes: 'لا توجد ملاحظات لهذا الإصدار.',
     available: 'الإصدار {version} من OLUZA Shell متاح. افتح الإعدادات لتثبيته.',
     title: 'التحديثات',
     automatic: 'الفحص التلقائي للتحديثات',
     automaticNote:
-      'البحث عن إصدار جديد مرة في اليوم عند بدء التطبيق. لا يُثبَّت أي تحديث دون سؤالك.',
+      'البحث عن إصدار جديد عند بدء التطبيق ثم كل ساعة. لا يُثبَّت أي تحديث دون سؤالك.',
     version: 'الإصدار',
     versionAvailable: 'الإصدار {version} متاح',
     thisVersion: 'هذا هو الإصدار {version}.',
@@ -386,6 +390,9 @@ export const ar: Messages = {
         'يرسم الطرفيات الظاهرة بالمعالج الرسومي، وقد يوقف الجلسات مؤقتًا عند كثافة الإخراج.',
       experimental: 'تجريبي',
       commandStatus: 'إظهار حالة الأوامر على التبويبات',
+      colouredPrompt: 'موجّه ملوّن',
+      colouredPromptNote:
+        'عرض المجلد باللون الكهرماني في PowerShell وcmd ما لم يضبط ملفك الشخصي موجّهًا خاصًا. يُطبّق على الجلسات الجديدة.',
       commandStatusNote:
         'تمييز التبويب أثناء تشغيل الأمر وعند نجاحه أو فشله. يُطبّق على الجلسات الجديدة.',
     },

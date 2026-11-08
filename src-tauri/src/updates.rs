@@ -23,9 +23,10 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Error as UpdaterError, Update, Updater, UpdaterExt};
 
-const CHECK_EVERY_SECONDS: u64 = 24 * 60 * 60;
+/// Between automatic checks while the app runs.
+const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
 /// Start-up doesn't wait for the network, or share its first seconds with it.
-const FIRST_CHECK_DELAY: Duration = Duration::from_secs(5);
+const FIRST_CHECK_DELAY: Duration = Duration::from_secs(15);
 /// Covers the whole request, so it has to allow for a slow download.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_NOTES_CHARS: usize = 8192;
@@ -43,11 +44,6 @@ pub struct UpdateInfo {
 /// old signed release can't be offered again, and nor can a preview.
 pub fn is_newer(current: &Version, offered: &Version) -> bool {
     offered.pre.is_empty() && offered.build.is_empty() && offered > current
-}
-
-/// Whether a day has passed since `last`. A clock that went back counts as due.
-fn check_is_due(last: Option<u64>, now: u64) -> bool {
-    last.is_none_or(|last| now < last || now - last >= CHECK_EVERY_SECONDS)
 }
 
 fn download_error(error: &UpdaterError) -> AppError {
@@ -116,12 +112,20 @@ impl Updates {
         }
     }
 
+    /// Keeps what a check found. The same version found again keeps its downloaded
+    /// file, so an hourly check can't undo a download.
     fn hold(&self, update: Option<Update>) -> Option<UpdateInfo> {
         let info = update.as_ref().map(info_of);
-        *self.pending.lock() = update.map(|update| Pending {
-            update,
-            package: None,
-        });
+        let mut pending = self.pending.lock();
+        let package = pending
+            .take()
+            .filter(|held| {
+                update
+                    .as_ref()
+                    .is_some_and(|u| u.version == held.update.version)
+            })
+            .and_then(|held| held.package);
+        *pending = update.map(|update| Pending { update, package });
         info
     }
 
@@ -213,18 +217,19 @@ pub async fn download(app: &AppHandle) -> AppResult<()> {
     Ok(())
 }
 
-/// The check at start-up: at most once a day, and only while `enabled` says so.
-pub fn check_when_due(app: AppHandle, enabled: impl Fn() -> bool + Send + 'static) {
+/// The automatic check: 15 s after start, then every hour, each time only while
+/// `enabled` says so. A failed check says nothing: the user didn't ask for it.
+pub fn check_periodically(app: AppHandle, enabled: impl Fn() -> bool + Send + 'static) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST_CHECK_DELAY).await;
-        let updates = app.state::<Updates>();
-        if !enabled() || !check_is_due(updates.last_check(), now()) {
-            return;
-        }
-        updates.record_check(now());
-        // A failed check says nothing: the user didn't ask for this one.
-        if let Ok(Some(info)) = check(&app).await {
-            let _ = app.emit_to("main", "update-available", info);
+        loop {
+            if enabled() {
+                app.state::<Updates>().record_check(now());
+                if let Ok(Some(info)) = check(&app).await {
+                    let _ = app.emit_to("main", "update-available", info);
+                }
+            }
+            tokio::time::sleep(CHECK_EVERY).await;
         }
     });
 }
@@ -298,17 +303,6 @@ mod tests {
                 "{current} -> {offered}"
             );
         }
-    }
-
-    #[test]
-    fn a_check_is_due_once_a_day() {
-        const DAY: u64 = CHECK_EVERY_SECONDS;
-        let start = 1_800_000_000;
-        assert!(check_is_due(None, start));
-        assert!(!check_is_due(Some(start), start));
-        assert!(!check_is_due(Some(start), start + DAY - 1));
-        assert!(check_is_due(Some(start), start + DAY));
-        assert!(check_is_due(Some(start + 60), start));
     }
 
     #[test]

@@ -32,8 +32,7 @@ export const en = {
     aboutLabel: 'About & Updates',
     settings: 'Settings',
     settingsLabel: 'Settings & Security',
-    collapse: 'Collapse side rail',
-    expand: 'Expand side rail',
+    updateDot: 'An update is available',
   },
   emptyPanel: {
     singleTitle: 'Start with a command line',
@@ -148,7 +147,6 @@ export const en = {
     search: 'Search terminal',
     settings: 'Open Settings',
     about: 'Open About & Updates',
-    toggleRail: 'Toggle side rail',
     project: {
       start: 'Start {name}',
       stop: 'Stop {name}',
@@ -248,12 +246,18 @@ export const en = {
     },
   },
   updates: {
+    banner: 'OLUZA Shell {version} is available',
+    updateNow: 'Update now',
+    whatsNew: 'What’s new',
+    later: 'Later',
+    notesTitle: 'What’s new in {version}',
+    noNotes: 'This release has no notes.',
     available:
       'OLUZA Shell {version} is available. Open Settings to install it.',
     title: 'Updates',
     automatic: 'Automatic update checks',
     automaticNote:
-      'Look for a new version once a day when the app starts. Updates are never installed without asking you.',
+      'Look for a new version when the app starts and every hour after. Updates are never installed without asking you.',
     version: 'Version',
     versionAvailable: 'Version {version} is available',
     thisVersion: 'This is version {version}.',
@@ -366,6 +370,9 @@ export const en = {
         'Draws visible terminals with the graphics card. It can stall sessions under heavy output.',
       experimental: 'Experimental',
       commandStatus: 'Show command status on tabs',
+      colouredPrompt: 'Coloured prompt',
+      colouredPromptNote:
+        'Show the folder in amber in PowerShell and cmd, unless your profile sets its own prompt. Applies to new sessions.',
       commandStatusNote:
         'Mark tabs while a command runs and when it succeeds or fails. Applies to new sessions.',
     },

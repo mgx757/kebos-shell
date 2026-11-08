@@ -79,6 +79,14 @@ fn shared_with_wsl(env: &[(String, String)]) -> String {
 /// Makes the prompt report its folder (OSC 9;9). Wrapping keeps whatever prompt
 /// the profile set; only file system locations are reported.
 const POWER_SHELL_PROMPT: &str = "$global:oluzaPrompt = $function:prompt; function global:prompt { $location = $executionContext.SessionState.Path.CurrentFileSystemLocation; if ($location.Provider.Name -eq 'FileSystem') { [Console]::Write([char]27 + ']9;9;' + $location.ProviderPath + [char]7) }; & $global:oluzaPrompt }";
+/// Colours PowerShell's own default prompt: `PS` dim, the folder in bright yellow
+/// (amber), the rest as is. It only replaces a prompt whose text is still the
+/// default, so a prompt from the user's profile is left alone. Without colours it
+/// reads exactly as the default does. Runs before the wrappers above and below.
+const POWER_SHELL_COLOURED_PROMPT: &str = r"if ([string]$function:prompt -match 'PS \$\(\$executionContext\.SessionState\.Path\.CurrentLocation\)') { function global:prompt { $e = [char]27; $e + '[90mPS' + $e + '[0m ' + $e + '[93m' + [string]$executionContext.SessionState.Path.CurrentLocation + $e + '[0m' + ('>' * ($nestedPromptLevel + 1)) + ' ' } }; ";
+/// cmd's default prompt, and the same with the folder in bright yellow.
+const CMD_DEFAULT_PROMPT: &str = "$P$G";
+const CMD_COLOURED_PROMPT: &str = "$E[93m$P$E[0m$G";
 /// In front of cmd.exe's prompt. `$P` is the folder.
 const CMD_PROMPT: &str = r"$E]9;9;$P$E\";
 /// Git Bash reports POSIX paths, which only it can translate.
@@ -119,10 +127,15 @@ fn power_shell_args(command: Option<&str>, options: &LaunchOptions) -> Vec<Strin
                 )
             })
             .unwrap_or_default();
+        let coloured = if options.coloured_prompt {
+            POWER_SHELL_COLOURED_PROMPT
+        } else {
+            ""
+        };
         args.extend([
             "-NoExit".into(),
             "-Command".into(),
-            format!("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding; {POWER_SHELL_PROMPT}{integration}"),
+            format!("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding; {coloured}{POWER_SHELL_PROMPT}{integration}"),
         ]);
     }
     args
@@ -213,7 +226,12 @@ pub(super) fn shell_command(
             }
             let mut cmd = plain(system_executable("cmd.exe"), args);
             if command.is_none() {
-                let prompt = std::env::var("PROMPT").unwrap_or_else(|_| "$P$G".into());
+                let prompt = std::env::var("PROMPT").unwrap_or_else(|_| CMD_DEFAULT_PROMPT.into());
+                let prompt = if options.coloured_prompt && prompt == CMD_DEFAULT_PROMPT {
+                    CMD_COLOURED_PROMPT.into()
+                } else {
+                    prompt
+                };
                 let prompt = if options.integration.is_some() {
                     format!("{CMD_MARKS_BEFORE}{CMD_PROMPT}{prompt}{CMD_MARKS_AFTER}")
                 } else {

@@ -55,6 +55,10 @@ interface WorkspaceState {
   toast: { message: string; error: boolean } | null;
   /** A newer release the last check found. */
   update: UpdateInfo | null;
+  /** The version whose banner was dismissed with Later, until the next start. */
+  dismissedUpdate: string | null;
+  /** Set by the banner's Update now; the update page takes it up. */
+  updateRequested: boolean;
   /** The command mark each session shows; a session with none is idle. */
   commandStates: Record<string, CommandState>;
 }
@@ -88,8 +92,11 @@ function setCommandState({ id, ...mark }: CommandStateEvent) {
 }
 
 function announceUpdate(found: UpdateInfo) {
+  // The back end looks every hour, so the same version arrives again and again.
+  const known = state.update?.version === found.version;
   update({ update: found });
-  workspace.notify(t('updates.available', { version: found.version }));
+  if (!known)
+    workspace.notify(t('updates.available', { version: found.version }));
 }
 
 let state: WorkspaceState = {
@@ -126,6 +133,8 @@ let state: WorkspaceState = {
   busyProjects: [],
   toast: null,
   update: null,
+  dismissedUpdate: null,
+  updateRequested: false,
   commandStates: {},
 };
 const listeners = new Set<() => void>();
@@ -161,28 +170,6 @@ function update(patch: Partial<WorkspaceState>) {
   listeners.forEach((fn) => fn());
   reportArrangement();
 }
-const NARROW = '(max-width: 899px)';
-
-/** Whether the side rail is icons-only: by choice, or in a narrow window. */
-export function collapsedRail(rail: Settings['rail']) {
-  if (rail !== 'auto') return rail === 'collapsed';
-  return typeof matchMedia === 'function' && matchMedia(NARROW).matches;
-}
-
-/** The rail state, kept current as the window crosses the 900 px line. */
-export function useRailCollapsed() {
-  const rail = useWorkspace().settings.rail;
-  return useSyncExternalStore(
-    (listen) => {
-      if (typeof matchMedia !== 'function') return () => undefined;
-      const query = matchMedia(NARROW);
-      query.addEventListener('change', listen);
-      return () => query.removeEventListener('change', listen);
-    },
-    () => collapsedRail(rail),
-  );
-}
-
 function message(error: unknown) {
   return errorMessage(error);
 }
@@ -475,12 +462,16 @@ export const workspace = {
     settingsChain = saved.catch(() => {});
     return saved;
   },
-  /** Collapses or expands the side rail, and remembers the choice. */
-  toggleRail() {
-    const rail = collapsedRail(state.settings.rail) ? 'expanded' : 'collapsed';
-    void workspace
-      .saveSettings({ rail })
-      .catch((error) => workspace.notify(message(error), true));
+  /** Hides the update banner for this version until the next start. */
+  dismissUpdateBanner() {
+    if (state.update) update({ dismissedUpdate: state.update.version });
+  },
+  /** Opens the update page, which starts the install as if its button was pressed. */
+  requestUpdate() {
+    update({ page: 'about', updateRequested: true });
+  },
+  clearUpdateRequest() {
+    update({ updateRequested: false });
   },
   async saveProject(project: Project) {
     const projects = await api.saveProject(project);

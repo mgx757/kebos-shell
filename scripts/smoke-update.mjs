@@ -201,9 +201,24 @@ try {
   await page
     .getByText('1.0.1 is available', { exact: false })
     .first()
-    .waitFor({ timeout: 20000 });
+    .waitFor({ timeout: 40000 });
   assert.equal(manifestRequests, 1);
-  pass('the check at start-up finds 1.0.1 and says so');
+  pass('the check 15 s after start finds 1.0.1 and says so');
+  await page
+    .getByText('OLUZA Shell 1.0.1 is available', { exact: true })
+    .waitFor();
+  await page.getByRole('button', { name: 'Update now' }).waitFor();
+  await page.getByRole('button', { name: 'What’s new' }).waitFor();
+  await page.getByRole('img', { name: 'An update is available' }).waitFor();
+  await page.getByRole('button', { name: 'Later' }).click();
+  assert.equal(
+    await page.getByRole('button', { name: 'Update now' }).count(),
+    0,
+  );
+  await page.getByRole('img', { name: 'An update is available' }).waitFor();
+  pass(
+    'the banner and the rail dot appear; Later hides the banner, not the dot',
+  );
 
   await page.getByRole('button', { name: 'About & Updates' }).first().click();
   await page.getByRole('heading', { name: 'Updates' }).waitFor();
@@ -252,10 +267,6 @@ try {
   await quit();
   const before = manifestRequests;
   page = await launch();
-  await new Promise((resolve) => setTimeout(resolve, 8000));
-  assert.equal(manifestRequests, before);
-  pass('a second start in the same day does not check');
-
   await page.getByRole('button', { name: 'About & Updates' }).first().click();
   await page.getByRole('switch', { name: 'Automatic update checks' }).click();
   await waitFor(async () => {
@@ -265,9 +276,8 @@ try {
     return file.settings.automaticUpdates === false;
   }, 'the switch to be saved');
   await quit();
-  await writeFile(path.join(data, 'last-update-check'), '0');
   page = await launch();
-  await new Promise((resolve) => setTimeout(resolve, 8000));
+  await new Promise((resolve) => setTimeout(resolve, 20000));
   assert.equal(manifestRequests, before);
   pass('the switch turns automatic checks off');
 

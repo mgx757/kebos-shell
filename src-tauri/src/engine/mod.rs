@@ -93,6 +93,8 @@ pub struct LaunchOptions {
     /// The shell integration scripts, when tabs show command status. Used by
     /// interactive sessions only.
     pub integration: Option<Arc<Integration>>,
+    /// Colour the default prompt of PowerShell and cmd (see `shells.rs`).
+    pub coloured_prompt: bool,
 }
 
 pub struct TreeUsage {

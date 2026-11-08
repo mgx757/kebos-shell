@@ -24,7 +24,7 @@ function ExternalLink({ url, children }: { url: string; children: string }) {
 
 /** Finds, shows and installs a signed update. Nothing installs without a click. */
 function UpdateSection() {
-  const { settings, sessions, update, info } = useWorkspace();
+  const { settings, sessions, update, info, updateRequested } = useWorkspace();
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +34,16 @@ function UpdateSection() {
     api.lastUpdateCheck().then(setLastCheck, () => undefined);
   }, []);
   const running = sessions.filter((s) => s.status === 'running');
+  // The banner's Update now: the same path as the button, confirmation included.
+  useEffect(() => {
+    if (!updateRequested) return;
+    workspace.clearUpdateRequest();
+    if (update) {
+      if (running.length) setConfirming(true);
+      else void install();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [updateRequested]);
   async function check() {
     setBusy(true);
     setError(null);

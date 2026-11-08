@@ -105,7 +105,8 @@
   --tint-3: rgba(242, 238, 230, 0.04);
 
   --font-ui:
-    'Space Grotesk', 'IBM Plex Sans Arabic', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+    'Space Grotesk', 'IBM Plex Sans Arabic', 'Segoe UI Variable Text',
+    'Segoe UI', system-ui, sans-serif;
   --font-mono:
     'Cascadia Code', 'Cascadia Mono', Consolas, ui-monospace, monospace;
 
@@ -116,9 +117,9 @@
     0 24px 60px -12px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(242, 238, 230, 0.08);
 
   --titlebar: 46px;
-  --rail-wide: 76px;
   --rail-narrow: 52px;
-  --rail: var(--rail-wide);
+  --rail: var(--rail-narrow);
+  --rail-open: 188px;
   --statusbar: 30px;
 
   color-scheme: dark;
@@ -231,14 +232,12 @@ kbd {
 .application {
   height: 100%;
   display: grid;
-  grid-template-rows: var(--titlebar) 1fr var(--statusbar);
+  grid-template-rows: var(--titlebar) auto 1fr var(--statusbar);
   background: var(--ink-1);
   user-select: none;
 }
-.application.rail-collapsed {
-  --rail: var(--rail-narrow);
-}
 .application-body {
+  grid-row: 3;
   display: grid;
   grid-template-columns: var(--rail) 1fr;
   min-height: 0;
@@ -421,17 +420,42 @@ kbd {
   opacity: 0.35;
 }
 
-/* Rail ---------------------------------------------------------------------- */
+/* Rail ----------------------------------------------------------------------
+   The grid always gives the rail its narrow width. Opening it slides the panel
+   out over the content, so nothing moves and no terminal refits. */
 .rail {
-  overflow: hidden;
   position: relative;
-  z-index: 4;
+  z-index: 30;
+  border-inline-end: 1px solid var(--line);
+  background: var(--ink-1);
+}
+.rail-panel {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: calc(var(--rail-narrow) - 1px);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   padding: 10px 0 12px;
-  border-inline-end: 1px solid var(--line);
   background: var(--ink-1);
+  transition:
+    width 0.15s ease-out,
+    box-shadow 0.15s;
+}
+.rail-panel.open {
+  width: var(--rail-open);
+  border-inline-end: 1px solid var(--line);
+  box-shadow: 8px 0 24px rgb(0 0 0 / 0.35);
+}
+:dir(rtl) .rail-panel.open {
+  box-shadow: -8px 0 24px rgb(0 0 0 / 0.35);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail-panel {
+    transition: none;
+  }
 }
 .rail-group {
   display: flex;
@@ -441,21 +465,28 @@ kbd {
 .rail-item {
   position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding: 10px 0 8px;
-  margin: 0 8px;
+  gap: 14px;
+  height: 40px;
+  padding: 0 11px;
+  margin: 0 6px;
   border-radius: var(--r-md);
   color: var(--paper-3);
+  white-space: nowrap;
   transition:
     color 0.12s,
     background 0.12s;
 }
+.rail-item svg {
+  flex: none;
+}
 .rail-item span {
-  font-size: 10.5px;
+  display: none;
+  font-size: 13px;
   font-weight: 500;
-  letter-spacing: 0.01em;
+}
+.rail-panel.open .rail-item span {
+  display: inline;
 }
 .rail-item:hover {
   color: var(--paper);
@@ -468,9 +499,9 @@ kbd {
 .rail-item.active::before {
   content: '';
   position: absolute;
-  inset-inline-start: -8px;
-  top: 12px;
-  bottom: 12px;
+  inset-inline-start: -6px;
+  top: 10px;
+  bottom: 10px;
   width: 3px;
   border-start-start-radius: 0;
   border-start-end-radius: 3px;
@@ -478,61 +509,25 @@ kbd {
   border-end-start-radius: 0;
   background: var(--amber);
 }
-.rail-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 28px;
-  margin: 0 8px 4px;
-  border-radius: var(--r-md);
-  color: var(--paper-3);
-}
-.rail-toggle:hover {
-  color: var(--paper);
-  background: var(--tint-3);
-}
-/* The chevron points at the rail's own edge, so it flips in right-to-left. */
-.rail-toggle svg {
-  transition: transform 0.15s;
-}
-:dir(rtl) .rail-toggle svg {
-  transform: scaleX(-1);
-}
-.rail-collapsed .rail-toggle svg {
-  transform: scaleX(-1);
-}
-.rail-collapsed:dir(rtl) .rail-toggle svg {
-  transform: none;
-}
-.rail-collapsed .rail-item {
-  margin: 0 6px;
-  padding: 10px 0;
-}
-.rail-collapsed .rail-item span {
-  display: none;
-}
-.rail-collapsed .rail-toggle {
-  margin: 0 6px 4px;
-}
-.rail-collapsed .rail-item.active::before {
-  inset-inline-start: -6px;
-}
-.rail-collapsed .rail-count {
-  top: 3px;
-  inset-inline-end: 3px;
-  min-width: 15px;
-  height: 15px;
-  font-size: 9px;
-  line-height: 15px;
-}
-.rail-collapsed .rail-live {
+.rail-dot {
+  position: absolute;
   top: 7px;
-  inset-inline-end: 9px;
+  inset-inline-start: 24px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 0 2px var(--ink-1);
+}
+.rail-panel.open .rail-dot {
+  inset-inline-start: auto;
+  inset-inline-end: 12px;
+  top: 16px;
 }
 .rail-count {
   position: absolute;
-  top: 5px;
-  inset-inline-end: 9px;
+  top: 2px;
+  inset-inline-start: 24px;
   min-width: 17px;
   height: 17px;
   padding: 0 4px;
@@ -549,8 +544,8 @@ kbd {
 }
 .rail-live {
   position: absolute;
-  top: 9px;
-  inset-inline-end: 15px;
+  top: 6px;
+  inset-inline-start: 26px;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -2184,6 +2179,7 @@ kbd {
    Status bar
    -------------------------------------------------------------------------- */
 .statusbar {
+  grid-row: 4;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3093,4 +3089,26 @@ kbd,
     border: none;
     background: var(--amber);
   }
+}
+
+/* Update banner ------------------------------------------------------------ */
+.update-banner {
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  background: rgb(255 176 32 / 0.12);
+  border-bottom: 1px solid var(--amber);
+  color: var(--paper);
+  font-size: 13px;
+}
+.update-banner > svg {
+  color: var(--amber);
+  flex: none;
+}
+.update-banner-actions {
+  margin-inline-start: auto;
+  display: flex;
+  gap: 8px;
 }

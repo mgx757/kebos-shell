@@ -118,9 +118,7 @@ function useCommands(): Command[] {
       });
 
       commands.push(
-        ...(running
-          ? [action('stop'), action('restart')]
-          : [action('start')]),
+        ...(running ? [action('stop'), action('restart')] : [action('start')]),
       );
     }
 
@@ -158,16 +156,6 @@ function useCommands(): Command[] {
       },
 
       {
-        id: 'toggle-rail',
-
-        label: t('palette.toggleRail'),
-
-        group: t('palette.groups.app'),
-
-        run: () => workspace.toggleRail(),
-      },
-
-      {
         id: 'about',
 
         label: t('palette.about'),
@@ -179,7 +167,16 @@ function useCommands(): Command[] {
     );
 
     return commands;
-  }, [shells, sessions, projects, stacks, panes, focusedPane, settings, language]);
+  }, [
+    shells,
+    sessions,
+    projects,
+    stacks,
+    panes,
+    focusedPane,
+    settings,
+    language,
+  ]);
 }
 
 /** Every word typed has to appear in the command, in any order. */
@@ -301,7 +298,9 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
           </li>
         ))}
 
-        {shown.length ? null : <li className="palette-empty">{t('palette.empty')}</li>}
+        {shown.length ? null : (
+          <li className="palette-empty">{t('palette.empty')}</li>
+        )}
       </ul>
     </Modal>
   );

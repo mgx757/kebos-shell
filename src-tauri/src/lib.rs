@@ -467,7 +467,7 @@ pub fn run() {
             app.manage(monitor);
             app.manage(Updates::new(&data));
             if updates::automatic_checks_allowed(test_data_dir().is_some()) {
-                updates::check_when_due(app.handle().clone(), move || {
+                updates::check_periodically(app.handle().clone(), move || {
                     updater_state.get_settings().automatic_updates
                 });
             }

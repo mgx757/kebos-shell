@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent,
@@ -11,7 +10,6 @@ import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
-  ChevronsLeft,
   CircleQuestionMark,
   FolderKanban,
   LoaderCircle,
@@ -27,7 +25,8 @@ import {
 } from 'lucide-react';
 import { desktop, errorMessage } from './api';
 import type { Layout, Page } from './types';
-import { workspace, useRailCollapsed, useWorkspace } from './workspace';
+import { workspace, useWorkspace } from './workspace';
+import UpdateBanner from './components/UpdateBanner';
 import CommandPalette from './components/CommandPalette';
 import NewSessionMenu from './components/NewSessionMenu';
 import ProjectsPage from './components/ProjectsPage';
@@ -77,28 +76,19 @@ export default function App() {
   const [quitOpen, setQuitOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [maximized, setMaximized] = useState(false);
-  const collapsed = useRailCollapsed();
-  const railRef = useRef<HTMLElement>(null);
-  const wasCollapsed = useRef(collapsed);
-  // The page grid jumps to the new width at once, so the terminals refit a
-  // single time; only the rail itself animates between the two widths.
-  useLayoutEffect(() => {
-    const rail = railRef.current;
-    const before = wasCollapsed.current;
-    wasCollapsed.current = collapsed;
-    if (!rail || before === collapsed) return;
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const wide = 'var(--rail-wide)';
-    const narrow = 'var(--rail-narrow)';
-    const animation = rail.animate(
-      [
-        { width: before ? narrow : wide },
-        { width: collapsed ? narrow : wide },
-      ],
-      { duration: 150, easing: 'ease-out' },
-    );
-    return () => animation.cancel();
-  }, [collapsed]);
+  const [railOpen, setRailOpen] = useState(false);
+  const railTimer = useRef<number | undefined>(undefined);
+  // Hovering the rail for a moment opens it over the content; leaving closes it
+  // a little later. Focus inside it keeps it open too.
+  const openRailSoon = (delay: number) => {
+    window.clearTimeout(railTimer.current);
+    railTimer.current = window.setTimeout(() => setRailOpen(true), delay);
+  };
+  const closeRailSoon = (delay: number) => {
+    window.clearTimeout(railTimer.current);
+    railTimer.current = window.setTimeout(() => setRailOpen(false), delay);
+  };
+  useEffect(() => () => window.clearTimeout(railTimer.current), []);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const toggleMenu = () => setMenuOpen((open) => !open);
@@ -160,10 +150,6 @@ export default function App() {
         event.preventDefault();
         setPaletteOpen(true);
       }
-      if (event.code === 'KeyB') {
-        event.preventDefault();
-        workspace.toggleRail();
-      }
       if (event.code === 'KeyF') {
         event.preventDefault();
         workspace.openSearch();
@@ -224,7 +210,7 @@ export default function App() {
     { page: 'projects', label: t('rail.projects'), icon: FolderKanban },
   ];
   return (
-    <div className={`application ${collapsed ? 'rail-collapsed' : ''}`}>
+    <div className="application">
       {paletteOpen ? <CommandPalette onClose={closePalette} /> : null}
       <header className="titlebar" onDoubleClick={titlebarDoubleClick}>
         <div className="brand" data-tauri-drag-region>
@@ -290,66 +276,76 @@ export default function App() {
           </IconButton>
         </div>
       </header>
+      <UpdateBanner />
 
       <div className="application-body">
-        <nav ref={railRef} className="rail" aria-label={t('rail.label')}>
-          <div className="rail-group">
-            <button
-              title={collapsed ? t('rail.expand') : t('rail.collapse')}
-              aria-label={collapsed ? t('rail.expand') : t('rail.collapse')}
-              aria-expanded={!collapsed}
-              className="rail-toggle"
-              onClick={() => workspace.toggleRail()}
-            >
-              <ChevronsLeft size={18} strokeWidth={1.75} />
-            </button>
-            {navItems.map((item) => (
+        <nav className="rail" aria-label={t('rail.label')}>
+          <div
+            className={`rail-panel ${railOpen ? 'open' : ''}`}
+            onPointerEnter={() => openRailSoon(120)}
+            onPointerLeave={() => closeRailSoon(200)}
+            onFocus={() => openRailSoon(0)}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget))
+                closeRailSoon(0);
+            }}
+          >
+            <div className="rail-group">
+              {navItems.map((item) => (
+                <button
+                  key={item.page}
+                  title={railOpen ? undefined : item.label}
+                  aria-label={item.label}
+                  aria-current={state.page === item.page ? 'page' : undefined}
+                  className={`rail-item ${state.page === item.page ? 'active' : ''}`}
+                  onClick={() => {
+                    workspace.navigate(item.page);
+                    setMenuOpen(false);
+                  }}
+                >
+                  <item.icon size={20} strokeWidth={1.75} />
+                  <span aria-hidden="true">{item.label}</span>
+                  {item.page === 'sessions' && sessions.length ? (
+                    <em className="rail-count">{sessions.length}</em>
+                  ) : null}
+                  {item.page === 'projects' &&
+                  state.sessions.some(
+                    (s) => s.projectId && s.status === 'running',
+                  ) ? (
+                    <em className="rail-live" />
+                  ) : null}
+                </button>
+              ))}
+            </div>
+            <div className="rail-group">
               <button
-                key={item.page}
-                title={item.label}
-                aria-label={item.label}
-                aria-current={state.page === item.page ? 'page' : undefined}
-                className={`rail-item ${state.page === item.page ? 'active' : ''}`}
-                onClick={() => {
-                  workspace.navigate(item.page);
-                  setMenuOpen(false);
-                }}
+                title={railOpen ? undefined : t('rail.aboutLabel')}
+                aria-label={t('rail.aboutLabel')}
+                aria-current={state.page === 'about' ? 'page' : undefined}
+                className={`rail-item ${state.page === 'about' ? 'active' : ''}`}
+                onClick={() => workspace.navigate('about')}
               >
-                <item.icon size={20} strokeWidth={1.75} />
-                <span aria-hidden="true">{item.label}</span>
-                {item.page === 'sessions' && sessions.length ? (
-                  <em className="rail-count">{sessions.length}</em>
-                ) : null}
-                {item.page === 'projects' &&
-                state.sessions.some(
-                  (s) => s.projectId && s.status === 'running',
-                ) ? (
-                  <em className="rail-live" />
+                <CircleQuestionMark size={20} strokeWidth={1.75} />
+                <span aria-hidden="true">{t('rail.about')}</span>
+                {state.update ? (
+                  <em
+                    className="rail-dot"
+                    role="img"
+                    aria-label={t('rail.updateDot')}
+                  />
                 ) : null}
               </button>
-            ))}
-          </div>
-          <div className="rail-group">
-            <button
-              title={t('rail.aboutLabel')}
-              aria-label={t('rail.aboutLabel')}
-              aria-current={state.page === 'about' ? 'page' : undefined}
-              className={`rail-item ${state.page === 'about' ? 'active' : ''}`}
-              onClick={() => workspace.navigate('about')}
-            >
-              <CircleQuestionMark size={20} strokeWidth={1.75} />
-              <span aria-hidden="true">{t('rail.about')}</span>
-            </button>
-            <button
-              title={t('rail.settingsLabel')}
-              aria-label={t('rail.settingsLabel')}
-              aria-current={state.page === 'settings' ? 'page' : undefined}
-              className={`rail-item ${state.page === 'settings' ? 'active' : ''}`}
-              onClick={() => workspace.navigate('settings')}
-            >
-              <Settings size={20} strokeWidth={1.75} />
-              <span aria-hidden="true">{t('rail.settings')}</span>
-            </button>
+              <button
+                title={railOpen ? undefined : t('rail.settingsLabel')}
+                aria-label={t('rail.settingsLabel')}
+                aria-current={state.page === 'settings' ? 'page' : undefined}
+                className={`rail-item ${state.page === 'settings' ? 'active' : ''}`}
+                onClick={() => workspace.navigate('settings')}
+              >
+                <Settings size={20} strokeWidth={1.75} />
+                <span aria-hidden="true">{t('rail.settings')}</span>
+              </button>
+            </div>
           </div>
         </nav>
 
@@ -387,7 +383,11 @@ export default function App() {
               >
                 <div
                   className={`terminal-stage layout-${state.layout}`}
-                  style={stageTracks(state.layout, state.colSplit, state.rowSplit)}
+                  style={stageTracks(
+                    state.layout,
+                    state.colSplit,
+                    state.rowSplit,
+                  )}
                 >
                   {sessions.map((session) => {
                     const pane = state.panes.indexOf(session.id);
@@ -463,7 +463,9 @@ export default function App() {
                         </div>
                         {sessions.some((s) => !state.panes.includes(s.id)) ? (
                           <select
-                            aria-label={t('emptyPanel.assign', { panel: pane + 1 })}
+                            aria-label={t('emptyPanel.assign', {
+                              panel: pane + 1,
+                            })}
                             defaultValue=""
                             onChange={(e) => {
                               if (e.target.value)
@@ -572,10 +574,7 @@ export default function App() {
             <CheckCircle2 size={17} />
           )}
           <span>{state.toast.message}</span>
-          <IconButton
-            label={t('app.dismiss')}
-            onClick={workspace.dismissToast}
-          >
+          <IconButton label={t('app.dismiss')} onClick={workspace.dismissToast}>
             <X size={14} />
           </IconButton>
         </div>
@@ -587,9 +586,7 @@ export default function App() {
           onClose={() => setQuitOpen(false)}
         >
           <div className="confirm-body">
-            <p>
-              {t('quit.body')}
-            </p>
+            <p>{t('quit.body')}</p>
           </div>
           <div className="form-footer">
             <button

@@ -246,7 +246,9 @@ function TerminalSettings() {
           <div>
             <h3 className="settings-heading-badge">
               {t('settings.terminal.gpu')}
-              <Badge tone="warning">{t('settings.terminal.experimental')}</Badge>
+              <Badge tone="warning">
+                {t('settings.terminal.experimental')}
+              </Badge>
             </h3>
             <p>{t('settings.terminal.gpuNote')}</p>
           </div>
@@ -254,6 +256,17 @@ function TerminalSettings() {
             label={t('settings.terminal.gpu')}
             checked={settings.gpuRendering}
             onChange={(gpuRendering) => save({ gpuRendering })}
+          />
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>{t('settings.terminal.colouredPrompt')}</h3>
+            <p>{t('settings.terminal.colouredPromptNote')}</p>
+          </div>
+          <Switch
+            label={t('settings.terminal.colouredPrompt')}
+            checked={settings.colouredPrompt}
+            onChange={(colouredPrompt) => save({ colouredPrompt })}
           />
         </div>
         <div className="settings-row settings-control">
@@ -350,10 +363,7 @@ function SchemePreview({ settings }: { settings: Settings }) {
         <span style={{ background: scheme.selection }}>
           {t('settings.appearance.previewSelected')}
         </span>{' '}
-        <span
-          className="scheme-cursor"
-          style={{ background: scheme.cursor }}
-        />
+        <span className="scheme-cursor" style={{ background: scheme.cursor }} />
       </div>
     </div>
   );

@@ -935,17 +935,22 @@ try {
     assert.equal(refused, 'invalid_input', url);
   }
   checks.push('open_url refuses file: and every other non-web scheme');
-  // Collapsible side rail: collapse, check the toggle's name, expand again.
-  const railToggle = (name) => page.getByRole('button', { name, exact: true });
-  // A narrow window starts collapsed, so expand first if it is.
-  if (await railToggle('Expand side rail').count())
-    await railToggle('Expand side rail').click();
-  await railToggle('Collapse side rail').click();
-  await railToggle('Expand side rail').waitFor();
-  await page.screenshot({ path: path.join(result, 'rail-collapsed.png') });
-  await railToggle('Expand side rail').click();
-  await railToggle('Collapse side rail').waitFor();
-  checks.push('Side rail collapses and expands');
+  // Side rail: icons only until hovered, then it opens over the content.
+  const rail = page.getByRole('navigation', { name: 'Main navigation' });
+  const railWidth = () =>
+    rail.evaluate((el) => el.getBoundingClientRect().width);
+  const before = await railWidth();
+  await page.getByRole('button', { name: 'Settings & Security' }).hover();
+  await page.waitForFunction(() =>
+    document.querySelector('.rail-panel')?.classList.contains('open'),
+  );
+  assert.equal(await railWidth(), before, 'the rail does not push the layout');
+  await page.screenshot({ path: path.join(result, 'rail-open.png') });
+  await page.mouse.move(600, 400);
+  await page.waitForFunction(
+    () => !document.querySelector('.rail-panel')?.classList.contains('open'),
+  );
+  checks.push('Side rail opens on hover without moving the layout');
 
   // Arabic pass: relaunch with the language forced to Arabic (the English
   // override would win over the setting), then check dir="rtl", a translated

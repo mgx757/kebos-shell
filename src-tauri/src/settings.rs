@@ -26,8 +26,10 @@ use std::{
 /// Version 8 turned it off by default: with WebGL a session could stall for
 /// seconds, or for good, during a 10-session flood. Older files load with it off.
 /// Version 9 added `commandStatus`; older files load with it on.
-/// Version 10 added `rail`; older files load with `auto`.
-pub const SCHEMA_VERSION: u32 = 10;
+/// Version 10 added `rail`.
+/// Version 11 dropped `rail` (the side rail opens on hover) and added
+/// `colouredPrompt`; older files load with it on, and their `rail` is ignored.
+pub const SCHEMA_VERSION: u32 = 11;
 
 const FONT_SIZE: std::ops::RangeInclusive<u32> = 10..=24;
 const SCROLLBACK: std::ops::RangeInclusive<u32> = 1_000..=100_000;
@@ -40,16 +42,6 @@ pub enum Theme {
     System,
     Dark,
     Light,
-}
-
-/// The side rail: `auto` collapses it in windows narrower than 900 px.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum Rail {
-    #[default]
-    Auto,
-    Collapsed,
-    Expanded,
 }
 
 /// A terminal colour scheme imported from Windows Terminal. Every colour is
@@ -134,9 +126,9 @@ pub struct Settings {
     /// Mark tabs with the status of their command, through shell integration.
     #[serde(default = "turned_on")]
     pub command_status: bool,
-    /// `auto`, `collapsed` or `expanded`.
-    #[serde(default)]
-    pub rail: Rail,
+    /// Colour the default prompt of new PowerShell and cmd sessions.
+    #[serde(default = "turned_on")]
+    pub coloured_prompt: bool,
 }
 
 fn default_scheme() -> String {
@@ -165,7 +157,7 @@ impl Default for Settings {
             custom_scheme: None,
             gpu_rendering: false,
             command_status: true,
-            rail: Rail::Auto,
+            coloured_prompt: true,
         }
     }
 }
@@ -231,6 +223,13 @@ fn load(data: &[u8]) -> AppResult<Settings> {
         return Err(AppError::storage(format!(
             "settings.json was created by a newer version of OLUZA Shell (schema version {found}). The file has been preserved and will not be changed; update OLUZA Shell to edit your settings."
         )));
+    }
+    let mut value = value;
+    if found < 11 {
+        // Version 10 stored the side rail's state; the rail now opens on hover.
+        if let Some(settings) = value.get_mut("settings").and_then(Value::as_object_mut) {
+            settings.remove("rail");
+        }
     }
     let mut file: SettingsFile =
         serde_json::from_value(value).map_err(|e| read_error(e.to_string()))?;
@@ -340,7 +339,7 @@ mod tests {
                 "customScheme": null,
                 "gpuRendering": false,
                 "commandStatus": true,
-                "rail": "auto"
+                "colouredPrompt": true
             })
         );
         assert!(!file.exists());
@@ -369,7 +368,7 @@ mod tests {
                 custom_scheme: Some(sample_scheme()),
                 gpu_rendering: false,
                 command_status: false,
-                rail: Rail::Collapsed,
+                coloured_prompt: false,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -465,7 +464,7 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 10"));
+            .contains("\"schemaVersion\": 11"));
         assert!(store.settings.notifications);
         fs::remove_dir_all(root).unwrap();
     }
@@ -483,7 +482,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
         store.save(store.settings.clone()).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 10"));
+        assert!(saved.contains("\"schemaVersion\": 11"));
         assert!(saved.contains("\"automaticUpdates\": true"));
         fs::remove_dir_all(root).unwrap();
     }
@@ -506,7 +505,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 10"));
+        assert!(saved.contains("\"schemaVersion\": 11"));
         assert!(saved.contains("\"language\": \"en\""));
         assert_eq!(SettingsStore::open(file).settings.language, Language::En);
         fs::remove_dir_all(root).unwrap();
@@ -532,7 +531,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 10"));
+        assert!(saved.contains("\"schemaVersion\": 11"));
         let reopened = SettingsStore::open(file).settings;
         assert_eq!(reopened.theme, Theme::Light);
         assert_eq!(reopened.language, Language::Ar);
@@ -557,7 +556,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 10"));
+        assert!(saved.contains("\"schemaVersion\": 11"));
         assert!(SettingsStore::open(file).settings.gpu_rendering);
         fs::remove_dir_all(root).unwrap();
     }
@@ -577,7 +576,7 @@ mod tests {
     }
 
     #[test]
-    fn a_version_8_file_loads_with_command_status_on_and_saves_as_version_10() {
+    fn a_version_8_file_loads_with_command_status_on_and_saves_as_version_11() {
         let root = folder();
         let file = root.join("settings.json");
         let old = r#"{"schemaVersion":8,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showToolWslDistributions":false,"notifications":true,"automaticUpdates":true,"language":"ar","theme":"light","terminalScheme":"paper","customScheme":null,"gpuRendering":true}}"#;
@@ -595,32 +594,35 @@ mod tests {
             .unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 10"));
+            .contains("\"schemaVersion\": 11"));
         assert!(!SettingsStore::open(file).settings.command_status);
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn a_version_9_file_loads_with_the_rail_on_auto_and_saves_as_version_10() {
+    fn a_version_10_file_drops_its_rail_and_loads_with_the_coloured_prompt_on() {
         let root = folder();
         let file = root.join("settings.json");
-        let old = r#"{"schemaVersion":9,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showToolWslDistributions":false,"notifications":true,"automaticUpdates":true,"language":"ar","theme":"light","terminalScheme":"paper","customScheme":null,"gpuRendering":true,"commandStatus":false}}"#;
+        let old = r#"{"schemaVersion":10,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showToolWslDistributions":false,"notifications":true,"automaticUpdates":true,"language":"ar","theme":"light","terminalScheme":"paper","customScheme":null,"gpuRendering":true,"commandStatus":false,"rail":"collapsed"}}"#;
         fs::write(&file, old).unwrap();
         let mut store = SettingsStore::open(file.clone());
         assert_eq!(store.load_error, None);
-        assert_eq!(store.settings.rail, Rail::Auto);
-        assert!(!store.settings.command_status, "a version 9 choice is kept");
+        assert!(store.settings.coloured_prompt);
+        assert!(
+            !store.settings.command_status,
+            "a version 10 choice is kept"
+        );
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
         store
             .save(Settings {
-                rail: Rail::Collapsed,
+                coloured_prompt: false,
                 ..store.settings.clone()
             })
             .unwrap();
-        assert!(fs::read_to_string(&file)
-            .unwrap()
-            .contains("\"schemaVersion\": 10"));
-        assert_eq!(SettingsStore::open(file).settings.rail, Rail::Collapsed);
+        let saved = fs::read_to_string(&file).unwrap();
+        assert!(saved.contains("\"schemaVersion\": 11"));
+        assert!(!saved.contains("rail"));
+        assert!(!SettingsStore::open(file).settings.coloured_prompt);
         fs::remove_dir_all(root).unwrap();
     }
 

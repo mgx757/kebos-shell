@@ -742,6 +742,37 @@ fn powershell_and_pwsh_load_a_profile_only_when_asked() {
     }
 }
 
+/// The colour only goes into interactive sessions that ask for it, and cmd's
+/// prompt keeps a prompt the user set.
+#[test]
+fn the_prompt_is_coloured_only_when_asked() {
+    let detected = every_shell();
+    let with = |shell: &Shell, coloured_prompt: bool| {
+        let options = LaunchOptions {
+            coloured_prompt,
+            ..LaunchOptions::default()
+        };
+        shells::shell_command(shell, None, &options, &launch_for(&detected)).unwrap()
+    };
+    for shell in [Shell::Powershell, Shell::Pwsh] {
+        assert!(with(&shell, true).args.join(" ").contains("[93m"));
+        assert!(!with(&shell, false).args.join(" ").contains("[93m"));
+    }
+    let prompt = |coloured| {
+        with(&Shell::Cmd, coloured)
+            .env
+            .into_iter()
+            .find(|(name, _)| name == "PROMPT")
+            .map(|(_, value)| value)
+            .unwrap()
+    };
+    assert!(!prompt(false).contains("[93m"));
+    if std::env::var_os("PROMPT").is_none() {
+        assert!(prompt(true).contains("$E[93m$P$E[0m$G"));
+    }
+    assert!(!with(&Shell::GitBash, true).args.join(" ").contains("[93m"));
+}
+
 #[test]
 fn pwsh_uses_the_same_arguments_as_powershell() {
     for command in [None, Some("Write-Output hi")] {
