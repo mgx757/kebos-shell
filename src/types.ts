@@ -251,7 +251,7 @@ export const defaultSettings: Settings = {
   theme: 'system',
   terminalScheme: 'ink',
   customScheme: null,
-  gpuRendering: true,
+  gpuRendering: false,
 };
 /** One shell the back end looked for. */
 export interface ShellEntry {

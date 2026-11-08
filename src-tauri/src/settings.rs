@@ -22,8 +22,10 @@ use std::{
 /// Version 5 added `language`; older files load with `system`.
 /// Version 6 added `theme`, `terminalScheme` and `customScheme`; older files load
 /// with `system`, `ink` and no imported scheme.
-/// Version 7 added `gpuRendering`; older files load with it on.
-pub const SCHEMA_VERSION: u32 = 7;
+/// Version 7 added `gpuRendering`, on by default.
+/// Version 8 turned it off by default: with WebGL a session could stall for
+/// seconds, or for good, during a 10-session flood. Older files load with it off.
+pub const SCHEMA_VERSION: u32 = 8;
 
 const FONT_SIZE: std::ops::RangeInclusive<u32> = 10..=24;
 const SCROLLBACK: std::ops::RangeInclusive<u32> = 1_000..=100_000;
@@ -115,7 +117,7 @@ pub struct Settings {
     #[serde(default)]
     pub custom_scheme: Option<CustomScheme>,
     /// Draw visible terminals with WebGL.
-    #[serde(default = "turned_on")]
+    #[serde(default)]
     pub gpu_rendering: bool,
 }
 
@@ -143,7 +145,7 @@ impl Default for Settings {
             theme: Theme::System,
             terminal_scheme: default_scheme(),
             custom_scheme: None,
-            gpu_rendering: true,
+            gpu_rendering: false,
         }
     }
 }
@@ -210,10 +212,13 @@ fn load(data: &[u8]) -> AppResult<Settings> {
             "settings.json was created by a newer version of OLUZA Shell (schema version {found}). The file has been preserved and will not be changed; update OLUZA Shell to edit your settings."
         )));
     }
-    let file: SettingsFile =
+    let mut file: SettingsFile =
         serde_json::from_value(value).map_err(|e| read_error(e.to_string()))?;
     // A saved folder may be temporarily unavailable, so only its form is checked.
     validate_values(&file.settings).map_err(|e| read_error(e.message))?;
+    if found < 8 {
+        file.settings.gpu_rendering = false;
+    }
     Ok(file.settings)
 }
 
@@ -313,7 +318,7 @@ mod tests {
                 "theme": "system",
                 "terminalScheme": "ink",
                 "customScheme": null,
-                "gpuRendering": true
+                "gpuRendering": false
             })
         );
         assert!(!file.exists());
@@ -436,7 +441,7 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 7"));
+            .contains("\"schemaVersion\": 8"));
         assert!(store.settings.notifications);
         fs::remove_dir_all(root).unwrap();
     }
@@ -454,7 +459,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
         store.save(store.settings.clone()).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 7"));
+        assert!(saved.contains("\"schemaVersion\": 8"));
         assert!(saved.contains("\"automaticUpdates\": true"));
         fs::remove_dir_all(root).unwrap();
     }
@@ -477,7 +482,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 7"));
+        assert!(saved.contains("\"schemaVersion\": 8"));
         assert!(saved.contains("\"language\": \"en\""));
         assert_eq!(SettingsStore::open(file).settings.language, Language::En);
         fs::remove_dir_all(root).unwrap();
@@ -503,7 +508,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 7"));
+        assert!(saved.contains("\"schemaVersion\": 8"));
         let reopened = SettingsStore::open(file).settings;
         assert_eq!(reopened.theme, Theme::Light);
         assert_eq!(reopened.language, Language::Ar);
@@ -511,25 +516,39 @@ mod tests {
     }
 
     #[test]
-    fn a_version_6_file_loads_with_gpu_rendering_on_and_saves_as_version_7() {
+    fn a_version_6_file_loads_with_gpu_rendering_off_and_saves_as_version_8() {
         let root = folder();
         let file = root.join("settings.json");
         let old = r#"{"schemaVersion":6,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showToolWslDistributions":false,"notifications":true,"automaticUpdates":true,"language":"ar","theme":"light","terminalScheme":"paper","customScheme":null}}"#;
         fs::write(&file, old).unwrap();
         let mut store = SettingsStore::open(file.clone());
         assert_eq!(store.load_error, None);
-        assert!(store.settings.gpu_rendering);
+        assert!(!store.settings.gpu_rendering);
         assert_eq!(store.settings.terminal_scheme, "paper");
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
         store
             .save(Settings {
-                gpu_rendering: false,
+                gpu_rendering: true,
                 ..store.settings.clone()
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 7"));
-        assert!(!SettingsStore::open(file).settings.gpu_rendering);
+        assert!(saved.contains("\"schemaVersion\": 8"));
+        assert!(SettingsStore::open(file).settings.gpu_rendering);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_7_file_with_gpu_rendering_on_loads_with_it_off() {
+        let root = folder();
+        let file = root.join("settings.json");
+        let old = r#"{"schemaVersion":7,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showToolWslDistributions":false,"notifications":true,"automaticUpdates":true,"language":"ar","theme":"light","terminalScheme":"paper","customScheme":null,"gpuRendering":true}}"#;
+        fs::write(&file, old).unwrap();
+        let store = SettingsStore::open(file.clone());
+        assert_eq!(store.load_error, None);
+        assert!(!store.settings.gpu_rendering);
+        assert_eq!(store.settings.font_size, 15);
+        assert_eq!(fs::read_to_string(&file).unwrap(), old);
         fs::remove_dir_all(root).unwrap();
     }
 
