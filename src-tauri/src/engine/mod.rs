@@ -633,6 +633,15 @@ impl Engine {
         Ok(())
     }
 
+    /// The focused tab of the focused window, or `None` when the window isn't
+    /// focused or shows no terminal. An unknown id just focuses nothing.
+    pub fn set_focused(&self, id: Option<&str>) {
+        let processes: Vec<_> = self.processes.lock().values().cloned().collect();
+        for process in processes {
+            process.focus(&self.sink, id == Some(process.id.as_str()));
+        }
+    }
+
     pub fn resize(&self, id: &str, cols: u16, rows: u16) -> AppResult<()> {
         if !(2..=1000).contains(&cols) || !(1..=500).contains(&rows) {
             return Err(AppError::invalid("Invalid terminal dimensions."));

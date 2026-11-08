@@ -316,6 +316,41 @@ impl Process {
         }
     }
 
+    /// The session became, or stopped being, the focused tab.
+    pub(super) fn focus(&self, sink: &EventSink, focused: bool) {
+        let state = self.command.lock().focus(focused);
+        if let Some(state) = state {
+            self.send_command_state(sink, state);
+        }
+    }
+
+    /// Ticks the command tracker from a short-lived thread until its command is
+    /// idle, so an active command that falls silent loses its spinner.
+    fn start_command_timer(self: &Arc<Self>, sink: &EventSink, due: Instant) {
+        let (process, sink) = (Arc::downgrade(self), sink.clone());
+        let started = threads::spawn("oluza-command-timer", move || {
+            let mut due = due;
+            loop {
+                thread::sleep(due.saturating_duration_since(Instant::now()));
+                let Some(process) = process.upgrade() else {
+                    return;
+                };
+                let (state, next) = process.command.lock().tick(Instant::now());
+                if let Some(state) = state {
+                    process.send_command_state(&sink, state);
+                }
+                match next {
+                    Some(next) => due = next,
+                    None => return,
+                }
+            }
+        });
+        if started.is_err() {
+            // No timer: the next output arms one again.
+            self.command.lock().disarm();
+        }
+    }
+
     /// Stores output and forwards it to the UI.
     pub(super) fn publish(self: &Arc<Self>, sink: &EventSink, bytes: &[u8]) {
         if let Some(log) = &self.log {
@@ -323,9 +358,16 @@ impl Process {
         }
         self.report_cwd(sink, bytes);
         // Read here, before any buffering, so hidden sessions report too.
-        let states = self.command.lock().output(bytes, Instant::now());
+        let (states, due) = {
+            let mut command = self.command.lock();
+            let states = command.output(bytes, Instant::now());
+            (states, command.arm())
+        };
         for state in states {
             self.send_command_state(sink, state);
+        }
+        if let Some(due) = due {
+            self.start_command_timer(sink, due);
         }
         let mut output = self.output.lock();
         let chunk = output.push(bytes);

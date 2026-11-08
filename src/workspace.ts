@@ -108,6 +108,11 @@ function setCommandState({ id, ...mark }: CommandStateEvent) {
   clearTimeout(runningTimers.get(id));
   runningTimers.delete(id);
   if (mark.state === 'running') {
+    // Busy again after waiting: the ring replaces the dot at once.
+    if (state.commandStates[id]?.state === 'waiting') {
+      setCommandMark(id, mark);
+      return;
+    }
     if (state.commandStates[id]) setCommandMark(id, null);
     runningTimers.set(
       id,
@@ -201,10 +206,25 @@ function reportArrangement() {
   reported = text;
   void api.updateSessionLayout(arrangement).catch(() => {});
 }
+let reportedFocus: string | null | undefined;
+/** Tells the back end which tab the user looks at: the focused panel's, while
+ * the window has focus and shows the terminals. A long command that falls idle
+ * anywhere else is marked "waiting for you". */
+function reportFocus() {
+  if (!reporting) return;
+  const id =
+    state.page === 'terminal' && document.hasFocus()
+      ? (state.panes[state.focusedPane] ?? null)
+      : null;
+  if (id === reportedFocus) return;
+  reportedFocus = id;
+  void api.setFocusedSession(id).catch(() => {});
+}
 function update(patch: Partial<WorkspaceState>) {
   state = { ...state, ...patch };
   listeners.forEach((fn) => fn());
   reportArrangement();
+  reportFocus();
 }
 function message(error: unknown) {
   return errorMessage(error);
@@ -412,6 +432,9 @@ export const workspace = {
       }
       reporting = true;
       reportArrangement();
+      window.addEventListener('focus', reportFocus);
+      window.addEventListener('blur', reportFocus);
+      reportFocus();
     } catch (error) {
       update({ ready: true, fatalError: message(error) });
     }

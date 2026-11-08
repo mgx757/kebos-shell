@@ -198,6 +198,12 @@ async fn write_terminal(state: AppHandleState<'_>, id: String, data: String) -> 
     error::reported("write_terminal", state.write_terminal(&id, &data))
 }
 
+/// The focused tab of the focused window, for the "waiting for you" mark.
+#[tauri::command]
+fn set_focused_session(state: AppHandleState<'_>, id: Option<String>) {
+    state.set_focused_session(id.as_deref());
+}
+
 #[tauri::command]
 async fn resize_terminal(
     state: AppHandleState<'_>,
@@ -556,6 +562,7 @@ pub fn run() {
             create_session,
             close_session,
             write_terminal,
+            set_focused_session,
             resize_terminal,
             get_output,
             attach_output,

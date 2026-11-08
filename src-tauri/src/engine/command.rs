@@ -108,13 +108,30 @@ impl MarkParser {
     }
 }
 
+/// A running command is active while it printed something this recently.
+pub(super) const ACTIVE_FOR: Duration = Duration::from_secs(2);
+/// Small output this soon after the user's input is the echo or redraw of typing.
+const ECHO_WINDOW: Duration = Duration::from_millis(200);
+/// Output shorter than this is "small".
+const SMALL: usize = 512;
+/// A small chunk counts only when another one came this shortly before it, so a
+/// lone redraw (a clock, a cursor) doesn't count as activity.
+const PAIR_WINDOW: Duration = Duration::from_secs(1);
+/// Active this long, then idle in a tab the user isn't looking at: waiting for them.
+const WAIT_AFTER: Duration = Duration::from_secs(3);
+
 /// What a tab shows about its last command (`session-command-state`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
 pub enum CommandState {
-    /// No mark: nothing has run, or the last command was too short to show.
+    /// No mark: nothing has run, the last command was too short to show, or the
+    /// running command is idle.
     Idle,
+    /// Running and active.
     Running,
+    /// Running, was busy for a while, and is now idle in a tab the user isn't
+    /// looking at: it probably waits for them.
+    Waiting,
     /// `code` is missing when the shell can't report one (cmd).
     Success {
         code: Option<i32>,
@@ -124,35 +141,168 @@ pub enum CommandState {
     },
 }
 
-/// Turns marks, and Enter where a shell has no command-start mark, into states.
+/// What the running command's tab shows, so only changes are sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shown {
+    Quiet,
+    Running,
+    Waiting,
+}
+
+struct Run {
+    started: Instant,
+    /// The last output that counted as activity. `None` while the command hasn't
+    /// printed anything, which keeps a silent command (`Start-Sleep`) active.
+    last_active: Option<Instant>,
+    /// The start of the current active stretch; `None` while idle.
+    active_since: Option<Instant>,
+    /// The last small chunk, counted or not.
+    last_small: Option<Instant>,
+    /// Started by Enter: output up to the next newline is the shell echoing the
+    /// submitted line, not the command.
+    echoing: bool,
+    shown: Shown,
+}
+
+/// Turns marks, and Enter where a shell has no command-start mark, into states;
+/// while a command runs, its output decides whether it is active or idle.
 #[derive(Default)]
 pub(super) struct CommandTracker {
     parser: MarkParser,
-    /// When the running command started.
-    started: Option<Instant>,
+    /// The running command.
+    run: Option<Run>,
     /// The prompt is waiting for input.
     at_prompt: bool,
     /// The shell marks command starts itself, so Enter isn't needed for that.
     marks_start: bool,
+    last_input: Option<Instant>,
+    /// The session is the focused tab of the focused window.
+    focused: bool,
+    /// A timer thread will call [`Self::tick`].
+    timer: bool,
 }
 
 impl CommandTracker {
     /// The states that `bytes` of output lead to, in order.
     pub(super) fn output(&mut self, bytes: &[u8], now: Instant) -> Vec<CommandState> {
         let marks = self.parser.feed(bytes);
-        marks
+        let mut states: Vec<_> = marks
             .into_iter()
             .filter_map(|mark| self.mark(mark, now))
-            .collect()
+            .collect();
+        states.extend(self.activity(bytes, now));
+        states
     }
 
     /// Input was sent. In a shell without a `C` mark (cmd), Enter at the prompt
-    /// starts a command.
+    /// starts a command. Input ends a "waiting" mark.
     pub(super) fn input(&mut self, data: &str, now: Instant) -> Option<CommandState> {
+        self.last_input = Some(now);
+        if self.run.as_ref().is_some_and(|r| r.shown == Shown::Waiting) {
+            return self.show(Shown::Quiet);
+        }
         if self.marks_start || !self.at_prompt || !data.contains('\r') {
             return None;
         }
-        self.start(now)
+        self.start(now, true)
+    }
+
+    /// The session became, or stopped being, the focused tab. Focus ends a
+    /// "waiting" mark.
+    pub(super) fn focus(&mut self, focused: bool) -> Option<CommandState> {
+        self.focused = focused;
+        match &self.run {
+            Some(run) if focused && run.shown == Shown::Waiting => self.show(Shown::Quiet),
+            _ => None,
+        }
+    }
+
+    /// When [`Self::tick`] is next due, if a timer is needed and none is running
+    /// yet. The caller then starts one.
+    pub(super) fn arm(&mut self) -> Option<Instant> {
+        let run = self.run.as_ref()?;
+        if self.timer || run.shown != Shown::Running {
+            return None;
+        }
+        let due = run.last_active? + ACTIVE_FOR;
+        self.timer = true;
+        Some(due)
+    }
+
+    /// The timer from [`Self::arm`] could not be started.
+    pub(super) fn disarm(&mut self) {
+        self.timer = false;
+    }
+
+    /// The timer fired: an active command that printed nothing for
+    /// [`ACTIVE_FOR`] becomes idle. Returns the new state, if any, and when to
+    /// tick again; `None` ends the timer.
+    pub(super) fn tick(&mut self, now: Instant) -> (Option<CommandState>, Option<Instant>) {
+        let due = self
+            .run
+            .as_ref()
+            .filter(|run| run.shown == Shown::Running)
+            .and_then(|run| Some((run.last_active?, run.active_since)));
+        let Some((last, since)) = due else {
+            self.timer = false;
+            return (None, None);
+        };
+        if now < last + ACTIVE_FOR {
+            return (None, Some(last + ACTIVE_FOR));
+        }
+        self.timer = false;
+        let long = since.is_some_and(|since| last.saturating_duration_since(since) >= WAIT_AFTER);
+        if let Some(run) = &mut self.run {
+            run.active_since = None;
+        }
+        let shown = if long && !self.focused {
+            Shown::Waiting
+        } else {
+            Shown::Quiet
+        };
+        (self.show(shown), None)
+    }
+
+    /// Counts a chunk of the running command's output as activity, or not.
+    fn activity(&mut self, bytes: &[u8], now: Instant) -> Option<CommandState> {
+        let echo = self
+            .last_input
+            .is_some_and(|at| now.saturating_duration_since(at) < ECHO_WINDOW);
+        let run = self.run.as_mut()?;
+        if run.echoing {
+            // The rest of the line the user submitted, however slow the shell is.
+            run.echoing = !bytes.contains(&b'\n');
+            return None;
+        }
+        let len = bytes.len();
+        if len < SMALL {
+            if echo {
+                return None;
+            }
+            let paired = run
+                .last_small
+                .is_some_and(|at| now.saturating_duration_since(at) < PAIR_WINDOW);
+            run.last_small = Some(now);
+            if !paired {
+                return None;
+            }
+        }
+        run.last_active = Some(now);
+        run.active_since.get_or_insert(now);
+        self.show(Shown::Running)
+    }
+
+    fn show(&mut self, shown: Shown) -> Option<CommandState> {
+        let run = self.run.as_mut()?;
+        if run.shown == shown {
+            return None;
+        }
+        run.shown = shown;
+        Some(match shown {
+            Shown::Quiet => CommandState::Idle,
+            Shown::Running => CommandState::Running,
+            Shown::Waiting => CommandState::Waiting,
+        })
     }
 
     pub(super) fn mark(&mut self, mark: Mark, now: Instant) -> Option<CommandState> {
@@ -167,16 +317,18 @@ impl CommandTracker {
             }
             Mark::CommandStart => {
                 self.marks_start = true;
-                // Enter already started it, before the shell's first own mark.
-                if self.started.is_some() {
+                // Enter already started it, before the shell's first own mark;
+                // the shell has echoed the line by now.
+                if let Some(run) = &mut self.run {
+                    run.echoing = false;
                     return None;
                 }
-                self.start(now)
+                self.start(now, false)
             }
             Mark::CommandEnd(code) => {
                 self.at_prompt = false;
                 // An end with no start is a prompt drawn with nothing run before it.
-                let started = self.started.take()?;
+                let started = self.run.take()?.started;
                 Some(if now.saturating_duration_since(started) < SHOWN_AFTER {
                     CommandState::Idle
                 } else {
@@ -189,9 +341,16 @@ impl CommandTracker {
         }
     }
 
-    fn start(&mut self, now: Instant) -> Option<CommandState> {
+    fn start(&mut self, now: Instant, echoing: bool) -> Option<CommandState> {
         self.at_prompt = false;
-        self.started = Some(now);
+        self.run = Some(Run {
+            started: now,
+            last_active: None,
+            active_since: Some(now),
+            last_small: None,
+            echoing,
+            shown: Shown::Running,
+        });
         Some(CommandState::Running)
     }
 }
@@ -353,6 +512,188 @@ mod tests {
         tracker.output(b"\x1b]133;B\x07\x1b]133;C\x07\x1b]133;D;0\x07", base);
         tracker.output(b"\x1b]133;A\x07\x1b]133;B\x07", base);
         assert_eq!(tracker.input("\r", base), None);
+    }
+
+    const START: &[u8] = b"\x1b]133;C\x07";
+    const SCREEN: [u8; 2000] = [b'x'; 2000];
+    const REDRAW: [u8; 40] = [b'x'; 40];
+
+    /// A tracker whose command started at `base`, with its timer armed by output.
+    fn started(base: Instant) -> CommandTracker {
+        let mut tracker = CommandTracker::default();
+        assert_eq!(tracker.output(START, base), [CommandState::Running]);
+        tracker
+    }
+
+    /// A burst from `from` to `to` ms, a big chunk every 100 ms; its states.
+    fn burst(tracker: &mut CommandTracker, base: Instant, from: u64, to: u64) -> Vec<CommandState> {
+        (from..=to)
+            .step_by(100)
+            .flat_map(|ms| tracker.output(&SCREEN, at(base, ms)))
+            .collect()
+    }
+
+    #[test]
+    fn an_idle_tui_loses_its_spinner_and_lone_redraws_dont_bring_it_back() {
+        let base = Instant::now();
+        let mut tracker = started(base);
+        assert_eq!(tracker.output(&SCREEN, at(base, 100)), []);
+        let due = tracker.arm();
+        assert_eq!(due, Some(at(base, 2100)));
+        assert_eq!(tracker.arm(), None, "one timer at a time");
+        assert_eq!(tracker.tick(at(base, 1000)), (None, Some(at(base, 2100))));
+        // Active under 3 s, so it's idle, not waiting, though nobody looks.
+        assert_eq!(
+            tracker.tick(at(base, 2100)),
+            (Some(CommandState::Idle), None)
+        );
+        for ms in [4000, 5500, 7000, 8500] {
+            assert_eq!(tracker.output(&REDRAW, at(base, ms)), [], "{ms}");
+        }
+        assert_eq!(tracker.arm(), None);
+        assert_eq!(
+            tracker.output(b"\x1b]133;D;0\x07", at(base, 60_000)),
+            [CommandState::Success { code: Some(0) }]
+        );
+    }
+
+    #[test]
+    fn typing_echo_is_not_activity() {
+        let base = Instant::now();
+        let mut tracker = started(base);
+        tracker.output(&SCREEN, at(base, 100));
+        let (_, next) = tracker.tick(at(base, 2100));
+        assert_eq!(next, None);
+        for ms in (3000..6000).step_by(150) {
+            assert_eq!(tracker.input("a", at(base, ms)), None);
+            assert_eq!(tracker.output(&REDRAW, at(base, ms + 30)), [], "{ms}");
+            assert_eq!(tracker.output(&REDRAW, at(base, ms + 90)), [], "{ms}");
+        }
+        // Two small chunks well after input are output, not echo.
+        assert_eq!(tracker.output(&REDRAW, at(base, 9000)), []);
+        assert_eq!(
+            tracker.output(&REDRAW, at(base, 9300)),
+            [CommandState::Running]
+        );
+    }
+
+    #[test]
+    fn a_long_burst_then_idle_out_of_sight_waits_until_focus_or_input() {
+        let base = Instant::now();
+        let mut tracker = started(base);
+        assert_eq!(burst(&mut tracker, base, 500, 5000), []);
+        assert_eq!(tracker.arm(), Some(at(base, 7000)));
+        assert_eq!(
+            tracker.tick(at(base, 7000)),
+            (Some(CommandState::Waiting), None)
+        );
+        assert_eq!(tracker.focus(false), None);
+        assert_eq!(tracker.focus(true), Some(CommandState::Idle));
+        assert_eq!(tracker.focus(true), None);
+
+        // Again, out of sight; this time input ends the wait.
+        tracker.focus(false);
+        assert_eq!(
+            burst(&mut tracker, base, 10_000, 14_000),
+            [CommandState::Running],
+            "sent once, on the change"
+        );
+        let due = tracker.arm();
+        assert_eq!(due, Some(at(base, 16_000)));
+        assert_eq!(
+            tracker.tick(at(base, 16_000)),
+            (Some(CommandState::Waiting), None)
+        );
+        assert_eq!(
+            tracker.input("y", at(base, 20_000)),
+            Some(CommandState::Idle)
+        );
+    }
+
+    #[test]
+    fn output_after_waiting_spins_again() {
+        let base = Instant::now();
+        let mut tracker = started(base);
+        burst(&mut tracker, base, 0, 4000);
+        tracker.arm();
+        tracker.tick(at(base, 6000));
+        assert_eq!(
+            tracker.output(&SCREEN, at(base, 8000)),
+            [CommandState::Running]
+        );
+    }
+
+    #[test]
+    fn a_long_burst_then_idle_in_the_focused_tab_is_just_idle() {
+        let base = Instant::now();
+        let mut tracker = started(base);
+        assert_eq!(tracker.focus(true), None);
+        burst(&mut tracker, base, 500, 5000);
+        tracker.arm();
+        assert_eq!(
+            tracker.tick(at(base, 7000)),
+            (Some(CommandState::Idle), None)
+        );
+        assert_eq!(
+            tracker.focus(false),
+            None,
+            "losing focus later changes nothing"
+        );
+    }
+
+    #[test]
+    fn a_silent_command_stays_running_without_a_timer() {
+        let base = Instant::now();
+        let mut tracker = started(base);
+        assert_eq!(tracker.input("\r", base), None);
+        // The newline after Enter is echo.
+        assert_eq!(tracker.output(b"\r\n", at(base, 20)), []);
+        assert_eq!(tracker.arm(), None);
+        assert_eq!(
+            tracker.output(b"\x1b]133;D;0\x07", at(base, 5000)),
+            [CommandState::Success { code: Some(0) }]
+        );
+        assert_eq!(tracker.tick(at(base, 7000)), (None, None));
+    }
+
+    #[test]
+    fn a_slow_echo_after_enter_is_not_activity() {
+        let base = Instant::now();
+        let mut tracker = CommandTracker::default();
+        tracker.output(b"\x1b]133;A\x07PS> \x1b]133;B\x07", base);
+        assert_eq!(
+            tracker.input("Start-Sleep 5\r", base),
+            Some(CommandState::Running)
+        );
+        // A first prompt redraws the line a second later, in pieces.
+        for (ms, chunk) in [
+            (1050, &b"\x1b[?25l"[..]),
+            (1060, b"Start"),
+            (1070, b"-Sleep 5"),
+            (1190, b"\r\n"),
+        ] {
+            assert_eq!(tracker.output(chunk, at(base, ms)), [], "{ms}");
+        }
+        assert_eq!(tracker.output(START, at(base, 1200)), []);
+        assert_eq!(tracker.arm(), None, "still silent, so still running");
+        assert_eq!(
+            tracker.output(b"\x1b]133;D;0\x07", at(base, 5200)),
+            [CommandState::Success { code: Some(0) }]
+        );
+    }
+
+    #[test]
+    fn a_stale_timer_ends_quietly_across_commands() {
+        let base = Instant::now();
+        let mut tracker = started(base);
+        tracker.output(&SCREEN, at(base, 100));
+        assert!(tracker.arm().is_some());
+        tracker.output(b"\x1b]133;D;0\x07", at(base, 500));
+        assert_eq!(tracker.tick(at(base, 2100)), (None, None));
+        // The next command arms a fresh timer.
+        tracker.output(START, at(base, 3000));
+        tracker.output(&SCREEN, at(base, 3100));
+        assert_eq!(tracker.arm(), Some(at(base, 5100)));
     }
 
     proptest! {

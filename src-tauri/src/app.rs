@@ -433,6 +433,10 @@ impl AppState {
         self.engine.write(id, data)
     }
 
+    pub fn set_focused_session(&self, id: Option<&str>) {
+        self.engine.set_focused(id);
+    }
+
     pub fn resize_terminal(&self, id: &str, cols: u16, rows: u16) -> AppResult<()> {
         self.engine.resize(id, cols, rows)
     }

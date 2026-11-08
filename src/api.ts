@@ -90,6 +90,8 @@ export const api = {
   restoreSessions: () => call<RestoredLayout>('restore_sessions'),
   write: (id: string, data: string) =>
     call<void>('write_terminal', { id, data }),
+  setFocusedSession: (id: string | null) =>
+    call<void>('set_focused_session', { id }),
   resize: (id: string, cols: number, rows: number) =>
     call<void>('resize_terminal', { id, cols, rows }),
   detectProjectCommands: (dir: string) =>

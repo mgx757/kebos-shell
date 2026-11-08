@@ -4,7 +4,8 @@ import { useWorkspace } from '../workspace';
 import { t } from '../i18n';
 
 /** The status of a session's command, shown before its name in the tab and the
- * panel header: a ring while it runs, then a check or a cross. */
+ * panel header: a ring while it is busy, an amber dot when it went idle out of
+ * sight and probably waits for the user, then a check or a cross. */
 export default function CommandMark({ session }: { session: Session }) {
   const { commandStates, settings } = useWorkspace();
   const mark = commandStates[session.id];
@@ -16,6 +17,9 @@ export default function CommandMark({ session }: { session: Session }) {
   if (mark.state === 'running') {
     label = t('command.running');
     kind = 'running';
+  } else if (mark.state === 'waiting') {
+    label = t('command.waiting');
+    kind = 'waiting';
   } else if (mark.state === 'failed') {
     label = t('command.failed', { code: mark.code });
     kind = 'failed';

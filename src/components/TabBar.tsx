@@ -38,9 +38,10 @@ function GroupChip({
       aria-label={t('tab.showGroup', { n: group + 1 })}
       aria-pressed={shown}
       title={
-        count === undefined
+        (count === undefined
           ? t('tab.group', { n: group + 1 })
-          : t('tab.groupSessions', { n: group + 1, count })
+          : t('tab.groupSessions', { n: group + 1, count })) +
+        (mark === 'waiting' ? ` · ${t('command.waiting')}` : '')
       }
       tabIndex={pinned ? -1 : 0}
       onClick={() => workspace.showGroup(group)}
@@ -76,14 +77,14 @@ export default function TabBar({
   const [chipHidden, setChipHidden] = useState(false);
   const grouped = layout > 1;
   const { commandStates, settings } = useWorkspace();
-  // A collapsed group's running, ✓ or ✕ command shows as a dot on its chip;
-  // a failure outranks a running command, which outranks a success.
+  // A collapsed group's waiting, busy, ✓ or ✕ command shows as a dot on its
+  // chip; waiting outranks a failure, which outranks busy, then success.
   const groupMark = (members: Session[]): string | null => {
     if (!settings.commandStatus) return null;
     const states = members
       .filter((s) => s.status === 'running')
       .map((s) => commandStates[s.id]?.state);
-    for (const state of ['failed', 'running', 'success'] as const)
+    for (const state of ['waiting', 'failed', 'running', 'success'] as const)
       if (states.includes(state)) return state;
     return null;
   };

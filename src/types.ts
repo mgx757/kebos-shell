@@ -275,6 +275,7 @@ export const defaultSettings: Settings = {
 export type CommandState =
   | { state: 'idle' }
   | { state: 'running' }
+  | { state: 'waiting' }
   | { state: 'success'; code: number | null }
   | { state: 'failed'; code: number };
 export type CommandStateEvent = CommandState & { id: string };

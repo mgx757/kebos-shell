@@ -42,7 +42,7 @@ Malware already running as the same user is out of scope, except where it could 
 | `list_project_logs`, `open_project_log_folder` | `project_id` | `LogStore::project_dir`: strict id |
 | `read_project_log` | `project_id`, `log_id` | As above, plus `check_log_id`: exactly `YYYYMMDDTHHMMSSZ-<uuid>` |
 | `get_project_history` | `project_id` | Map lookup only |
-| `rename_session`, `close_session`, `write_terminal`, `resize_terminal`, `get_output`, `attach_output`, `detach_output`, `ack_output` | `id` | Map lookup only |
+| `rename_session`, `close_session`, `write_terminal`, `resize_terminal`, `set_focused_session`, `get_output`, `attach_output`, `detach_output`, `ack_output` | `id` | Map lookup only |
 | `update_session_layout` | session ids | Matched against live sessions in `compose` |
 | `open_diagnostics_folder`, `bootstrap`, `get_settings`, `refresh_shells`, `restore_sessions`, `set_monitor_active`, `check_for_updates`, `pending_update`, `download_update`, `install_update` | none | Nothing to validate |
 
