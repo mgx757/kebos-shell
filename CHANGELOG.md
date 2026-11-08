@@ -2,6 +2,30 @@
 
 Built from the verification records in `docs/`. Newest first.
 
+## 1.5.0
+
+SSH hosts and sessions, status marks that follow real activity, and a separate dev build.
+
+- **SSH hosts.** A new **Hosts** page in the side rail keeps your servers: name, user, host, port, identity file, optional jump host and a colour tag. Connect opens a tab that runs Windows' own OpenSSH client (`ssh.exe`), so your keys, ssh-agent, `~/.ssh/config` and `known_hosts` work as in any terminal. Passwords and host-key questions are typed in the terminal; the app never stores or types an SSH password.
+- **Add host and import.** The dialog checks every field as you type, including the user name, because these values become command-line arguments. "Import from SSH config" shows the hosts it finds in `~/.ssh/config` with checkboxes before adding anything; your config is never changed. "Copy public key" appears when a matching `.pub` file exists.
+- **Connect from anywhere.** The new-session menu (+) lists your hosts under SSH, and the command palette has "Connect to <host>". SSH tabs show a server icon and the host's colour tag.
+- **Disconnected and restored sessions.** If a connection fails or drops, the tab keeps its history and shows "Disconnected: <last error> — Reconnect". After a restart, SSH tabs come back not connected with a **Connect** button, so nothing connects by itself. If `ssh.exe` is missing, the app explains how to add "OpenSSH Client" in Windows Optional features.
+- **"Waiting for you".** Status marks now follow real activity, so interactive programs are marked correctly. A command that was busy for a while and then goes quiet in a tab you are not looking at gets an amber dot, "Waiting for you".
+- **Rail badges.** The session count and the other badges on the side rail now sit on the corner of their own icon and move with it when the rail opens, so they no longer cover the icon.
+- **Dev builds are separate (developers).** A debug build uses its own data folder, lock, notifications and Credential Manager entries, shows "OLUZA Shell (Dev)" with a DEV badge, and can run beside the installed app without touching its files. Release builds are unchanged.
+
+### الإصدار 1.5.0
+
+خوادم SSH وجلساته، وعلامات حالة تتبع النشاط الفعلي، ونسخة تطوير منفصلة.
+
+- **خوادم SSH.** صفحة جديدة باسم **الخوادم** في الشريط الجانبي تحفظ خوادمك: الاسم والمستخدم والمضيف والمنفذ وملف الهوية وخادم عبور اختياري ولونًا للتمييز. يفتح «اتصال» تبويبًا يشغّل عميل OpenSSH الخاص بويندوز (`ssh.exe`)، فتعمل مفاتيحك وssh-agent وملف `~/.ssh/config` وملف `known_hosts` كما في أي طرفية. تُكتب كلمات المرور وأسئلة مفتاح الخادم في الطرفية؛ ولا يحفظ التطبيق كلمة مرور SSH ولا يكتبها.
+- **إضافة خادم واستيراده.** يتحقق مربع الحوار من كل حقل أثناء الكتابة، ومنها اسم المستخدم، لأن هذه القيم تصبح وسائط لسطر الأوامر. يعرض «استيراد من إعدادات SSH» الخوادم الموجودة في `~/.ssh/config` مع مربعات اختيار قبل إضافة أي شيء، ولا يتغير ملف إعداداتك أبدًا. ويظهر «نسخ المفتاح العام» عند وجود ملف `.pub` مطابق.
+- **اتصل من أي مكان.** تعرض قائمة الجلسة الجديدة (+) خوادمك ضمن SSH، وفي لوحة الأوامر «Connect to <host>». تعرض تبويبات SSH أيقونة خادم ولون الخادم.
+- **الانقطاع والجلسات المستعادة.** إذا فشل الاتصال أو انقطع يحتفظ التبويب بسجله ويعرض «انقطع الاتصال: <آخر خطأ> — إعادة الاتصال». وبعد إعادة التشغيل تعود تبويبات SSH غير متصلة مع زر **اتصال**، فلا يتصل شيء من تلقاء نفسه. وإذا لم يوجد `ssh.exe` يشرح التطبيق كيفية إضافة «OpenSSH Client» من ميزات ويندوز الاختيارية.
+- **«بانتظارك».** صارت علامات الحالة تتبع النشاط الفعلي، فتُعلَّم البرامج التفاعلية بشكل صحيح. والأمر الذي انشغل مدة ثم هدأ في تبويب لا تنظر إليه يحصل على نقطة كهرمانية «بانتظارك».
+- **شارات الشريط الجانبي.** صار عدّاد الجلسات وبقية الشارات في الشريط الجانبي على زاوية أيقونتها نفسها وتتحرك معها عند فتح الشريط، فلا تغطي الأيقونة بعد الآن.
+- **نسخ التطوير منفصلة (للمطورين).** تستخدم نسخة التصحيح مجلد بيانات وقفلًا وإشعارات وعناصر مدير بيانات الاعتماد خاصة بها، وتعرض «OLUZA Shell (Dev)» مع شارة DEV، وتعمل بجانب التطبيق المثبّت دون لمس ملفاته. أما نسخ الإصدار فلا تتغير.
+
 ## 1.4.0
 
 Tab groups, GPU usage in the status bar, and a terminal that recovers when its output stops.

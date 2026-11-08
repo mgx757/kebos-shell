@@ -29,6 +29,13 @@ await writeFile(
   path.join(fixture, 'server.cjs'),
   `const fs = require('fs'); fs.writeFileSync('server.pid', String(process.pid)); console.log('OLUZA_PROJECT_STARTED'); console.error('OLUZA_STDERR_OK'); setInterval(() => console.log('heartbeat'), 1000);`,
 );
+// A stand-in for ssh.exe (debug builds read OLUZA_SHELL_SSH_PATH): it fails
+// like an unreachable server, which shows the Disconnected bar.
+const fakeSsh = path.join(result, 'fake-ssh.cmd');
+await writeFile(
+  fakeSsh,
+  '@echo off\r\necho ssh: connect to host build.example.com port 22: Connection refused\r\nexit /b 255\r\n',
+);
 let app, browser;
 const failures = [],
   checks = [];
@@ -38,6 +45,7 @@ const appEnv = {
   OLUZA_SHELL_TEST_DATA_DIR: path.join(result, 'appdata'),
   // English, so the accessible names the checks use stay the same.
   OLUZA_SHELL_LANG: 'en',
+  OLUZA_SHELL_SSH_PATH: fakeSsh,
   WEBVIEW2_USER_DATA_FOLDER: path.join(result, 'webview'),
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
 };
@@ -1099,6 +1107,86 @@ try {
     );
     checks.push('GPU usage shown in the status bar');
   }
+
+  // Hosts, the Add host dialog, the Disconnected bar and the waiting dot, once
+  // per language. A command that is busy for a while and then goes quiet,
+  // while the user is on another page, earns the waiting dot.
+  async function hostsPass(page, tag, text) {
+    await page
+      .getByRole('button', { name: text.newMenu, exact: true })
+      .click();
+    await page
+      .getByRole('button', { name: text.create, exact: true })
+      .click();
+    await page.waitForSelector(
+      '.terminal-slot:not(.slot-hidden) .xterm-helper-textarea',
+      { state: 'attached' },
+    );
+    await page
+      .locator('.terminal-slot:not(.slot-hidden) .xterm-helper-textarea')
+      .focus();
+    await page.keyboard.type(
+      "1..8 | ForEach-Object { 'busy'; Start-Sleep -Milliseconds 500 }; Start-Sleep 60",
+    );
+    await page.keyboard.press('Enter');
+    await page
+      .getByRole('navigation', { name: text.nav, exact: true })
+      .getByRole('button', { name: text.hosts, exact: true })
+      .click();
+    await page
+      .getByRole('button', { name: text.add, exact: true })
+      .first()
+      .click();
+    await page.locator('#host-name').fill('Build box');
+    await page.locator('#host-host').fill('build.example.com');
+    await page.locator('#host-user').fill('bad user!');
+    await page.locator('#host-user').blur();
+    const error = page.locator('#host-user-error');
+    await error.waitFor();
+    assert.equal(await error.innerText(), text.userError);
+    await page.screenshot({ path: path.join(result, `host-dialog-${tag}.png`) });
+    checks.push(`${tag}: Add host rejects a bad user name inline`);
+    await page.locator('#host-user').fill('deploy');
+    await page.locator('#host-user').blur();
+    await page.locator('#host-user-error').waitFor({ state: 'detached' });
+    await page.locator('form button[type=submit]').click();
+    await page.locator('.host-card, [class*="host-card"]').first().waitFor();
+    await page.screenshot({ path: path.join(result, `hosts-${tag}.png`) });
+    checks.push(`${tag}: the Hosts page opens and lists the saved host`);
+    await page
+      .getByRole('button', { name: text.connect })
+      .first()
+      .click();
+    await page
+      .locator('.ssh-bar', { hasText: 'Connection refused' })
+      .first()
+      .waitFor({ timeout: 20000 });
+    await waitFor(
+      async () => (await page.locator('.ssh-bar').allInnerTexts()).some((t) =>
+          t.includes('Connection refused'),
+        ),
+      'the Disconnected bar with the last error',
+      20000,
+    );
+    await page.screenshot({ path: path.join(result, `disconnected-${tag}.png`) });
+    checks.push(`${tag}: a failed connection shows the Disconnected bar`);
+    await page
+      .getByRole('navigation', { name: text.nav, exact: true })
+      .getByRole('button', { name: text.hosts, exact: true })
+      .click();
+    await page.locator('.command-waiting').first().waitFor({ timeout: 20000 });
+    await page.screenshot({ path: path.join(result, `waiting-${tag}.png`) });
+    checks.push(`${tag}: a quiet busy command in another tab shows the waiting dot`);
+  }
+  await hostsPass(page, 'en', {
+    nav: 'Main navigation',
+    newMenu: 'New session menu',
+    create: 'Create session',
+    hosts: 'Hosts',
+    add: 'Add host',
+    connect: 'Connect',
+    userError: "Use letters, digits, . _ - only, and don't start with -.",
+  });
   // Arabic pass: relaunch with the language forced to Arabic (the English
   // override would win over the setting), then check dir="rtl", a translated
   // rail label, and that a terminal path stays left-to-right.
@@ -1121,6 +1209,15 @@ try {
     .evaluate((el) => getComputedStyle(el).direction);
   assert.equal(pathDir, 'ltr');
   await page.screenshot({ path: path.join(result, 'arabic-terminal.png') });
+  await hostsPass(page, 'ar', {
+    nav: 'التنقل الرئيسي',
+    newMenu: 'قائمة الجلسة الجديدة',
+    create: 'إنشاء جلسة',
+    hosts: 'الخوادم',
+    add: 'إضافة خادم',
+    connect: 'اتصال',
+    userError: 'استخدم الحروف والأرقام و . _ - فقط، ولا تبدأ بـ -.',
+  });
   checks.push(
     'Arabic: dir="rtl", translated rail label, terminal path stays LTR',
   );
