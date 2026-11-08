@@ -452,6 +452,30 @@ async fn install_update(app: AppHandle) -> AppResult<()> {
     error::reported("install_update", result)
 }
 
+/// Debug builds get their own identity: data folder, single-instance lock, toast
+/// id and window title, so `npm run desktop` runs beside the installed app and
+/// never reads or migrates its files. Release builds are unchanged.
+#[cfg(debug_assertions)]
+fn dev_identity<R: tauri::Runtime>(mut context: tauri::Context<R>) -> tauri::Context<R> {
+    let config = context.config_mut();
+    config.identifier = format!("{}.dev", config.identifier);
+    for window in &mut config.app.windows {
+        window.title = "OLUZA Shell (Dev)".into();
+    }
+    context
+}
+
+#[cfg(not(debug_assertions))]
+fn dev_identity<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Context<R> {
+    context
+}
+
+/// True in debug builds; the title bar shows a DEV badge.
+#[tauri::command]
+fn is_dev_build() -> bool {
+    cfg!(debug_assertions)
+}
+
 pub fn run() {
     #[cfg(windows)]
     if let Some(code) = admin::run_if_requested() {
@@ -546,6 +570,7 @@ pub fn run() {
             bootstrap,
             get_settings,
             get_language,
+            is_dev_build,
             save_settings,
             refresh_shells,
             rename_session,
@@ -596,7 +621,9 @@ pub fn run() {
             download_update,
             install_update
         ])
-        .build(updates::for_this_build(tauri::generate_context!()));
+        .build(dev_identity(updates::for_this_build(
+            tauri::generate_context!(),
+        )));
     let app = match app {
         Ok(app) => app,
         Err(error) => fail_to_start(&error),

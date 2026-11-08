@@ -63,6 +63,7 @@ export const api = {
   refreshShells: () => call<ShellEntry[]>('refresh_shells'),
   getSettings: () => call<Settings>('get_settings'),
   getLanguage: () => call<Language>('get_language'),
+  isDevBuild: () => call<boolean>('is_dev_build'),
   saveSettings: (settings: Settings) =>
     call<Settings>('save_settings', { settings }),
   createSession: (shell: Shell, permission: Permission = 'user') =>

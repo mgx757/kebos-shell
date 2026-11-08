@@ -10,8 +10,14 @@ use crate::error::{AppError, AppResult};
 /// `CRED_MAX_CREDENTIAL_BLOB_SIZE`.
 const CHUNK: usize = 2560;
 
+/// Debug builds use their own prefix, so they never read the installed app's secrets.
+#[cfg(debug_assertions)]
+const PREFIX: &str = "OLUZA Shell Dev";
+#[cfg(not(debug_assertions))]
+const PREFIX: &str = "OLUZA Shell";
+
 fn target(project: &str, name: &str) -> String {
-    format!("OLUZA Shell/{project}/{name}")
+    format!("{PREFIX}/{project}/{name}")
 }
 
 fn continuation(base: &str, index: usize) -> String {
@@ -92,7 +98,7 @@ mod store {
 
     pub fn write(target: &str, value: &[u8]) -> Result<(), u32> {
         let mut target = wide(target);
-        let mut user = wide("OLUZA Shell");
+        let mut user = wide(super::PREFIX);
         // SAFETY: the struct holds only integers and pointers; all-zero is valid.
         let mut credential: CREDENTIALW = unsafe { zeroed() };
         credential.Type = CRED_TYPE_GENERIC;
@@ -163,7 +169,7 @@ mod store {
 #[cfg(test)]
 pub fn unavailable_here() -> bool {
     const ERROR_NO_SUCH_LOGON_SESSION: u32 = 1312;
-    let probe = format!("OLUZA Shell/test-probe-{}", uuid::Uuid::new_v4());
+    let probe = format!("{PREFIX}/test-probe-{}", uuid::Uuid::new_v4());
     match store::write(&probe, b"x") {
         Ok(()) => {
             store::delete(&probe);
@@ -215,7 +221,7 @@ mod tests {
         }
         let project = uuid::Uuid::new_v4().to_string();
         save(&project, "API_KEY", "value").unwrap();
-        let documented = format!("OLUZA Shell/{project}/API_KEY");
+        let documented = format!("{PREFIX}/{project}/API_KEY");
         assert_eq!(store::read(&documented).unwrap().unwrap(), b"value");
         delete(&project, "API_KEY");
         assert_eq!(store::read(&documented).unwrap(), None);

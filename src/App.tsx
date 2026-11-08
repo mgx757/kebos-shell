@@ -24,7 +24,7 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-react';
-import { desktop, errorMessage } from './api';
+import { api, desktop, errorMessage } from './api';
 import type { Layout, Page } from './types';
 import { tabKey, workspace, useWorkspace } from './workspace';
 import UpdateBanner from './components/UpdateBanner';
@@ -79,6 +79,10 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
+  const [dev, setDev] = useState(false);
+  useEffect(() => {
+    api.isDevBuild().then(setDev, () => {});
+  }, []);
   const railTimer = useRef<number | undefined>(undefined);
   // Hovering the rail for a moment opens it over the content; leaving closes it
   // a little later. Focus inside it keeps it open too.
@@ -244,6 +248,11 @@ export default function App() {
           </button>
           {menuOpen ? <NewSessionMenu onClose={closeMenu} /> : null}
         </div>
+        {dev ? (
+          <span className="dev-badge" title="Debug build: separate data from the installed app">
+            DEV
+          </span>
+        ) : null}
         <div className="titlebar-drag" data-tauri-drag-region />
         <div className="window-controls">
           <IconButton
