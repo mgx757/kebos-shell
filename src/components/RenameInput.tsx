@@ -120,9 +120,6 @@ export function SessionMenu({
           }}
         >
           {pin.pinned ? t('tab.unpin') : t('tab.pin')}
-          {!pin.pinned && !pin.hosted ? (
-            <small className="menu-hint">{t('tab.pinOnRestart')}</small>
-          ) : null}
         </button>
       ) : null}
     </div>

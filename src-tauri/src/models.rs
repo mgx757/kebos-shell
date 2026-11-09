@@ -369,6 +369,30 @@ pub struct SessionInfo {
     pub hosted: bool,
 }
 
+/// How "Pin session" treats a session that runs in the window.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PinMode {
+    /// Restart it in the host now if it is idle; otherwise ask.
+    Auto,
+    /// Restart it in the host now, stopping whatever it runs.
+    RestartNow,
+    /// Keep it here and move it when it next starts.
+    OnNextStart,
+}
+
+/// What pinning did.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PinResult {
+    /// The session as it is now; `None` when the user has to choose first.
+    pub session: Option<SessionInfo>,
+    /// The session the new one replaced in its tab, after a restart.
+    pub replaced: Option<String>,
+    /// A command is running: nothing changed, the window asks what to do.
+    pub busy: bool,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OutputChunk {

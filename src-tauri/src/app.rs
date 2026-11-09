@@ -7,8 +7,8 @@ use crate::{
     i18n,
     logs::{LogContents, LogStore, RunLogInfo},
     models::{
-        AppInfo, AttachedOutput, Bootstrap, EnvVar, Permission, Project, ResourceSnapshot, Restart,
-        SessionInfo, SessionStatus, Shell,
+        AppInfo, AttachedOutput, Bootstrap, EnvVar, Permission, PinMode, PinResult, Project,
+        ResourceSnapshot, Restart, SessionInfo, SessionStatus, Shell,
     },
     ports,
     restart::{Host, Policy, Supervisor},
@@ -323,7 +323,7 @@ impl AppState {
                 }
                 #[cfg(windows)]
                 _ if tab.pinned => {
-                    self.spawn_pinned(tab.shell, &directory, Some(tab.name), &options)
+                    self.spawn_pinned(tab.shell, &directory, Some(tab.name), &options, None)
                 }
                 _ => self.engine.spawn_with(
                     tab.shell,
@@ -487,25 +487,52 @@ impl AppState {
         directory: &str,
         name: Option<String>,
         options: &LaunchOptions,
+        banner: Option<&str>,
     ) -> AppResult<SessionInfo> {
         let unavailable = || AppError::io("The pinned-session host did not start.");
         let client = self.host_client(true)?.ok_or_else(unavailable)?;
-        match self
-            .engine
-            .spawn_hosted(&client, shell.clone(), directory, name.clone(), options)
-        {
-            Err(_) if !client.alive() => {
-                let client = self.host_client(true)?.ok_or_else(unavailable)?;
-                self.engine
-                    .spawn_hosted(&client, shell, directory, name, options)
-            }
+        let spawn = |client: &Arc<crate::pinned::Client>| {
+            self.engine.spawn_hosted(
+                client,
+                shell.clone(),
+                directory,
+                name.clone(),
+                options,
+                banner,
+            )
+        };
+        match spawn(&client) {
+            Err(_) if !client.alive() => spawn(&self.host_client(true)?.ok_or_else(unavailable)?),
             result => result,
         }
     }
 
-    /// Marks a session to keep running after the window closes. A session that
-    /// runs here moves to the host the next time it starts.
-    pub fn pin_session(&self, id: &str, pinned: bool) -> AppResult<SessionInfo> {
+    /// A new session of `shell` that runs in the host from the start.
+    pub fn create_pinned_session(&self, shell: Shell) -> AppResult<SessionInfo> {
+        if shell.is_ssh() {
+            return Err(AppError::invalid("SSH sessions can't be pinned."));
+        }
+        let settings = self.get_settings();
+        let directory = self.new_session_directory(&settings);
+        #[cfg(windows)]
+        return self.spawn_pinned(
+            shell,
+            &directory,
+            None,
+            &self.interactive_options(&settings),
+            None,
+        );
+        #[cfg(not(windows))]
+        {
+            let _ = directory;
+            Err(AppError::io("Pinned sessions require Windows."))
+        }
+    }
+
+    /// Pins or unpins a session. A session that runs in the window can't move
+    /// to the host as it is, so it is restarted there: at once when it idles at
+    /// its prompt, or as the user chooses when a command runs.
+    pub fn pin_session(&self, id: &str, pinned: bool, mode: PinMode) -> AppResult<PinResult> {
         let session = self
             .engine
             .list()
@@ -521,7 +548,71 @@ impl AppState {
                 "Administrator, SSH and project sessions can't be pinned.",
             ));
         }
-        self.engine.set_pinned(id, pinned)
+        let moves = pinned && !session.hosted && session.status == SessionStatus::Running;
+        let restart = match mode {
+            _ if !moves => false,
+            PinMode::Auto => self.engine.idle(id)?,
+            PinMode::RestartNow => true,
+            PinMode::OnNextStart => false,
+        };
+        if moves && mode == PinMode::Auto && !restart {
+            return Ok(PinResult {
+                busy: true,
+                ..PinResult::default()
+            });
+        }
+        if restart {
+            return self.restart_pinned(&session);
+        }
+        Ok(PinResult {
+            session: Some(self.engine.set_pinned(id, pinned)?),
+            ..PinResult::default()
+        })
+    }
+
+    /// Starts the session again in the host, in the folder its shell last
+    /// reported, with the same name; then ends the old one. The window keeps the
+    /// tab, its place and the old output, with a line where the new run starts.
+    fn restart_pinned(&self, old: &SessionInfo) -> AppResult<PinResult> {
+        let settings = self.get_settings();
+        let folder = old
+            .cwd
+            .clone()
+            .filter(|cwd| security::check_reported_folder(cwd).is_ok() && Path::new(cwd).is_dir())
+            .unwrap_or_else(|| old.directory.clone());
+        let banner = format!(
+            "\r\n\x1b[2m──── {} ────\x1b[0m\r\n",
+            i18n::tr(i18n::Text::PinnedRestart)
+        );
+        #[cfg(windows)]
+        let session = self.spawn_pinned(
+            old.shell.clone(),
+            &folder,
+            Some(old.name.clone()),
+            &self.interactive_options(&settings),
+            Some(&banner),
+        )?;
+        #[cfg(not(windows))]
+        let session: SessionInfo = {
+            let _ = (settings, folder, banner);
+            return Err(AppError::io("Pinned sessions require Windows."));
+        };
+        if let Err(error) = self.engine.close(&old.id) {
+            tracing::warn!(
+                code = error.code.as_str(),
+                "the session a pin replaced did not close"
+            );
+        }
+        tracing::info!(
+            old = old.id,
+            new = session.id,
+            "session restarted as pinned"
+        );
+        Ok(PinResult {
+            session: Some(session),
+            replaced: Some(old.id.clone()),
+            busy: false,
+        })
     }
 
     /// The sessions running in the host, attached here or not.

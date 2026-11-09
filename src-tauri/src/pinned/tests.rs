@@ -134,6 +134,7 @@ fn a_pinned_session_outlives_the_window_and_comes_back_with_its_scrollback() {
             &folder,
             Some("Pinned".into()),
             &options,
+            None,
         )
         .unwrap();
     assert!(session.pinned && session.hosted);
@@ -181,6 +182,7 @@ fn the_host_exits_when_the_last_pinned_session_ends() {
             &folder.to_string_lossy(),
             None,
             &LaunchOptions::default(),
+            None,
         )
         .unwrap();
     // The shell ends by itself, with the window still attached.

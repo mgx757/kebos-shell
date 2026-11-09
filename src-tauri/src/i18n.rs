@@ -87,14 +87,34 @@ pub fn current() -> Lang {
 /// One message, with what it quotes.
 #[derive(Clone, Copy, Debug)]
 pub enum Text<'a> {
-    CpuTitle { name: &'a str },
-    CpuBody { limit: u32 },
-    MemoryTitle { name: &'a str },
-    MemoryBody { limit: u32 },
-    CrashTitle { name: &'a str },
-    CrashBody { code: u32 },
-    Restarted { code: u32, attempt: u32, of: usize },
-    RestartFailed { error: &'a str },
+    CpuTitle {
+        name: &'a str,
+    },
+    CpuBody {
+        limit: u32,
+    },
+    MemoryTitle {
+        name: &'a str,
+    },
+    MemoryBody {
+        limit: u32,
+    },
+    CrashTitle {
+        name: &'a str,
+    },
+    CrashBody {
+        code: u32,
+    },
+    Restarted {
+        code: u32,
+        attempt: u32,
+        of: usize,
+    },
+    RestartFailed {
+        error: &'a str,
+    },
+    /// The line between a session's old output and its restart in the host.
+    PinnedRestart,
 }
 
 /// `text` in the current language.
@@ -121,6 +141,7 @@ fn english(text: Text) -> String {
             format!("restarted after exit code {code} — attempt {attempt} of {of}")
         }
         Text::RestartFailed { error } => format!("could not restart: {error}"),
+        Text::PinnedRestart => "Pinned: session restarted in background mode".into(),
     }
 }
 
@@ -136,6 +157,7 @@ fn arabic(text: Text) -> String {
             format!("أُعيد التشغيل بعد رمز الخروج {code} — المحاولة {attempt} من {of}")
         }
         Text::RestartFailed { error } => format!("تعذّرت إعادة التشغيل: {error}"),
+        Text::PinnedRestart => "مثبّتة: أُعيد تشغيل الجلسة في وضع الخلفية".into(),
     }
 }
 

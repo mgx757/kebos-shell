@@ -5,13 +5,14 @@ import {
   Grid2X2,
   LoaderCircle,
   PanelTop,
+  Pin,
   Shield,
   ShieldCheck,
 } from 'lucide-react';
 import { desktop } from '../api';
 import { workspace, useWorkspace } from '../workspace';
 import type { Layout, Permission, Shell } from '../types';
-import { shellChoices, shellDetail, shellLabel } from '../types';
+import { isSsh, shellChoices, shellDetail, shellLabel } from '../types';
 import { Kbd, ShellIcon } from './ui';
 import { t } from '../i18n';
 
@@ -206,6 +207,19 @@ export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
             ? t('newSession.createAdministrator')
             : t('newSession.create')}
         </button>
+        {permission === 'user' && !isSsh(shell) ? (
+          <button
+            className="button button-secondary"
+            disabled={creating || !desktop}
+            onClick={() => {
+              void workspace.createPinnedSession(shell);
+              onClose();
+            }}
+          >
+            <Pin size={14} />
+            {t('newSession.createPinned')}
+          </button>
+        ) : null}
         {desktop ? (
           <span className="menu-hint">
             <Kbd>Ctrl Shift T</Kbd>{' '}

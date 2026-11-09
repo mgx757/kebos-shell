@@ -11,6 +11,8 @@ import type {
   ProjectLogRun,
   Resources,
   RestoredLayout,
+  PinMode,
+  PinResult,
   Session,
   SessionArrangement,
   Settings,
@@ -84,8 +86,10 @@ export const api = {
   /** Returns a new session; the caller moves the tab onto its id. */
   reconnectSession: (id: string) => call<Session>('reconnect_session', { id }),
   closeSession: (id: string) => call<void>('close_session', { id }),
-  pinSession: (id: string, pinned: boolean) =>
-    call<Session>('pin_session', { id, pinned }),
+  pinSession: (id: string, pinned: boolean, mode: PinMode = 'auto') =>
+    call<PinResult>('pin_session', { id, pinned, mode }),
+  createPinnedSession: (shell: Shell) =>
+    call<Session>('create_pinned_session', { shell }),
   listPinnedSessions: () => call<Session[]>('list_pinned_sessions'),
   stopPinnedSessions: () => call<void>('stop_pinned_sessions'),
   renameSession: (id: string, name: string) =>

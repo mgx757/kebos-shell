@@ -4,7 +4,7 @@ import type { KeyboardEvent } from 'react';
 
 import type { Layout } from '../types';
 
-import { canPin, shellChoices } from '../types';
+import { canPin, isSsh, shellChoices, shellLabel } from '../types';
 import { groupCount } from '../groups';
 
 import { workspace, useWorkspace } from '../workspace';
@@ -89,6 +89,18 @@ function useCommands(): Command[] {
         group: t('palette.groups.session'),
 
         run: () => void workspace.closeSession(current.id),
+      });
+
+    if (!shellChoices(shells).length || isSsh(settings.defaultShell)) {
+      // Nothing to pin: no shell, or the default is an SSH host.
+    } else
+      commands.push({
+        id: 'new-pinned',
+        label: t('palette.newPinned', {
+          shell: shellLabel(settings.defaultShell),
+        }),
+        group: t('palette.groups.session'),
+        run: () => void workspace.createPinnedSession(settings.defaultShell),
       });
 
     if (current && canPin(current))

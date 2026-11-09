@@ -200,8 +200,21 @@ async fn pin_session(
     state: AppHandleState<'_>,
     id: String,
     pinned: bool,
-) -> AppResult<SessionInfo> {
-    blocking("pin_session", state, move |s| s.pin_session(&id, pinned)).await
+    mode: models::PinMode,
+) -> AppResult<models::PinResult> {
+    blocking("pin_session", state, move |s| {
+        s.pin_session(&id, pinned, mode)
+    })
+    .await
+}
+
+/// A new session that runs in the pinned-session host from the start.
+#[tauri::command]
+async fn create_pinned_session(state: AppHandleState<'_>, shell: Shell) -> AppResult<SessionInfo> {
+    blocking("create_pinned_session", state, move |s| {
+        s.create_pinned_session(shell)
+    })
+    .await
 }
 
 /// The sessions running in the pinned-session host.
@@ -626,6 +639,7 @@ pub fn run() {
             reconnect_session,
             create_session,
             pin_session,
+            create_pinned_session,
             list_pinned_sessions,
             stop_pinned_sessions,
             close_session,

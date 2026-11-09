@@ -339,6 +339,18 @@ export const loadsProfile = (shell: Shell) =>
 export const isWsl = (shell: Shell) => shell.startsWith('wsl:');
 export const isSsh = (shell: Shell) => shell.startsWith('ssh:');
 
+/** How "Pin session" treats a session that runs in the window. */
+export type PinMode = 'auto' | 'restartNow' | 'onNextStart';
+
+/** What `pin_session` did. */
+export interface PinResult {
+  /** Absent when a command runs and the user has to choose first. */
+  session: Session | null;
+  /** The session the new one replaced in its tab, after a restart. */
+  replaced: string | null;
+  busy: boolean;
+}
+
 /** Administrator, SSH and project sessions can't be pinned (yet). */
 export const canPin = (session: Session) =>
   session.permission === 'user' && !isSsh(session.shell) && !session.projectId;

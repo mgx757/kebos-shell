@@ -620,7 +620,13 @@ impl Engine {
         result
     }
 
-    /// Starts a shell in the pinned-session host and attaches it here.
+    /// Whether a session can be restarted without stopping anything it runs.
+    pub fn idle(&self, id: &str) -> AppResult<bool> {
+        Ok(self.process(id)?.idle())
+    }
+
+    /// Starts a shell in the pinned-session host and attaches it here. `banner`
+    /// is written above the shell's first output, in this window only.
     #[cfg(windows)]
     pub fn spawn_hosted(
         self: &Arc<Self>,
@@ -629,6 +635,7 @@ impl Engine {
         directory: &str,
         name: Option<String>,
         options: &LaunchOptions,
+        banner: Option<&str>,
     ) -> AppResult<SessionInfo> {
         if self.shutting_down.load(Ordering::SeqCst) {
             return Err(AppError::new(
@@ -663,7 +670,7 @@ impl Engine {
             .start(shell, directory, &name, launch)
             .map_err(AppError::io)?;
         tracing::info!(session = info.id, "pinned session created");
-        self.adopt_hosted(client, info)
+        self.adopt_with(client, info, banner)
     }
 
     /// Shows a session that runs in the host here, starting with its scrollback.
@@ -671,7 +678,17 @@ impl Engine {
     pub fn adopt_hosted(
         self: &Arc<Self>,
         client: &Arc<crate::pinned::Client>,
+        info: SessionInfo,
+    ) -> AppResult<SessionInfo> {
+        self.adopt_with(client, info, None)
+    }
+
+    #[cfg(windows)]
+    fn adopt_with(
+        self: &Arc<Self>,
+        client: &Arc<crate::pinned::Client>,
         mut info: SessionInfo,
+        banner: Option<&str>,
     ) -> AppResult<SessionInfo> {
         use crate::pinned::HostedEvent;
         if let Ok(known) = self.process(&info.id) {
@@ -686,6 +703,9 @@ impl Engine {
             .lock()
             .insert(info.id.clone(), process.clone());
         (self.sink)(EngineEvent::Changed(info.clone()));
+        if let Some(banner) = banner {
+            process.publish(&self.sink, banner.as_bytes());
+        }
         let (target, sink) = (Arc::downgrade(&process), self.sink.clone());
         drop(process);
         let attached = client.attach(

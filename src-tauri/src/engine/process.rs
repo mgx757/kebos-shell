@@ -246,6 +246,23 @@ impl Process {
         }
     }
 
+    /// Safe to restart without losing work: the shell's marks say it waits at
+    /// its prompt, and its job holds the shell alone, so no child runs.
+    pub(super) fn idle(&self) -> bool {
+        if !matches!(self.backend, Backend::Local(_)) || !self.command.lock().idle_at_prompt() {
+            return false;
+        }
+        #[cfg(windows)]
+        {
+            self.job
+                .as_ref()
+                .and_then(|job| job.process_ids().ok())
+                .is_some_and(|pids| pids.len() <= 1)
+        }
+        #[cfg(not(windows))]
+        false
+    }
+
     /// A remote shell ended (`None`: its host is gone and the code unknown).
     #[cfg(windows)]
     pub(super) fn remote_exited(&self, sink: &EventSink, code: Option<u32>) {

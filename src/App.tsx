@@ -621,6 +621,42 @@ export default function App() {
           </IconButton>
         </div>
       ) : null}
+      {state.pinChoice ? (
+        <Modal
+          title={t('pinned.busyTitle')}
+          onClose={workspace.cancelPinChoice}
+        >
+          <div className="confirm-body">
+            <p>{t('pinned.busyBody')}</p>
+          </div>
+          <div className="form-footer">
+            <button
+              className="button button-secondary"
+              onClick={() =>
+                void workspace.pinSession(
+                  state.pinChoice ?? '',
+                  true,
+                  'onNextStart',
+                )
+              }
+            >
+              {t('pinned.pinLater')}
+            </button>
+            <button
+              className="button button-danger"
+              onClick={() =>
+                void workspace.pinSession(
+                  state.pinChoice ?? '',
+                  true,
+                  'restartNow',
+                )
+              }
+            >
+              {t('pinned.restartNow')}
+            </button>
+          </div>
+        </Modal>
+      ) : null}
       {state.pinnedNotice ? (
         <Modal
           title={t('pinned.noticeTitle')}

@@ -183,6 +183,12 @@ pub(super) struct CommandTracker {
 }
 
 impl CommandTracker {
+    /// At its prompt with nothing running, as the shell's own marks say. A shell
+    /// without marks (or one that hasn't drawn a prompt yet) is never idle here.
+    pub(super) fn idle_at_prompt(&self) -> bool {
+        self.at_prompt && self.run.is_none()
+    }
+
     /// The states that `bytes` of output lead to, in order.
     pub(super) fn output(&mut self, bytes: &[u8], now: Instant) -> Vec<CommandState> {
         let marks = self.parser.feed(bytes);
@@ -432,6 +438,25 @@ mod tests {
 
     fn at(base: Instant, ms: u64) -> Instant {
         base + Duration::from_millis(ms)
+    }
+
+    /// Pinning restarts a session at once only when this says it is idle.
+    #[test]
+    fn only_a_shell_waiting_at_its_marked_prompt_is_idle() {
+        let base = Instant::now();
+        let mut tracker = CommandTracker::default();
+        // No marks yet: unknown, so not idle.
+        tracker.output(b"PS C:\\> ", base);
+        assert!(!tracker.idle_at_prompt());
+        tracker.output(b"\x1b]133;A\x07PS C:\\> \x1b]133;B\x07", at(base, 10));
+        assert!(tracker.idle_at_prompt());
+        tracker.output(b"\x1b]133;C\x07line 1\r\n", at(base, 20));
+        assert!(!tracker.idle_at_prompt());
+        tracker.output(
+            b"\x1b]133;D;0\x07\x1b]133;A\x07PS> \x1b]133;B\x07",
+            at(base, 900),
+        );
+        assert!(tracker.idle_at_prompt());
     }
 
     #[test]

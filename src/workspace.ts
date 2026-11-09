@@ -12,6 +12,7 @@ import type {
   Shell,
   ShellEntry,
   Permission,
+  PinMode,
   Stack,
   StackStatus,
   UpdateInfo,
@@ -85,6 +86,8 @@ interface WorkspaceState {
   reconnecting: string[];
   /** The first-time notice that pinned sessions keep running is open. */
   pinnedNotice: boolean;
+  /** A session the user asked to pin while it runs a command: restart or wait? */
+  pinChoice: string | null;
 }
 
 /**
@@ -180,6 +183,7 @@ let state: WorkspaceState = {
   sshMissing: false,
   reconnecting: [],
   pinnedNotice: false,
+  pinChoice: null,
 };
 const listeners = new Set<() => void>();
 const latestSessions = new Map<string, Session>();
@@ -252,6 +256,33 @@ function withTabOrder(sessions: Session[], order: string[]) {
   return sessions.map((s) =>
     s.projectId ? s : (byId.get(order[next++] ?? '') ?? s),
   );
+}
+
+/**
+ * Moves a tab onto a new session that replaced its old one (a reconnect, or a
+ * restart as pinned): the tab keeps its place, its group and its terminal, so
+ * the old output stays above the new.
+ */
+function replaceTab(oldId: string, fresh: Session) {
+  const next = latestSessions.get(fresh.id) ?? fresh;
+  latestSessions.delete(oldId);
+  latestSessions.set(next.id, next);
+  tabKeys.set(next.id, tabKey(oldId));
+  tabKeys.delete(oldId);
+  const swap = (id: string | null) => (id === oldId ? next.id : id);
+  const { [oldId]: _gone, ...disconnects } = state.disconnects;
+  const { [oldId]: _mark, ...commandStates } = state.commandStates;
+  update({
+    sessions: state.sessions.map((s) => (s.id === oldId ? next : s)),
+    panes: state.panes.map(swap),
+    searching: swap(state.searching),
+    renaming:
+      state.renaming?.id === oldId
+        ? { ...state.renaming, id: next.id }
+        : state.renaming,
+    disconnects,
+    commandStates,
+  });
 }
 
 /** Pinned tabs first, each part in its own order. */
@@ -552,13 +583,16 @@ export const workspace = {
     shell: Shell,
     pane?: number,
     permission: Permission = 'user',
+    pinned = false,
   ) {
     if (state.creating) return;
     const emptyPane = state.panes.slice(0, state.layout).findIndex((id) => !id);
     const targetPane = pane ?? (emptyPane >= 0 ? emptyPane : state.focusedPane);
     update({ creating: true });
     try {
-      const session = await api.createSession(shell, permission);
+      const session = pinned
+        ? await api.createPinnedSession(shell)
+        : await api.createSession(shell, permission);
       if (state.layout > 1) {
         // The new tab goes last: the shown group's free slot, or a new group.
         const { group } = placeNew(
@@ -597,27 +631,9 @@ export const workspace = {
     update({ reconnecting: [...state.reconnecting, oldId] });
     try {
       const fresh = await api.reconnectSession(oldId);
-      const next = latestSessions.get(fresh.id) ?? fresh;
-      latestSessions.delete(oldId);
-      latestSessions.set(next.id, next);
-      tabKeys.set(next.id, tabKey(oldId));
-      tabKeys.delete(oldId);
-      const swap = (id: string | null) => (id === oldId ? next.id : id);
-      const { [oldId]: _gone, ...disconnects } = state.disconnects;
-      const { [oldId]: _mark, ...commandStates } = state.commandStates;
-      update({
-        // In place, so the tab keeps its position and with it its group.
-        sessions: state.sessions.map((s) => (s.id === oldId ? next : s)),
-        panes: state.panes.map(swap),
-        searching: swap(state.searching),
-        renaming:
-          state.renaming?.id === oldId
-            ? { ...state.renaming, id: next.id }
-            : state.renaming,
-        disconnects,
-        commandStates,
-        sshMissing: false,
-      });
+      // In place, so the tab keeps its position and with it its group.
+      replaceTab(oldId, fresh);
+      update({ sshMissing: false });
     } catch (error) {
       if (error instanceof AppError && error.code === 'ssh_not_installed')
         update({ sshMissing: true });
@@ -680,16 +696,37 @@ export const workspace = {
       ),
     });
   },
+  /** A new session that runs in the background from the start. */
+  async createPinnedSession(shell: Shell) {
+    await workspace.createSession(shell, undefined, 'user', true);
+    const created = state.sessions.at(-1);
+    if (created?.pinned) {
+      const sessions = pinnedFirst(state.sessions);
+      update({
+        sessions,
+        ...arranged(sessions, state.layout, created.id),
+      });
+      if (!state.settings.pinnedNoticeDismissed) update({ pinnedNotice: true });
+    }
+  },
   /**
    * Keeps a session running after the window closes, or stops doing so. A
-   * session that runs in this window moves to the background on its next start.
+   * session that runs in this window is restarted in the background at once
+   * when it idles at its prompt; while a command runs, the user chooses.
    */
-  async pinSession(id: string, pinned: boolean) {
+  async pinSession(id: string, pinned: boolean, mode: PinMode = 'auto') {
+    update({ pinChoice: null });
     try {
-      const session = await api.pinSession(id, pinned);
-      latestSessions.set(session.id, session);
+      const result = await api.pinSession(id, pinned, mode);
+      if (result.busy || !result.session) {
+        update({ pinChoice: id });
+        return;
+      }
+      const session = result.session;
+      if (result.replaced) replaceTab(result.replaced, session);
+      else latestSessions.set(session.id, session);
       const sessions = pinnedFirst(
-        state.sessions.map((s) => (s.id === id ? session : s)),
+        state.sessions.map((s) => (s.id === session.id ? session : s)),
       );
       update({
         sessions,
@@ -705,6 +742,10 @@ export const workspace = {
     } catch (error) {
       workspace.notify(message(error), true);
     }
+  },
+  /** Closes the "a command is running" question without pinning. */
+  cancelPinChoice() {
+    update({ pinChoice: null });
   },
   /** Closes the first-time notice; `forGood` keeps it from showing again. */
   closePinnedNotice(forGood: boolean) {

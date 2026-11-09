@@ -123,6 +123,11 @@ export const en = {
       'A pinned session keeps running after you close OLUZA Shell, and comes back with its output when you open it again. While the app is closed, an icon in the notification area shows how many run, and can open the app or stop them all.',
     noticeOk: 'OK',
     noticeDismiss: 'Don’t show again',
+    busyTitle: 'A command is running in this session',
+    busyBody:
+      'A pinned session runs in the background. Moving this one there restarts its shell, in the same folder and tab.',
+    restartNow: 'Restart now as pinned (stops the running command)',
+    pinLater: 'Pin when this session next starts',
   },
   command: {
     running: 'Command running',
@@ -159,6 +164,7 @@ export const en = {
     layout: 'Layout',
     create: 'Create session',
     createAdministrator: 'Create administrator session',
+    createPinned: 'New pinned session',
     shortcutHint: 'opens {shell} directly',
     desktopOnly: 'Available in the Windows desktop app',
   },
@@ -173,6 +179,7 @@ export const en = {
     close: 'Close {name}',
     rename: 'Rename current session',
     pin: 'Pin current session',
+    newPinned: 'New pinned {shell} session',
     unpin: 'Unpin current session',
     switchTo: 'Switch to {name}',
     goToGroup: 'Go to tab group {n}',

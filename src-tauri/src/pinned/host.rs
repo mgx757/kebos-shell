@@ -231,6 +231,8 @@ async fn run(
     };
     // One instance waits at a time; the next is made once it is taken.
     let mut waiting = accept(first, events.clone());
+    // The attached window's connection, so its last frames go out before exit.
+    let mut connection: Option<tokio::task::JoinHandle<()>> = None;
     loop {
         let event = tokio::select! {
             event = inbox.recv() => event,
@@ -286,7 +288,7 @@ async fn run(
                 }
                 let events = events.clone();
                 let this = generation;
-                tokio::spawn(async move {
+                connection = Some(tokio::spawn(async move {
                     let (mut reader, mut writer) = tokio::io::split(pipe);
                     let read = async {
                         while let Ok(request) = receive::<Request>(&mut reader).await {
@@ -304,7 +306,7 @@ async fn run(
                     };
                     tokio::select! { _ = read => {}, _ = write => {} }
                     let _ = events.send(Event::Disconnected(this));
-                });
+                }));
             }
             Event::Disconnected(gone) => {
                 let mut state = shared.lock();
@@ -375,7 +377,12 @@ async fn run(
     }
     waiting.abort();
     drop(tray);
+    // Closing the link ends the window's queue; what is in it still goes out,
+    // such as the exit of the session whose end brought the host here.
     shared.lock().link = None;
+    if let Some(connection) = connection {
+        let _ = tokio::time::timeout(Duration::from_secs(2), connection).await;
+    }
     let _ = tokio::task::spawn_blocking(move || engine.shutdown()).await;
     Ok(Served::Finished)
 }
