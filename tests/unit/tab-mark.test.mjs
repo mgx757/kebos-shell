@@ -1,39 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tabMark, topMark } from '../../src/tabMark.ts';
+import { tabDot, topDot } from '../../src/tabMark.ts';
 
-test('a "!" hides every other mark', () => {
-  for (const state of ['running', 'failed', 'waiting', 'success', 'idle'])
-    assert.equal(tabMark(true, state), 'attention');
-  assert.equal(tabMark(true, undefined), 'attention');
+test('red hides every other dot', () => {
+  for (const state of ['running', 'waiting', 'success', 'failed', 'idle'])
+    assert.equal(tabDot(true, state, true), 'attention');
+  assert.equal(tabDot(true, undefined, false), 'attention');
 });
 
-test('attention while the check is showing shows the "!"', () => {
-  assert.equal(tabMark(false, 'waiting'), 'waiting');
-  assert.equal(tabMark(true, 'waiting'), 'attention');
+test('running is orange; idle, finished and failed are green', () => {
+  assert.equal(tabDot(false, 'running', false), 'working');
+  for (const state of ['idle', 'success', 'failed', undefined])
+    assert.equal(tabDot(false, state, false), 'idle');
 });
 
-test('a finished shell command plus an attention signal shows "!" only', () => {
-  assert.equal(tabMark(false, 'success'), 'success');
-  assert.equal(tabMark(true, 'success'), 'attention');
+test('a long run that ended out of sight gets the ring', () => {
+  assert.equal(tabDot(false, 'waiting', true), 'finished');
+  // Seen, or typed in: no ring.
+  assert.equal(tabDot(false, 'waiting', false), 'idle');
+  assert.equal(tabDot(false, 'idle', true), 'idle');
 });
 
-test('attention, input, active, idle ends with the check', () => {
-  const steps = [
-    [true, 'running', 'attention'],
-    [false, 'running', 'running'],
-    [false, 'waiting', 'waiting'],
-  ];
-  for (const [asked, state, want] of steps)
-    assert.equal(tabMark(asked, state), want);
-  assert.equal(tabMark(false, 'idle'), null);
-  assert.equal(tabMark(false, undefined), null);
-});
-
-test('a group shows one mark: ! > busy > failed > check > none', () => {
-  assert.equal(topMark([]), null);
-  assert.equal(topMark([null, 'success']), 'success');
-  assert.equal(topMark(['success', 'failed']), 'failed');
-  assert.equal(topMark(['failed', 'running', 'waiting']), 'running');
-  assert.equal(topMark(['running', 'attention', 'failed']), 'attention');
+test('a group shows one dot: red > orange > ring > green', () => {
+  assert.equal(topDot([]), 'idle');
+  assert.equal(topDot(['idle', 'finished']), 'finished');
+  assert.equal(topDot(['finished', 'working', 'idle']), 'working');
+  assert.equal(topDot(['working', 'attention', 'finished']), 'attention');
 });

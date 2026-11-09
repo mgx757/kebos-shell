@@ -141,15 +141,15 @@ export const ar: Messages = {
     restartNow: 'إعادة التشغيل الآن كجلسة مثبّتة (يوقف الأمر الجاري)',
     pinLater: 'التثبيت عند تشغيل هذه الجلسة في المرة القادمة',
   },
-  command: {
-    running: 'أمر قيد التشغيل',
-    waiting: 'انتهى وبانتظارك',
-    succeeded: 'نجح الأمر',
-    finished: 'انتهى الأمر',
-    failed: 'فشل الأمر برمز الخروج {code}',
+  tabDot: {
+    idle: 'خامل',
+    working: 'يعمل',
+    asked: 'يحتاج إدخالك: {text}',
+    finished: 'انتهى',
+    ended: 'انتهت الجلسة',
+    endedCode: 'انتهت الجلسة · رمز الخروج {code}',
   },
   attention: {
-    mark: 'يحتاج انتباهك: {text}',
     bell: 'برنامج في هذا التبويب يحتاج انتباهك.',
   },
   agents: {

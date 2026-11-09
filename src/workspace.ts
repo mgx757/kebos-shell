@@ -79,6 +79,9 @@ interface WorkspaceState {
   updateRequested: boolean;
   /** The command mark each session shows; a session with none is idle. */
   commandStates: Record<string, CommandState>;
+  /** Sessions that finished a long run out of sight: the tab's green ring,
+   * until the tab is shown or gets input. */
+  finishedUnseen: Record<string, true>;
   /** Sessions whose program asked for approval: the "!" mark and its text. */
   attention: Record<string, string>;
   hosts: Host[];
@@ -109,7 +112,13 @@ const runningTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function setCommandMark(id: string, mark: CommandState | null) {
   const { [id]: _previous, ...rest } = state.commandStates;
-  update({ commandStates: mark ? { ...rest, [id]: mark } : rest });
+  const { [id]: _unseen, ...others } = state.finishedUnseen;
+  // The ring starts when a long run ends while the tab is out of sight.
+  const ring = mark?.state === 'waiting' && !inView(id);
+  update({
+    commandStates: mark ? { ...rest, [id]: mark } : rest,
+    finishedUnseen: ring ? { ...others, [id]: true } : others,
+  });
 }
 
 /** A mark stays until the next command starts. */
@@ -207,6 +216,7 @@ let state: WorkspaceState = {
   dismissedUpdate: null,
   updateRequested: false,
   commandStates: {},
+  finishedUnseen: {},
   attention: {},
   hosts: [],
   disconnects: {},
@@ -258,8 +268,21 @@ function reportFocus() {
   reportedFocus = id;
   void api.setFocusedSession(id).catch(() => {});
 }
+/** Whether a session is shown in a panel of the terminal page. */
+function inView(id: string): boolean {
+  return (
+    state.page === 'terminal' && state.panes.slice(0, state.layout).includes(id)
+  );
+}
 function update(patch: Partial<WorkspaceState>) {
   state = { ...state, ...patch };
+  // Showing a tab ends its green ring.
+  const seen = Object.keys(state.finishedUnseen).filter(inView);
+  if (seen.length > 0) {
+    const rest = { ...state.finishedUnseen };
+    for (const id of seen) delete rest[id];
+    state = { ...state, finishedUnseen: rest };
+  }
   listeners.forEach((fn) => fn());
   reportArrangement();
   reportFocus();

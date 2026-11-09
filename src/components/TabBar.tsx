@@ -11,8 +11,8 @@ import { GROUP_TINTS, groupsOf } from '../groups';
 import { tabKey, useWorkspace, workspace } from '../workspace';
 import { t } from '../i18n';
 import SessionTab from './SessionTab';
-import { tabMark, topMark } from '../tabMark';
-import type { TabMark } from '../tabMark';
+import { tabDot, topDot } from '../tabMark';
+import type { TabDot } from '../tabMark';
 
 /** The chip that starts a tab group: its number, in the group's tint. */
 function GroupChip({
@@ -20,7 +20,7 @@ function GroupChip({
   shown,
   pinned = false,
   count,
-  mark = null,
+  dot = null,
   asked = null,
 }: {
   group: number;
@@ -28,16 +28,23 @@ function GroupChip({
   pinned?: boolean;
   /** Sessions in a collapsed group, for its tooltip. */
   count?: number;
-  /** The command state to show as a dot on a collapsed group's chip. */
-  mark?: string | null;
-  /** The text of a member's approval request: a "!" on the chip. */
+  /** The one dot of the group's tabs, by priority. */
+  dot?: TabDot | null;
+  /** The text of a member's request, for the tooltip. */
   asked?: string | null;
 }) {
+  const label =
+    dot === 'attention'
+      ? t('tabDot.asked', { text: asked ?? '' })
+      : dot === 'working'
+        ? t('tabDot.working')
+        : dot === 'finished'
+          ? t('tabDot.finished')
+          : '';
   return (
     <button
       type="button"
-      className={`group-chip ${pinned ? 'pinned' : ''} ${mark ? 'has-mark' : ''}`}
-      data-mark={mark ?? undefined}
+      className={`group-chip ${pinned ? 'pinned' : ''}`}
       data-tint={group % GROUP_TINTS}
       data-group-chip={pinned ? undefined : group}
       aria-label={t('tab.showGroup', { n: group + 1 })}
@@ -46,20 +53,14 @@ function GroupChip({
         (count === undefined
           ? t('tab.group', { n: group + 1 })
           : t('tab.groupSessions', { n: group + 1, count })) +
-        (mark === 'waiting' ? ` · ${t('command.waiting')}` : '') +
-        (asked !== null ? ` · ${asked}` : '')
+        (label ? ` · ${label}` : '')
       }
       tabIndex={pinned ? -1 : 0}
       onClick={() => workspace.showGroup(group)}
     >
-      {asked !== null ? (
-        <span className="chip-attention" aria-hidden="true">
-          !
-        </span>
-      ) : null}
       {group + 1}
-      {mark ? (
-        <i className={`chip-dot chip-dot-${mark}`} aria-hidden="true" />
+      {dot ? (
+        <i className="chip-dot" data-dot={dot} aria-hidden="true" />
       ) : null}
     </button>
   );
@@ -89,29 +90,26 @@ export default function TabBar({
   const [fade, setFade] = useState({ left: false, right: false });
   const [chipHidden, setChipHidden] = useState(false);
   const grouped = layout > 1;
-  const { commandStates, settings, attention } = useWorkspace();
-  // A collapsed group's chip shows the one highest-priority mark of its tabs:
-  // "!" > busy > ✕ > ✓.
-  const groupTop = (members: Session[]): TabMark | null =>
-    topMark(
-      members.map((s) =>
-        tabMark(
-          attention[s.id] !== undefined,
-          settings.commandStatus && s.status === 'running'
-            ? commandStates[s.id]?.state
-            : undefined,
+  const { commandStates, finishedUnseen, settings, attention } = useWorkspace();
+  // A group's chip shows the one highest-priority dot of its running tabs:
+  // red > orange > green with a ring > green.
+  const groupDot = (members: Session[]): TabDot =>
+    topDot(
+      members
+        .filter((s) => s.status === 'running')
+        .map((s) =>
+          tabDot(
+            attention[s.id] !== undefined,
+            settings.commandStatus ? commandStates[s.id]?.state : undefined,
+            finishedUnseen[s.id] === true,
+          ),
         ),
-      ),
     );
   const groupAsked = (members: Session[]): string | null =>
-    groupTop(members) === 'attention'
+    groupDot(members) === 'attention'
       ? (members.map((s) => attention[s.id]).find((x) => x !== undefined) ??
         null)
       : null;
-  const groupMark = (members: Session[]): string | null => {
-    const top = groupTop(members);
-    return top === 'attention' ? null : top;
-  };
   const inView = (id: string) =>
     onTerminal && panes.slice(0, layout).includes(id);
 
@@ -194,6 +192,7 @@ export default function TabBar({
                     <GroupChip
                       group={index}
                       shown
+                      dot={groupDot(members)}
                       asked={groupAsked(members)}
                     />
                     {members.map(tab)}
@@ -203,7 +202,7 @@ export default function TabBar({
                     group={index}
                     shown={false}
                     count={members.length}
-                    mark={groupMark(members)}
+                    dot={groupDot(members)}
                     asked={groupAsked(members)}
                   />
                 )}

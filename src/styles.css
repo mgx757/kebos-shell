@@ -416,17 +416,25 @@ kbd {
   border-radius: 50%;
   box-shadow: 0 0 0 2px var(--ink-1);
 }
-.chip-dot-running {
+.chip-dot[data-dot='idle'],
+.chip-dot[data-dot='finished'] {
+  background: var(--go);
+}
+.chip-dot[data-dot='working'] {
   background: var(--amber);
+  animation: dot-pulse 1.6s ease-in-out infinite;
 }
-.chip-dot-waiting {
-  background: var(--go);
-}
-.chip-dot-success {
-  background: var(--go);
-}
-.chip-dot-failed {
+.chip-dot[data-dot='attention'] {
   background: var(--stop);
+  width: 10px;
+  height: 10px;
+  top: -4px;
+  inset-inline-end: -4px;
+}
+.chip-dot[data-dot='finished'] {
+  box-shadow:
+    0 0 0 2px var(--ink-1),
+    0 0 0 4px color-mix(in srgb, var(--go) 45%, transparent);
 }
 /* The shown group's chip, kept at the start while its group is scrolled away. */
 .group-chip.pinned {
@@ -511,8 +519,33 @@ kbd {
   border-radius: 50%;
   background: var(--paper-4);
 }
+/* The one status dot: green idle, orange working, red asking, grey ended. */
 .tab-status.on {
   background: var(--go);
+}
+.tab-status[data-dot='working'] {
+  background: var(--amber);
+  animation: dot-pulse 1.6s ease-in-out infinite;
+}
+/* About 2 px larger than the others, so red isn't told apart by colour alone. */
+.tab-status[data-dot='attention'] {
+  width: 8px;
+  height: 8px;
+  background: var(--stop);
+}
+.tab-status[data-dot='finished'] {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--go) 45%, transparent);
+}
+@keyframes dot-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-status[data-dot='working'],
+  .chip-dot[data-dot='working'] {
+    animation: none;
+  }
 }
 .top-tab > button {
   display: grid;
@@ -3164,31 +3197,6 @@ kbd,
   vertical-align: text-bottom;
 }
 
-/* Command status before a session's name (tab and panel header). */
-.command-mark {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
-.command-running {
-  border: 2px solid var(--amber-line);
-  border-top-color: var(--amber);
-  border-radius: 50%;
-  animation: spin 0.9s linear infinite;
-}
-/* Finished after a long run, waiting for the user: a green check. */
-.command-waiting,
-.command-success {
-  color: var(--go);
-}
-.command-failed {
-  color: var(--stop);
-}
-.command-finished {
-  color: var(--paper-3);
-}
 /* The exact change an agent setup button makes, shown before it is made. */
 .agent-change {
   margin: 8px 0;
@@ -3201,35 +3209,6 @@ kbd,
   overflow-wrap: anywhere;
   text-align: start;
 }
-/* A program in the tab asked for approval: a red "!" before its name. */
-.tab-attention,
-.chip-attention {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--stop);
-  color: #fff;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
-}
-.chip-attention {
-  width: 12px;
-  height: 12px;
-  margin-inline-end: 3px;
-  font-size: 9px;
-}
-@media (prefers-reduced-motion: reduce) {
-  /* A still ring, so it stays unlike the check. */
-  .command-running {
-    animation: none;
-    border-color: var(--amber);
-  }
-}
-
 /* Update banner ------------------------------------------------------------ */
 .update-banner {
   grid-row: 2;

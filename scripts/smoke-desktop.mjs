@@ -155,36 +155,22 @@ try {
   checks.push(
     'Native PowerShell input/output through Tauri IPC and xterm keyboard',
   );
-  // Command status on the tab: a ring while Start-Sleep runs, then a check;
-  // a failing command shows a cross with its exit code.
-  const tabMark = (state) =>
-    page.locator(`[data-tab-id="${first.id}"] [data-command-state="${state}"]`);
+  // The tab's one dot: orange while Start-Sleep runs, then green.
+  const tabDot = (dot) =>
+    page.locator(`[data-tab-id="${first.id}"] .tab-status[data-dot="${dot}"]`);
   await ipc(page, 'write_terminal', { id: first.id, data: 'Start-Sleep 2\r' });
   await waitFor(
-    async () => (await tabMark('running').count()) === 1,
-    'running mark on the tab',
+    async () => (await tabDot('working').count()) === 1,
+    'orange working dot on the tab',
   );
   await waitFor(
     async () =>
-      (await tabMark('success')
+      (await tabDot('idle')
         .getAttribute('aria-label')
-        .catch(() => '')) === 'Command succeeded',
-    'success mark on the tab',
+        .catch(() => '')) === 'Idle',
+    'green idle dot on the tab',
   );
-  await ipc(page, 'write_terminal', {
-    id: first.id,
-    data: 'Start-Sleep -Milliseconds 500; cmd /c exit 3\r',
-  });
-  await waitFor(
-    async () =>
-      (await tabMark('failed')
-        .getAttribute('aria-label')
-        .catch(() => '')) === 'Command failed with exit code 3',
-    'failure mark with exit code 3 on the tab',
-  );
-  checks.push(
-    'Command status marks on the tab (running, success, exit code 3)',
-  );
+  checks.push('The tab dot is orange while a command runs, then green');
   // A 5 MiB burst streams through the output channel and its last line shows
   // in the visible terminal.
   await ipc(page, 'write_terminal', {
@@ -1180,10 +1166,13 @@ try {
       .getByRole('navigation', { name: text.nav, exact: true })
       .getByRole('button', { name: text.hosts, exact: true })
       .click();
-    await page.locator('.command-waiting').first().waitFor({ timeout: 20000 });
+    await page
+      .locator('.tab-status[data-dot="finished"]')
+      .first()
+      .waitFor({ timeout: 20000 });
     await page.screenshot({ path: path.join(result, `waiting-${tag}.png`) });
     checks.push(
-      `${tag}: a quiet busy command in another tab shows the waiting dot`,
+      `${tag}: a quiet busy command in another tab shows the green ring dot`,
     );
     // A program asking for approval (OSC 9) puts a "!" on its tab while the
     // user is on another page.
@@ -1202,12 +1191,14 @@ try {
       .click();
     await page
       .locator(
-        '.tab-attention[title="Claude needs your permission to use Bash"]',
+        '.tab-status[data-dot="attention"][title*="Claude needs your permission to use Bash"]',
       )
       .first()
       .waitFor({ timeout: 20000 });
     await page.screenshot({ path: path.join(result, `attention-${tag}.png`) });
-    checks.push(`${tag}: a permission request in an unfocused tab shows "!"`);
+    checks.push(
+      `${tag}: a permission request in an unfocused tab shows the red dot`,
+    );
   }
   await hostsPass(page, 'en', {
     nav: 'Main navigation',
@@ -1236,9 +1227,11 @@ try {
   assert(target, 'a running session to pin');
   const pinResult = await page.evaluate(async (id) => {
     const { invoke } = await import('/node_modules/@tauri-apps/api/core.js');
-    return invoke('pin_session', { id, pinned: true, mode: 'restartNow' }).catch(
-      (e) => ({ error: JSON.stringify(e) }),
-    );
+    return invoke('pin_session', {
+      id,
+      pinned: true,
+      mode: 'restartNow',
+    }).catch((e) => ({ error: JSON.stringify(e) }));
   }, target.id);
   assert(!pinResult?.error, `pin_session failed: ${pinResult?.error}`);
   await waitFor(
@@ -1246,9 +1239,7 @@ try {
     'one pinned session',
   );
   const pinnedId = (await ipc(page, 'list_pinned_sessions'))[0].id;
-  await page
-    .getByRole('button', { name: 'Close window', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Close window', exact: true }).click();
   for (const name of ['OK', 'Close workspace']) {
     const b = page.getByRole('button', { name, exact: true });
     if (await b.isVisible().catch(() => false)) await b.click().catch(() => {});

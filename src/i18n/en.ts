@@ -129,15 +129,15 @@ export const en = {
     restartNow: 'Restart now as pinned (stops the running command)',
     pinLater: 'Pin when this session next starts',
   },
-  command: {
-    running: 'Command running',
-    waiting: 'Finished, waiting for you',
-    succeeded: 'Command succeeded',
-    finished: 'Command finished',
-    failed: 'Command failed with exit code {code}',
+  tabDot: {
+    idle: 'Idle',
+    working: 'Working',
+    asked: 'Needs your input: {text}',
+    finished: 'Finished',
+    ended: 'Session ended',
+    endedCode: 'Session ended · exit code {code}',
   },
   attention: {
-    mark: 'Needs your attention: {text}',
     bell: 'A program in this tab needs your attention.',
   },
   agents: {

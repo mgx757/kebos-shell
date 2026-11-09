@@ -6,7 +6,7 @@ import { canPin, hostIdOf, isSsh } from '../types';
 import { useWorkspace, workspace } from '../workspace';
 import { RenameInput, SessionMenu } from './RenameInput';
 import { ShellIcon } from './ui';
-import CommandMark from './CommandMark';
+import { useTabDot } from '../useTabDot';
 import { t } from '../i18n';
 
 /** Further than this and a press on a tab is a drag, not a click. */
@@ -22,8 +22,8 @@ export default function SessionTab({
   selected: boolean;
   inView: boolean;
 }) {
-  const { renaming: target, hosts, attention } = useWorkspace();
-  const asked = attention[session.id];
+  const { renaming: target, hosts } = useWorkspace();
+  const { dot, label } = useTabDot(session);
   const tint = isSsh(session.shell)
     ? hosts.find((h) => h.id === hostIdOf(session.shell))?.groupColor
     : undefined;
@@ -97,17 +97,6 @@ export default function SessionTab({
         </Pin>
       ) : null}
       <ShellIcon small shell={session.shell} tint={tint} />
-      {asked === undefined ? <CommandMark session={session} /> : null}
-      {asked !== undefined ? (
-        <span
-          className="tab-attention"
-          role="img"
-          aria-label={t('attention.mark', { text: asked })}
-          title={asked}
-        >
-          !
-        </span>
-      ) : null}
       {renaming ? (
         <RenameInput session={session} className="tab-rename" />
       ) : (
@@ -118,7 +107,10 @@ export default function SessionTab({
       ) : null}
       <i
         className={`tab-status ${session.status === 'running' ? 'on' : ''}`}
-        aria-hidden="true"
+        data-dot={dot}
+        role="img"
+        aria-label={label}
+        title={label}
       />
       <button
         type="button"
