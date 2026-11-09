@@ -34,4 +34,5 @@
 - Keep every message text and accessible name the smoke tests use.
 - Every stored-format change goes through the `storage.rs` migrations, with a test that loads a file from the version before.
 - Secrets never reach `projects.json`, logs or IPC responses.
+- Never restore, reset or discard changes to files in docs/prompts/. They are the user's working notes. Commit them as they are.
 - One commit per section, with checks green.

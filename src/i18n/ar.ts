@@ -207,7 +207,6 @@ export const ar: Messages = {
   },
   exportOutput: {
     menu: 'حفظ الإخراج…',
-    more: 'إجراءات أخرى للطرفية',
     title: 'حفظ الإخراج',
     text: 'نص (بدون رموز ANSI)',
     log: 'سجل (مع رموز ANSI)',

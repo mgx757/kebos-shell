@@ -7,11 +7,11 @@ import {
   Check,
   Copy,
   Eraser,
-  Ellipsis,
   FolderOpen,
   LoaderCircle,
   Plug,
   RotateCcw,
+  Save,
 } from 'lucide-react';
 import '@xterm/xterm/css/xterm.css';
 import { api, attachOutput, errorMessage } from '../api';
@@ -28,7 +28,6 @@ import {
 /** Acknowledge written output about this often (flow control, see api.ts). */
 const ACK_EVERY_BYTES = 256 * 1024;
 import SearchBar from './SearchBar';
-import ActionMenu from './ActionMenu';
 import { IconButton } from './ui';
 import { t } from '../i18n';
 import { activeScheme, xtermTheme } from '../theme';
@@ -74,9 +73,6 @@ export default function TerminalView({
   // A reset makes a new xterm for the same session; the session keeps running.
   const [generation, setGeneration] = useState(0);
   const [stalled, setStalled] = useState(false);
-  const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(
-    null,
-  );
   const resetTerminal = () => {
     setStalled(false);
     setGeneration((g) => g + 1);
@@ -361,8 +357,14 @@ export default function TerminalView({
       const theme = xtermTheme(activeScheme({ terminalScheme, customScheme }));
       term.options.theme = theme;
       // The inner padding shows the terminal's own background.
-      if (containerRef.current)
+      if (containerRef.current) {
         containerRef.current.style.backgroundColor = theme.background ?? '';
+        // The floating buttons' backdrop.
+        containerRef.current.parentElement?.style.setProperty(
+          '--term-bg',
+          theme.background ?? '',
+        );
+      }
     }
   }, [terminalScheme, customScheme]);
 
@@ -410,19 +412,10 @@ export default function TerminalView({
           : t('terminal.panelLabel', { panel: pane + 1 })
       }
     >
-      {!readOnly ? (
-        <header className="panel-bar">
-          <span className={`live-state ${running ? 'is-running' : ''}`}>
-            <i />
-            {neverConnected
-              ? t('hosts.bar.notConnected')
-              : dropped
-                ? t('hosts.bar.disconnected')
-                : running
-                  ? t('terminal.connected')
-                  : t('terminal.exited', { code: session.exitCode ?? '—' })}
-          </span>
-          <div className="panel-tools">
+      <div className="terminal-well">
+        <div className="terminal-content" dir="ltr" ref={containerRef} />
+        {!readOnly ? (
+          <div className="terminal-tools">
             <IconButton label={t('terminal.copy')} onClick={() => void copy()}>
               <Copy size={14} />
             </IconButton>
@@ -433,36 +426,13 @@ export default function TerminalView({
               <Eraser size={14} />
             </IconButton>
             <IconButton
-              label={t('exportOutput.more')}
-              aria-haspopup="menu"
-              onClick={(event) => {
-                const box = event.currentTarget.getBoundingClientRect();
-                const rtl = document.documentElement.dir === 'rtl';
-                setMoreMenu({
-                  x: rtl ? box.left : Math.max(0, box.right - 140),
-                  y: box.bottom + 2,
-                });
-              }}
+              label={t('exportOutput.menu')}
+              onClick={() => void exportOutput(id, session.name)}
             >
-              <Ellipsis size={14} />
+              <Save size={14} />
             </IconButton>
-            {moreMenu ? (
-              <ActionMenu
-                at={moreMenu}
-                onClose={() => setMoreMenu(null)}
-                items={[
-                  {
-                    label: t('exportOutput.menu'),
-                    run: () => void exportOutput(id, session.name),
-                  },
-                ]}
-              />
-            ) : null}
           </div>
-        </header>
-      ) : null}
-      <div className="terminal-well">
-        <div className="terminal-content" dir="ltr" ref={containerRef} />
+        ) : null}
         {stalled ? (
           <div className="terminal-stalled" role="alert">
             <span>

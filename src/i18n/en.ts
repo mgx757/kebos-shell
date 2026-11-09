@@ -193,7 +193,6 @@ export const en = {
   },
   exportOutput: {
     menu: 'Save output…',
-    more: 'More terminal actions',
     title: 'Save output',
     text: 'Text (ANSI codes removed)',
     log: 'Log (ANSI codes kept)',

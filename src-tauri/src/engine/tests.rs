@@ -1402,9 +1402,26 @@ fn command_states_are_reported(shell: Shell, commands: &[(&str, &[CommandState])
     for (command, then) in commands {
         // The previous prompt is drawn before the next command is typed.
         let prompts = output_text(&engine, &session.id).matches("133;B").count();
-        engine.write(&session.id, command).unwrap();
+        // A command with a gate holds until the test has seen it running, so
+        // no timing is guessed; the gate opens on the Running event.
+        // The name is short and relative to the session's folder, so the typed
+        // line stays on one row.
+        let name = format!("g{}", &uuid::Uuid::new_v4().simple().to_string()[..6]);
+        let gate = std::path::Path::new(&root).join(&name);
+        let typed = command.replace("{GATE}", &name);
+        engine.write(&session.id, &typed).unwrap();
+        if command.contains("{GATE}") {
+            let mut running = expected.clone();
+            running.push(RUN);
+            wait_states(&states, &running, 30);
+            // Only a lower bound: a command that ends sooner is "too short to
+            // show", so the gate stays shut at least that long.
+            thread::sleep(super::command::SHOWN_AFTER + Duration::from_millis(300));
+            std::fs::write(&gate, "").unwrap();
+        }
         expected.extend_from_slice(then);
         wait_states(&states, &expected, 30);
+        let _ = std::fs::remove_file(&gate);
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while output_text(&engine, &session.id).matches("133;B").count() <= prompts {
             assert!(
@@ -1498,15 +1515,15 @@ fn power_shell_command_states(shell: Shell) {
         shell,
         &[
             (
-                "Start-Sleep 2\r",
+                "while(!(Test-Path {GATE})){sleep -m 50}\r",
                 &[RUN, CommandState::Success { code: Some(0) }],
             ),
             (
-                "Start-Sleep -Milliseconds 400; cmd /c exit 3\r",
+                "while(!(Test-Path {GATE})){sleep -m 50}; cmd /c exit 3\r",
                 &[RUN, CommandState::Failed { code: 3 }],
             ),
             (
-                "Start-Sleep -Milliseconds 400; Get-Item C:\\no-such-oluza-file\r",
+                "while(!(Test-Path {GATE})){sleep -m 50}; Get-Item C:\\no-such-oluza-file\r",
                 &[RUN, CommandState::Failed { code: 1 }],
             ),
             ("cmd /c exit 3\r", &[RUN, CommandState::Idle]),

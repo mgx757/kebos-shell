@@ -1113,16 +1113,24 @@ try {
       "1..8 | ForEach-Object { 'busy'; Start-Sleep -Milliseconds 500 }; Start-Sleep 60",
     );
     await page.keyboard.press('Enter');
-    // The slim panel bar: Copy and Clear are there and work without errors.
-    const bar = page.locator('.terminal-slot:not(.slot-hidden) .panel-bar');
-    await bar.waitFor();
-    await bar.getByRole('button', { name: text.copy, exact: true }).click();
-    await bar.getByRole('button', { name: text.clear, exact: true }).click();
+    // The floating buttons in the terminal's corner: Copy and Clear work
+    // without errors, and Save output is there; the old panel bar is gone.
+    const tools = page.locator('.terminal-slot:not(.slot-hidden) .terminal-tools');
+    await tools.waitFor();
+    assert.equal(
+      await page.locator('.terminal-slot:not(.slot-hidden) .panel-bar').count(),
+      0,
+    );
+    await tools.getByRole('button', { name: text.copy, exact: true }).click();
+    await tools.getByRole('button', { name: text.clear, exact: true }).click();
+    await tools
+      .getByRole('button', { name: text.saveOutput, exact: true })
+      .waitFor();
     await page.waitForSelector(
       '.terminal-slot:not(.slot-hidden) .xterm-screen',
     );
-    await page.screenshot({ path: path.join(result, `panel-bar-${tag}.png`) });
-    checks.push(`${tag}: the slim panel bar's Copy and Clear buttons work`);
+    await page.screenshot({ path: path.join(result, `terminal-tools-${tag}.png`) });
+    checks.push(`${tag}: the floating Copy, Clear and Save output buttons work`);
     await page
       .getByRole('navigation', { name: text.nav, exact: true })
       .getByRole('button', { name: text.hosts, exact: true })
@@ -1213,6 +1221,7 @@ try {
     connect: 'Connect',
     copy: 'Copy selection',
     clear: 'Clear terminal display',
+    saveOutput: 'Save output…',
     userError: "Use letters, digits, . _ - only, and don't start with -.",
   });
   // Arabic pass: relaunch with the language forced to Arabic (the English
@@ -1279,6 +1288,7 @@ try {
     connect: 'اتصال',
     copy: 'نسخ التحديد',
     clear: 'مسح عرض الطرفية',
+    saveOutput: 'حفظ الإخراج…',
     userError: 'استخدم الحروف والأرقام و . _ - فقط، ولا تبدأ بـ -.',
   });
   checks.push(

@@ -967,45 +967,6 @@ kbd {
   padding: 8px 6px 6px 10px;
   box-sizing: border-box;
 }
-.panel-bar {
-  height: 26px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-block: 0;
-  padding-inline: 10px 4px;
-  border-bottom: 1px solid var(--line);
-  background: var(--ink-1);
-}
-.panel-tools {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-}
-.live-state {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  color: var(--paper-3);
-  white-space: nowrap;
-}
-.live-state i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--paper-4);
-}
-.live-state.is-running {
-  color: var(--paper-2);
-}
-.live-state.is-running i {
-  background: var(--go);
-  box-shadow: 0 0 0 3px var(--go-wash);
-}
 .panel-foot {
   height: 22px;
   flex: none;
@@ -3406,10 +3367,33 @@ kbd,
   color: var(--paper-3);
 }
 
-.panel-bar .icon-button {
+.terminal-tools {
+  position: absolute;
+  inset-block-start: 6px;
+  /* Clear of xterm's scrollbar. */
+  inset-inline-end: 20px;
+  z-index: 10;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--term-bg, var(--ink-1)) 80%, transparent);
+  opacity: 0.4;
+  transition: opacity 0.12s;
+}
+.terminal-well:hover .terminal-tools,
+.terminal-tools:hover,
+.terminal-tools:focus-within {
+  opacity: 1;
+}
+.terminal-tools .icon-button {
   width: 22px;
   height: 22px;
   border-radius: 5px;
+}
+/* The search bar takes the corner while it is open. */
+.terminal-well:has(.terminal-search) .terminal-tools {
+  display: none;
 }
 
 .prompt-colour {
