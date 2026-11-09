@@ -403,11 +403,8 @@ impl Process {
     }
 
     /// The session became, or stopped being, the focused tab.
-    pub(super) fn focus(&self, sink: &EventSink, focused: bool) {
-        let state = self.command.lock().focus(focused);
-        if let Some(state) = state {
-            self.send_command_state(sink, state);
-        }
+    pub(super) fn focus(&self, focused: bool) {
+        self.command.lock().focus(focused);
     }
 
     /// Ticks the command tracker from a short-lived thread until its command is

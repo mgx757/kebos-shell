@@ -11,6 +11,8 @@ import { GROUP_TINTS, groupsOf } from '../groups';
 import { tabKey, useWorkspace, workspace } from '../workspace';
 import { t } from '../i18n';
 import SessionTab from './SessionTab';
+import { tabMark, topMark } from '../tabMark';
+import type { TabMark } from '../tabMark';
 
 /** The chip that starts a tab group: its number, in the group's tint. */
 function GroupChip({
@@ -88,19 +90,27 @@ export default function TabBar({
   const [chipHidden, setChipHidden] = useState(false);
   const grouped = layout > 1;
   const { commandStates, settings, attention } = useWorkspace();
+  // A collapsed group's chip shows the one highest-priority mark of its tabs:
+  // "!" > busy > ✕ > ✓.
+  const groupTop = (members: Session[]): TabMark | null =>
+    topMark(
+      members.map((s) =>
+        tabMark(
+          attention[s.id] !== undefined,
+          settings.commandStatus && s.status === 'running'
+            ? commandStates[s.id]?.state
+            : undefined,
+        ),
+      ),
+    );
   const groupAsked = (members: Session[]): string | null =>
-    members.map((s) => attention[s.id]).find((text) => text !== undefined) ??
-    null;
-  // A collapsed group's waiting, busy, ✓ or ✕ command shows as a dot on its
-  // chip; waiting outranks a failure, which outranks busy, then success.
+    groupTop(members) === 'attention'
+      ? (members.map((s) => attention[s.id]).find((x) => x !== undefined) ??
+        null)
+      : null;
   const groupMark = (members: Session[]): string | null => {
-    if (!settings.commandStatus) return null;
-    const states = members
-      .filter((s) => s.status === 'running')
-      .map((s) => commandStates[s.id]?.state);
-    for (const state of ['waiting', 'failed', 'running', 'success'] as const)
-      if (states.includes(state)) return state;
-    return null;
+    const top = groupTop(members);
+    return top === 'attention' ? null : top;
   };
   const inView = (id: string) =>
     onTerminal && panes.slice(0, layout).includes(id);

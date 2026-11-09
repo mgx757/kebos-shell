@@ -117,7 +117,7 @@ const SMALL: usize = 512;
 /// A small chunk counts only when another one came this shortly before it, so a
 /// lone redraw (a clock, a cursor) doesn't count as activity.
 const PAIR_WINDOW: Duration = Duration::from_secs(1);
-/// Active this long, then idle in a tab the user isn't looking at: waiting for them.
+/// Active this long, then idle: finished, and waiting for the user (the green ✓).
 const WAIT_AFTER: Duration = Duration::from_secs(3);
 
 /// What a tab shows about its last command (`session-command-state`).
@@ -129,8 +129,8 @@ pub enum CommandState {
     Idle,
     /// Running and active.
     Running,
-    /// Running, was busy for a while, and is now idle in a tab the user isn't
-    /// looking at: it probably waits for them.
+    /// Was busy for a while and is now idle, or said it is done: shown as a
+    /// green ✓ "Finished, waiting for you" until input or new activity.
     Waiting,
     /// `code` is missing when the shell can't report one (cmd).
     Success {
@@ -201,7 +201,7 @@ impl CommandTracker {
     }
 
     /// Input was sent. In a shell without a `C` mark (cmd), Enter at the prompt
-    /// starts a command. Input ends a "waiting" mark.
+    /// starts a command. Input ends a "waiting" (✓) mark.
     pub(super) fn input(&mut self, data: &str, now: Instant) -> Option<CommandState> {
         self.last_input = Some(now);
         if self.run.as_ref().is_some_and(|r| r.shown == Shown::Waiting) {
@@ -213,14 +213,9 @@ impl CommandTracker {
         self.start(now, true)
     }
 
-    /// The session became, or stopped being, the focused tab. Focus ends a
-    /// "waiting" mark.
-    pub(super) fn focus(&mut self, focused: bool) -> Option<CommandState> {
+    /// The session became, or stopped being, the focused tab.
+    pub(super) fn focus(&mut self, focused: bool) {
         self.focused = focused;
-        match &self.run {
-            Some(run) if focused && run.shown == Shown::Waiting => self.show(Shown::Quiet),
-            _ => None,
-        }
     }
 
     /// The session is the focused tab of the focused window.
@@ -228,12 +223,9 @@ impl CommandTracker {
         self.focused
     }
 
-    /// A program said it finished or waits for the user: a running command in a
-    /// tab the user isn't looking at shows "waiting".
+    /// A program said it finished or waits for the user: a running command
+    /// shows the ✓ "waiting".
     pub(super) fn notified(&mut self) -> Option<CommandState> {
-        if self.focused {
-            return None;
-        }
         self.show(Shown::Waiting)
     }
 
@@ -275,11 +267,7 @@ impl CommandTracker {
         if let Some(run) = &mut self.run {
             run.active_since = None;
         }
-        let shown = if long && !self.focused {
-            Shown::Waiting
-        } else {
-            Shown::Quiet
-        };
+        let shown = if long { Shown::Waiting } else { Shown::Quiet };
         (self.show(shown), None)
     }
 
@@ -617,7 +605,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_burst_then_idle_out_of_sight_waits_until_focus_or_input() {
+    fn a_long_burst_then_idle_shows_the_check_until_input() {
         let base = Instant::now();
         let mut tracker = started(base);
         assert_eq!(burst(&mut tracker, base, 500, 5000), []);
@@ -626,12 +614,14 @@ mod tests {
             tracker.tick(at(base, 7000)),
             (Some(CommandState::Waiting), None)
         );
-        assert_eq!(tracker.focus(false), None);
-        assert_eq!(tracker.focus(true), Some(CommandState::Idle));
-        assert_eq!(tracker.focus(true), None);
+        // Focus does not clear it; only input does.
+        tracker.focus(true);
+        assert_eq!(
+            tracker.input("[I", at(base, 7500)),
+            Some(CommandState::Idle)
+        );
 
-        // Again, out of sight; this time input ends the wait.
-        tracker.focus(false);
+        // Again; a "done" notice and new activity also replace it.
         assert_eq!(
             burst(&mut tracker, base, 10_000, 14_000),
             [CommandState::Running],
@@ -663,21 +653,46 @@ mod tests {
     }
 
     #[test]
-    fn a_long_burst_then_idle_in_the_focused_tab_is_just_idle() {
+    fn a_long_burst_then_idle_in_the_focused_tab_shows_the_check_too() {
         let base = Instant::now();
         let mut tracker = started(base);
-        assert_eq!(tracker.focus(true), None);
+        tracker.focus(true);
         burst(&mut tracker, base, 500, 5000);
         tracker.arm();
         assert_eq!(
             tracker.tick(at(base, 7000)),
-            (Some(CommandState::Idle), None)
+            (Some(CommandState::Waiting), None)
         );
+    }
+
+    #[test]
+    fn attention_input_active_idle_ends_with_the_check() {
+        // The "!" itself is shown by the front end; here the command side of
+        // attention → input → active → idle (✓).
+        let base = Instant::now();
+        let mut tracker = started(base);
+        tracker.focus(true);
         assert_eq!(
-            tracker.focus(false),
+            tracker.input("y", at(base, 100)),
             None,
-            "losing focus later changes nothing"
+            "still busy, no mark change"
         );
+        burst(&mut tracker, base, 500, 4000);
+        tracker.arm();
+        assert_eq!(
+            tracker.tick(at(base, 6000)),
+            (Some(CommandState::Waiting), None)
+        );
+        assert_eq!(tracker.input("n", at(base, 9000)), Some(CommandState::Idle));
+    }
+
+    #[test]
+    fn a_done_notice_shows_the_check_and_input_clears_it() {
+        let base = Instant::now();
+        let mut tracker = started(base);
+        tracker.focus(true);
+        assert_eq!(tracker.notified(), Some(CommandState::Waiting));
+        assert_eq!(tracker.input("x", at(base, 50)), Some(CommandState::Idle));
     }
 
     #[test]

@@ -420,8 +420,7 @@ kbd {
   background: var(--amber);
 }
 .chip-dot-waiting {
-  background: var(--amber);
-  box-shadow: 0 0 0 2px var(--amber-line);
+  background: var(--go);
 }
 .chip-dot-success {
   background: var(--go);
@@ -3179,14 +3178,8 @@ kbd,
   border-radius: 50%;
   animation: spin 0.9s linear infinite;
 }
-/* Idle out of sight after a long run: a solid amber dot. */
-.command-waiting::before {
-  content: '';
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--amber);
-}
+/* Finished after a long run, waiting for the user: a green check. */
+.command-waiting,
 .command-success {
   color: var(--go);
 }
@@ -3230,7 +3223,7 @@ kbd,
   font-size: 9px;
 }
 @media (prefers-reduced-motion: reduce) {
-  /* A still ring, so it stays unlike the waiting dot. */
+  /* A still ring, so it stays unlike the check. */
   .command-running {
     animation: none;
     border-color: var(--amber);

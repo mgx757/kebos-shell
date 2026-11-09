@@ -143,7 +143,7 @@ export const ar: Messages = {
   },
   command: {
     running: 'أمر قيد التشغيل',
-    waiting: 'بانتظارك',
+    waiting: 'انتهى وبانتظارك',
     succeeded: 'نجح الأمر',
     finished: 'انتهى الأمر',
     failed: 'فشل الأمر برمز الخروج {code}',

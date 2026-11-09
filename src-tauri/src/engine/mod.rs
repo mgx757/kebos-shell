@@ -799,7 +799,7 @@ impl Engine {
     pub fn set_focused(&self, id: Option<&str>) {
         let processes: Vec<_> = self.processes.lock().values().cloned().collect();
         for process in processes {
-            process.focus(&self.sink, id == Some(process.id.as_str()));
+            process.focus(id == Some(process.id.as_str()));
         }
     }
 

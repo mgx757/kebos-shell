@@ -131,7 +131,7 @@ export const en = {
   },
   command: {
     running: 'Command running',
-    waiting: 'Waiting for you',
+    waiting: 'Finished, waiting for you',
     succeeded: 'Command succeeded',
     finished: 'Command finished',
     failed: 'Command failed with exit code {code}',

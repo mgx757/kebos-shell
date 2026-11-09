@@ -117,7 +117,7 @@ function setCommandState({ id, ...mark }: CommandStateEvent) {
   clearTimeout(runningTimers.get(id));
   runningTimers.delete(id);
   if (mark.state === 'running') {
-    // Busy again after waiting: the ring replaces the dot at once.
+    // Busy again after finishing: the ring replaces the check at once.
     if (state.commandStates[id]?.state === 'waiting') {
       setCommandMark(id, mark);
       return;
@@ -136,15 +136,22 @@ function setCommandState({ id, ...mark }: CommandStateEvent) {
 }
 
 /** A program asked for the user: the "!" mark (until the user types in the
- * focused tab) and a chime. "Done" shows as the waiting dot, from the back end. */
+ * focused tab) and a chime. "Done" shows as the green ✓, from the back end. A new "!" replaces
+ * a ✓ or ✕ at once: it is not shown again once the "!" clears. */
 function setAttention({ id, kind, text }: AttentionEvent) {
   const { [id]: _previous, ...rest } = state.attention;
   if (kind === 'cleared') {
     if (id in state.attention) update({ attention: rest });
     return;
   }
-  if (kind === 'attention')
-    update({ attention: { ...rest, [id]: text || t('attention.bell') } });
+  if (kind === 'attention') {
+    const { [id]: shown, ...commands } = state.commandStates;
+    update({
+      attention: { ...rest, [id]: text || t('attention.bell') },
+      commandStates:
+        shown && shown.state !== 'running' ? commands : state.commandStates,
+    });
+  }
   if (
     kind === 'attention'
       ? state.settings.attentionSound

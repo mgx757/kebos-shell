@@ -7,9 +7,15 @@ import { t } from '../i18n';
  * panel header: a ring while it is busy, an amber dot when it went idle out of
  * sight and probably waits for the user, then a check or a cross. */
 export default function CommandMark({ session }: { session: Session }) {
-  const { commandStates, settings } = useWorkspace();
+  const { commandStates, settings, attention } = useWorkspace();
   const mark = commandStates[session.id];
-  if (!mark || !settings.commandStatus || session.status !== 'running')
+  // A "!" hides every other mark.
+  if (
+    !mark ||
+    !settings.commandStatus ||
+    session.status !== 'running' ||
+    attention[session.id] !== undefined
+  )
     return null;
   let label: string;
   let kind: string;
@@ -20,6 +26,7 @@ export default function CommandMark({ session }: { session: Session }) {
   } else if (mark.state === 'waiting') {
     label = t('command.waiting');
     kind = 'waiting';
+    icon = <Check size={11} strokeWidth={3} aria-hidden="true" />;
   } else if (mark.state === 'failed') {
     label = t('command.failed', { code: mark.code });
     kind = 'failed';

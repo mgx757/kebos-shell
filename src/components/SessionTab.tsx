@@ -97,7 +97,7 @@ export default function SessionTab({
         </Pin>
       ) : null}
       <ShellIcon small shell={session.shell} tint={tint} />
-      <CommandMark session={session} />
+      {asked === undefined ? <CommandMark session={session} /> : null}
       {asked !== undefined ? (
         <span
           className="tab-attention"
