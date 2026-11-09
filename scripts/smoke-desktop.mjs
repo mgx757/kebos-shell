@@ -1123,6 +1123,16 @@ try {
       "1..8 | ForEach-Object { 'busy'; Start-Sleep -Milliseconds 500 }; Start-Sleep 60",
     );
     await page.keyboard.press('Enter');
+    // The slim panel bar: Copy and Clear are there and work without errors.
+    const bar = page.locator('.terminal-slot:not(.slot-hidden) .panel-bar');
+    await bar.waitFor();
+    await bar.getByRole('button', { name: text.copy, exact: true }).click();
+    await bar.getByRole('button', { name: text.clear, exact: true }).click();
+    await page.waitForSelector(
+      '.terminal-slot:not(.slot-hidden) .xterm-screen',
+    );
+    await page.screenshot({ path: path.join(result, `panel-bar-${tag}.png`) });
+    checks.push(`${tag}: the slim panel bar's Copy and Clear buttons work`);
     await page
       .getByRole('navigation', { name: text.nav, exact: true })
       .getByRole('button', { name: text.hosts, exact: true })
@@ -1206,6 +1216,8 @@ try {
     hosts: 'Hosts',
     add: 'Add host',
     connect: 'Connect',
+    copy: 'Copy selection',
+    clear: 'Clear terminal display',
     userError: "Use letters, digits, . _ - only, and don't start with -.",
   });
   // Arabic pass: relaunch with the language forced to Arabic (the English
@@ -1216,9 +1228,42 @@ try {
     [],
     `Uncaught frontend errors: ${failures.join('\n')}`,
   );
-  await closeGracefully(page);
+  // One pinned session outlives the window: pin it, close the window, and it
+  // is still running (and listed as pinned) after the next launch.
+  const target = (await ipc(page, 'bootstrap')).sessions.find(
+    (s) => s.status === 'running' && !s.pinned && !s.projectId,
+  );
+  assert(target, 'a running session to pin');
+  const pinResult = await page.evaluate(async (id) => {
+    const { invoke } = await import('/node_modules/@tauri-apps/api/core.js');
+    return invoke('pin_session', { id, pinned: true, mode: 'restartNow' }).catch(
+      (e) => ({ error: JSON.stringify(e) }),
+    );
+  }, target.id);
+  assert(!pinResult?.error, `pin_session failed: ${pinResult?.error}`);
+  await waitFor(
+    async () => (await ipc(page, 'list_pinned_sessions')).length === 1,
+    'one pinned session',
+  );
+  const pinnedId = (await ipc(page, 'list_pinned_sessions'))[0].id;
+  await page
+    .getByRole('button', { name: 'Close window', exact: true })
+    .click();
+  for (const name of ['OK', 'Close workspace']) {
+    const b = page.getByRole('button', { name, exact: true });
+    if (await b.isVisible().catch(() => false)) await b.click().catch(() => {});
+  }
+  await waitFor(() => app.exitCode !== null, 'app exit', 15000);
+  await browser.close().catch(() => {});
+  browser = null;
   appEnv.OLUZA_SHELL_LANG = 'ar';
   page = await launch();
+  const kept = await ipc(page, 'list_pinned_sessions');
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].id, pinnedId);
+  assert.equal(kept[0].status, 'running');
+  checks.push('one pinned session keeps running after the window closes');
+  await ipc(page, 'stop_pinned_sessions');
   assert.equal(await page.evaluate(() => document.documentElement.dir), 'rtl');
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'ar');
   await page
@@ -1237,6 +1282,8 @@ try {
     hosts: 'الخوادم',
     add: 'إضافة خادم',
     connect: 'اتصال',
+    copy: 'نسخ التحديد',
+    clear: 'مسح عرض الطرفية',
     userError: 'استخدم الحروف والأرقام و . _ - فقط، ولا تبدأ بـ -.',
   });
   checks.push(
