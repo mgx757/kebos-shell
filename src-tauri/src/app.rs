@@ -13,7 +13,7 @@ use crate::{
     ports,
     restart::{Host, Policy, Supervisor},
     secrets, security,
-    session_layout::{Arrangement, LayoutFile, RestoredLayout},
+    session_layout::{Arrangement, LayoutFile, RestoredLayout, SavedLayout},
     settings::{Settings, SettingsStore},
     ssh::{self, Host as SshHost, HostInput, HostStore},
     storage::{self, ProjectStore},
@@ -49,6 +49,12 @@ pub struct AppState {
     /// This state, for the threads that run stacks.
     this: Weak<AppState>,
     home: String,
+    /// The connection to the pinned-session host, once one was needed.
+    #[cfg(windows)]
+    host: Mutex<Option<Arc<crate::pinned::Client>>>,
+    /// Names this data folder's host (see `pinned::tag_for`).
+    #[cfg(windows)]
+    host_tag: String,
 }
 
 /// Writes the shell integration scripts. Without them sessions simply show no
@@ -93,6 +99,7 @@ impl AppState {
         let store = ProjectStore::open(data.join("projects.json"))?;
         let settings = SettingsStore::open(data.join("settings.json"));
         i18n::apply(settings.settings.language);
+        layout.set_all_tabs(settings.settings.restore_sessions);
         let supervisor = Supervisor::install(&engine, policy);
         let state = Arc::new_cyclic(|weak: &Weak<AppState>| Self {
             alerts: Arc::new(Alerts::new(Arc::new(AlertHost(weak.clone())))),
@@ -111,6 +118,10 @@ impl AppState {
             stack_runs: stacks::Runs::default(),
             this: weak.clone(),
             home,
+            #[cfg(windows)]
+            host: Mutex::new(None),
+            #[cfg(windows)]
+            host_tag: crate::pinned::tag_for(data),
         });
         supervisor.attach_host(Arc::new(AppHost(Arc::downgrade(&state))));
         let alerts = state.alerts.clone();
@@ -171,11 +182,21 @@ impl AppState {
     }
 
     pub fn save_settings(&self, settings: Settings) -> AppResult<Settings> {
+        let was_restoring = self.get_settings().restore_sessions;
         let saved = self.settings.lock().save(settings)?;
-        i18n::apply(saved.language);
-        if !saved.restore_sessions {
-            self.layout.discard();
+        let lang = i18n::apply(saved.language);
+        self.layout.set_all_tabs(saved.restore_sessions);
+        if was_restoring && !saved.restore_sessions {
+            // Only pinned tabs are kept from now on.
+            self.layout.clear();
+            self.layout.touch();
         }
+        #[cfg(windows)]
+        if let Some(host) = self.host.lock().as_ref().filter(|h| h.alive()) {
+            host.set_language(language_code(lang));
+        }
+        #[cfg(not(windows))]
+        let _ = lang;
         Ok(saved)
     }
 
@@ -190,15 +211,22 @@ impl AppState {
                 "A project's session takes its name from the project.",
             ));
         }
-        self.engine.rename(id, name)
+        let renamed = self.engine.rename(id, name)?;
+        // The host keeps the name for a window that reattaches without a layout.
+        #[cfg(windows)]
+        if renamed.hosted {
+            if let Some(host) = self.host.lock().as_ref().filter(|h| h.alive()) {
+                let _ = host.rename(id, &renamed.name);
+            }
+        }
+        Ok(renamed)
     }
 
-    /// The tabs and panels as the frontend has them now.
+    /// The tabs and panels as the frontend has them now. With restoring off the
+    /// file still keeps the pinned tabs and their places.
     pub fn update_session_layout(&self, arrangement: Arrangement) {
-        if self.get_settings().restore_sessions {
-            self.layout.set_arrangement(arrangement);
-            self.layout.touch();
-        }
+        self.layout.set_arrangement(arrangement);
+        self.layout.touch();
     }
 
     /// The last write. Runs while the sessions are still open.
@@ -207,9 +235,10 @@ impl AppState {
         self.layout.freeze();
     }
 
-    /// Recreates the saved tabs, each in its folder (home if that is gone). Only
+    /// Recreates the saved tabs, each in its folder (home if that is gone), and
+    /// reattaches pinned sessions that kept running, in their places. Only
     /// shells come back: projects never start by themselves, and administrator
-    /// sessions are only counted.
+    /// sessions are only counted. With restoring off, only pinned tabs return.
     pub fn restore_sessions(&self) -> AppResult<RestoredLayout> {
         let settings = self.get_settings();
         let empty = RestoredLayout {
@@ -219,25 +248,63 @@ impl AppState {
             row_split: 500,
             ..RestoredLayout::default()
         };
-        if !settings.restore_sessions || !self.engine.list().is_empty() {
+        if !self.engine.list().is_empty() {
             return Ok(empty);
         }
-        let Some(saved) = self.layout.read() else {
-            return Ok(empty);
+        let mut running = self.running_pinned();
+        let saved = match self.layout.read() {
+            Some(saved) => saved,
+            None if running.is_empty() => return Ok(empty),
+            None => SavedLayout {
+                schema_version: crate::session_layout::SCHEMA_VERSION,
+                tabs: Vec::new(),
+                panes: [None; 4],
+                layout: 1,
+                focused_pane: 0,
+                col_split: 500,
+                row_split: 500,
+                administrator_sessions: 0,
+            },
         };
-        let options = LaunchOptions {
-            load_profile: settings.load_powershell_profile,
-            integration: self.integration_for(&settings),
-            coloured_prompt: settings.coloured_prompt,
-            prompt_colour: settings.prompt_colour.clone(),
-            ..LaunchOptions::default()
-        };
+        let options = self.interactive_options(&settings);
         let mut restored = RestoredLayout {
-            administrator_sessions: saved.administrator_sessions,
+            administrator_sessions: if settings.restore_sessions {
+                saved.administrator_sessions
+            } else {
+                0
+            },
             ..empty
         };
         let mut ids = Vec::with_capacity(saved.tabs.len());
         for tab in saved.tabs {
+            // A pinned tab whose shell kept running comes back attached to it.
+            let kept = tab
+                .host_session
+                .as_ref()
+                .and_then(|id| running.iter().position(|s| &s.id == id));
+            if let Some(index) = kept {
+                let mut session = running.remove(index);
+                session.name = tab.name;
+                match self.adopt_pinned(session) {
+                    Ok(session) => {
+                        ids.push(Some(session.id.clone()));
+                        restored.sessions.push(session);
+                    }
+                    Err(error) => {
+                        tracing::warn!(
+                            code = error.code.as_str(),
+                            "a pinned session was not reattached"
+                        );
+                        ids.push(None);
+                        restored.failed += 1;
+                    }
+                }
+                continue;
+            }
+            if !settings.restore_sessions && !tab.pinned {
+                ids.push(None);
+                continue;
+            }
             let usable = security::check_reported_folder(&tab.cwd).is_ok();
             let directory = if usable && Path::new(&tab.cwd).is_dir() {
                 tab.cwd
@@ -253,6 +320,10 @@ impl AppState {
                 Shell::Ssh(_) => {
                     self.engine
                         .spawn_disconnected(tab.shell.clone(), &directory, tab.name.clone())
+                }
+                #[cfg(windows)]
+                _ if tab.pinned => {
+                    self.spawn_pinned(tab.shell, &directory, Some(tab.name), &options)
                 }
                 _ => self.engine.spawn_with(
                     tab.shell,
@@ -273,6 +344,13 @@ impl AppState {
                     ids.push(None);
                     restored.failed += 1;
                 }
+            }
+        }
+        // Pinned sessions the layout doesn't know about go last.
+        for session in running {
+            match self.adopt_pinned(session) {
+                Ok(session) => restored.sessions.push(session),
+                Err(_) => restored.failed += 1,
             }
         }
         restored.panes = saved
@@ -317,13 +395,7 @@ impl AppState {
             return self.connect_host(host, None);
         }
         let directory = directory.unwrap_or_else(|| self.new_session_directory(&settings));
-        let options = LaunchOptions {
-            load_profile: settings.load_powershell_profile,
-            integration: self.integration_for(&settings),
-            coloured_prompt: settings.coloured_prompt,
-            prompt_colour: settings.prompt_colour.clone(),
-            ..LaunchOptions::default()
-        };
+        let options = self.interactive_options(&settings);
         if security::check_permission(permission)? == Permission::Administrator {
             #[cfg(windows)]
             return self.engine.spawn_elevated(shell, &directory, &options);
@@ -335,6 +407,152 @@ impl AppState {
         }
         self.engine
             .spawn_with(shell, &directory, None, None, None, &options)
+    }
+
+    /// How interactive sessions start with these settings.
+    fn interactive_options(&self, settings: &Settings) -> LaunchOptions {
+        LaunchOptions {
+            load_profile: settings.load_powershell_profile,
+            integration: self.integration_for(settings),
+            coloured_prompt: settings.coloured_prompt,
+            prompt_colour: settings.prompt_colour.clone(),
+            ..LaunchOptions::default()
+        }
+    }
+
+    /// The pinned-session host, connected. With `start`, one is started if none
+    /// runs; without, `None` means no host is running.
+    #[cfg(windows)]
+    fn host_client(&self, start: bool) -> AppResult<Option<Arc<crate::pinned::Client>>> {
+        use crate::pinned::{launch_host, Client, ConnectError, Launcher};
+        let mut slot = self.host.lock();
+        if let Some(client) = slot.as_ref().filter(|c| c.alive()) {
+            return Ok(Some(client.clone()));
+        }
+        let tag = self.host_tag.clone();
+        let launch: Option<Launcher> =
+            start.then(|| Box::new(move || launch_host(&tag)) as Launcher);
+        match Client::connect(&self.host_tag, language_code(i18n::current()), launch) {
+            Ok(client) => {
+                *slot = Some(client.clone());
+                Ok(Some(client))
+            }
+            Err(ConnectError::NotRunning) => Ok(None),
+            Err(ConnectError::Failed(message)) => Err(AppError::io(message)),
+        }
+    }
+
+    /// What runs in the host now. Nothing when no host runs or it can't be reached.
+    fn running_pinned(&self) -> Vec<SessionInfo> {
+        #[cfg(windows)]
+        match self.host_client(false) {
+            Ok(Some(client)) => client.list().unwrap_or_default(),
+            Ok(None) => Vec::new(),
+            Err(error) => {
+                tracing::warn!(
+                    code = error.code.as_str(),
+                    "pinned-session host not reached"
+                );
+                Vec::new()
+            }
+        }
+        #[cfg(not(windows))]
+        Vec::new()
+    }
+
+    #[cfg(windows)]
+    fn adopt_pinned(&self, session: SessionInfo) -> AppResult<SessionInfo> {
+        let client = self
+            .host_client(false)?
+            .ok_or_else(|| AppError::not_found("The pinned-session host has stopped."))?;
+        let name = session.name.clone();
+        let adopted = self.engine.adopt_hosted(&client, session)?;
+        if adopted.name != name {
+            return self.engine.rename(&adopted.id, &name);
+        }
+        Ok(adopted)
+    }
+
+    #[cfg(not(windows))]
+    fn adopt_pinned(&self, _: SessionInfo) -> AppResult<SessionInfo> {
+        Err(AppError::io("Pinned sessions require Windows."))
+    }
+
+    /// Starts a shell in the host (starting the host if needed). A host that
+    /// was just leaving as it was asked is replaced once.
+    #[cfg(windows)]
+    fn spawn_pinned(
+        &self,
+        shell: Shell,
+        directory: &str,
+        name: Option<String>,
+        options: &LaunchOptions,
+    ) -> AppResult<SessionInfo> {
+        let unavailable = || AppError::io("The pinned-session host did not start.");
+        let client = self.host_client(true)?.ok_or_else(unavailable)?;
+        match self
+            .engine
+            .spawn_hosted(&client, shell.clone(), directory, name.clone(), options)
+        {
+            Err(_) if !client.alive() => {
+                let client = self.host_client(true)?.ok_or_else(unavailable)?;
+                self.engine
+                    .spawn_hosted(&client, shell, directory, name, options)
+            }
+            result => result,
+        }
+    }
+
+    /// Marks a session to keep running after the window closes. A session that
+    /// runs here moves to the host the next time it starts.
+    pub fn pin_session(&self, id: &str, pinned: bool) -> AppResult<SessionInfo> {
+        let session = self
+            .engine
+            .list()
+            .into_iter()
+            .find(|s| s.id == id)
+            .ok_or_else(|| AppError::not_found("This session no longer exists."))?;
+        if pinned
+            && (session.project_id.is_some()
+                || session.shell.is_ssh()
+                || session.permission != Permission::User)
+        {
+            return Err(AppError::invalid(
+                "Administrator, SSH and project sessions can't be pinned.",
+            ));
+        }
+        self.engine.set_pinned(id, pinned)
+    }
+
+    /// The sessions running in the host, attached here or not.
+    pub fn pinned_sessions(&self) -> AppResult<Vec<SessionInfo>> {
+        #[cfg(windows)]
+        if let Some(client) = self.host_client(false)? {
+            return client.list().map_err(AppError::io);
+        }
+        Ok(Vec::new())
+    }
+
+    /// Ends every session in the host and waits for the host to exit, so the
+    /// installer can replace the executable. Only ever on the user's request.
+    pub fn stop_pinned_sessions(&self) -> AppResult<()> {
+        #[cfg(windows)]
+        {
+            for session in self.engine.list() {
+                if session.hosted && session.status == SessionStatus::Running {
+                    let _ = self.engine.close(&session.id);
+                }
+            }
+            if let Some(client) = self.host_client(false)? {
+                client.stop_all().map_err(AppError::io)?;
+                if !client.wait_for_host_exit(std::time::Duration::from_secs(10)) {
+                    return Err(AppError::io(
+                        "The pinned-session host is still running. Try again in a moment.",
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn list_hosts(&self) -> Vec<SshHost> {
@@ -801,3 +1019,12 @@ mod soak;
 #[cfg(test)]
 #[cfg(windows)]
 mod tests;
+
+/// The language code the host's tray menu uses.
+#[cfg(windows)]
+fn language_code(lang: i18n::Lang) -> &'static str {
+    match lang {
+        i18n::Lang::Ar => "ar",
+        i18n::Lang::En => "en",
+    }
+}

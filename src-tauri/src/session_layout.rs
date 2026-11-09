@@ -26,8 +26,9 @@ use std::{
 /// Version 2 (1.1) had terminal pages; version 3 is flat again, so a version 2
 /// file is flattened into one list of tabs and the panels of its current page.
 /// Version 4 adds the divider positions. Version 5 (1.5) can hold SSH tabs, which
-/// are saved even when not connected.
-pub const SCHEMA_VERSION: u32 = 5;
+/// are saved even when not connected. Version 6 (1.7) marks pinned tabs, and
+/// names the host session a running one is reattached to.
+pub const SCHEMA_VERSION: u32 = 6;
 /// Divider positions are the first column's or row's share in thousandths.
 pub const SPLIT_MIN: u16 = 150;
 pub const SPLIT_MAX: u16 = 850;
@@ -56,6 +57,12 @@ pub struct SavedTab {
     pub name: String,
     pub shell: Shell,
     pub cwd: String,
+    /// Kept running after the window closes; started in the host when restored.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    /// The host's session for this tab, while it runs there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_session: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -154,6 +161,8 @@ fn migrate(from: u32, mut value: Value) -> Option<Value> {
         }
         // SSH tabs are new; the shape is the same.
         4 => {}
+        // Pinned tabs are new; a tab without the fields isn't pinned.
+        5 => {}
         _ => return None,
     }
     fields.insert("schemaVersion".into(), (from + 1).into());
@@ -181,9 +190,11 @@ fn parse(data: &[u8]) -> Option<SavedLayout> {
 }
 
 /// Composes the file's contents: what the frontend arranged, as it is right now.
-pub fn compose(arrangement: &Arrangement, sessions: &[SessionInfo]) -> SavedLayout {
+/// Without `all_tabs` (restoring is off) only pinned tabs are kept.
+pub fn compose(arrangement: &Arrangement, sessions: &[SessionInfo], all_tabs: bool) -> SavedLayout {
     let saved = |session: &&SessionInfo| {
-        session.project_id.is_none()
+        (all_tabs || session.pinned)
+            && session.project_id.is_none()
             && session.permission != Permission::Administrator
             && (session.status == SessionStatus::Running
                 // An SSH tab that dropped or was never connected stays saved.
@@ -210,6 +221,8 @@ pub fn compose(arrangement: &Arrangement, sessions: &[SessionInfo]) -> SavedLayo
                     .cwd
                     .clone()
                     .unwrap_or_else(|| session.directory.clone()),
+                pinned: session.pinned,
+                host_session: session.hosted.then(|| session.id.clone()),
             })
             .collect(),
         panes,
@@ -231,6 +244,8 @@ pub struct LayoutFile {
     arrangement: Mutex<Option<Arrangement>>,
     /// A write is scheduled.
     pending: AtomicBool,
+    /// Every tab is saved; when off, only pinned ones are.
+    all_tabs: AtomicBool,
     engine: OnceLock<Weak<Engine>>,
 }
 
@@ -240,6 +255,7 @@ impl LayoutFile {
             path,
             arrangement: Mutex::new(None),
             pending: AtomicBool::new(false),
+            all_tabs: AtomicBool::new(true),
             engine: OnceLock::new(),
         })
     }
@@ -270,9 +286,13 @@ impl LayoutFile {
         *self.arrangement.lock() = None;
     }
 
-    /// For when the user turns restoring off.
-    pub fn discard(&self) {
-        self.freeze();
+    /// Restoring every tab, or (when the user turned it off) only pinned ones.
+    pub fn set_all_tabs(&self, all: bool) {
+        self.all_tabs.store(all, Ordering::SeqCst);
+    }
+
+    /// Removes the file; the next write puts back whatever is still to be kept.
+    pub fn clear(&self) {
         let _ = fs::remove_file(&self.path);
     }
 
@@ -295,7 +315,12 @@ impl LayoutFile {
         let Some(arrangement) = self.arrangement.lock().clone() else {
             return;
         };
-        let layout = compose(&arrangement, sessions);
+        let all_tabs = self.all_tabs.load(Ordering::SeqCst);
+        let layout = compose(&arrangement, sessions, all_tabs);
+        if !all_tabs && layout.tabs.is_empty() {
+            let _ = fs::remove_file(&self.path);
+            return;
+        }
         let written = serde_json::to_vec_pretty(&layout)
             .map_err(std::io::Error::other)
             .and_then(|data| write_atomic(&self.path, &data));
@@ -347,6 +372,8 @@ mod tests {
             restart_at: None,
             cwd: None,
             readiness: None,
+            pinned: false,
+            hosted: false,
         }
     }
 
@@ -376,6 +403,7 @@ mod tests {
         let layout = compose(
             &arrangement(&["b", "a"], [Some("a"), Some("b"), None, None]),
             &sessions,
+            true,
         );
         assert_eq!(layout.tabs[0].name, "Tab b");
         assert_eq!(layout.tabs[0].cwd, r"D:\moved");
@@ -404,6 +432,7 @@ mod tests {
                 [Some("admin"), Some("a"), None, None],
             ),
             &sessions,
+            true,
         );
         let names: Vec<_> = layout.tabs.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["Tab a", "Tab inherited"]);
@@ -493,12 +522,48 @@ mod tests {
     }
 
     #[test]
+    fn pinned_tabs_name_their_host_session_and_stay_when_restoring_is_off() {
+        let mut hosted = session("h", Permission::User);
+        (hosted.pinned, hosted.hosted) = (true, true);
+        let mut waiting = session("w", Permission::User);
+        waiting.pinned = true;
+        let sessions = [session("a", Permission::User), hosted, waiting];
+        let tabs = arrangement(&["a", "h", "w"], [Some("h"), None, None, None]);
+        let all = compose(&tabs, &sessions, true);
+        assert_eq!(all.tabs.len(), 3);
+        assert_eq!(all.tabs[1].host_session.as_deref(), Some("h"));
+        assert!(all.tabs[2].pinned && all.tabs[2].host_session.is_none());
+        let pinned = compose(&tabs, &sessions, false);
+        let names: Vec<_> = pinned.tabs.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["Tab h", "Tab w"]);
+        assert_eq!(pinned.panes, [Some(0), None, None, None]);
+    }
+
+    #[test]
+    fn a_version_5_file_loads_with_nothing_pinned() {
+        let v5 = r#"{"schemaVersion":5,"tabs":[{"name":"A","shell":"cmd","cwd":"C:\\"}],"panes":[0,null,null,null],"layout":1,"focusedPane":0,"colSplit":500,"rowSplit":500,"administratorSessions":0}"#;
+        let layout = parse(v5.as_bytes()).unwrap();
+        assert_eq!(layout.schema_version, SCHEMA_VERSION);
+        assert!(!layout.tabs[0].pinned);
+        assert_eq!(layout.tabs[0].host_session, None);
+        let v6 = v5
+            .replace(r#""schemaVersion":5"#, r#""schemaVersion":6"#)
+            .replace(
+                r#""cwd":"C:\\""#,
+                r#""cwd":"C:\\","pinned":true,"hostSession":"x""#,
+            );
+        let saved = parse(v6.as_bytes()).unwrap();
+        assert!(saved.tabs[0].pinned);
+        assert_eq!(saved.tabs[0].host_session.as_deref(), Some("x"));
+    }
+
+    #[test]
     fn an_unusable_file_is_set_aside_not_lost() {
         let good = r#"{"schemaVersion":1,"tabs":[],"panes":[null,null,null,null],"layout":1,"focusedPane":0,"administratorSessions":0}"#;
         assert!(parse(good.as_bytes()).is_some());
         for bad in [
             "{ not json".to_string(),
-            good.replace(r#""schemaVersion":1"#, r#""schemaVersion":6"#),
+            good.replace(r#""schemaVersion":1"#, r#""schemaVersion":7"#),
             good.replace(r#""layout":1"#, r#""layout":3"#),
             good.replace(r#""focusedPane":0"#, r#""focusedPane":4"#),
             good.replace("[null,null,null,null]", "[0,null,null,null]"),

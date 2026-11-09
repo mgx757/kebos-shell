@@ -1,4 +1,4 @@
-import { ArrowUpRight, Plus, X } from 'lucide-react';
+import { ArrowUpRight, Pin, Plus, X } from 'lucide-react';
 import { desktop } from '../api';
 import { containmentLabel, shellLabel } from '../types';
 import { workspace, useWorkspace } from '../workspace';
@@ -65,7 +65,22 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
                         <div className="session-cell">
                           <ShellIcon shell={session.shell} />
                           <div>
-                            <strong>{session.name}</strong>
+                            <strong>
+                              {session.name}
+                              {session.pinned ? (
+                                <span
+                                  className="pinned-mark"
+                                  title={
+                                    session.hosted
+                                      ? t('tab.pinned')
+                                      : t('tab.pinWaiting')
+                                  }
+                                >
+                                  <Pin size={11} aria-hidden="true" />
+                                  {t('sessions.pinned')}
+                                </span>
+                              ) : null}
+                            </strong>
                             <span
                               dir="ltr"
                               title={session.cwd ?? session.directory}

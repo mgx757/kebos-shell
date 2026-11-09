@@ -31,6 +31,8 @@ pub enum ErrorCode {
     Io,
     /// `ssh.exe` (the Windows OpenSSH Client) is not on this machine.
     SshNotInstalled,
+    /// An update can't install while pinned sessions run.
+    PinnedSessionsRunning,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -56,6 +58,7 @@ impl ErrorCode {
             Self::ShellUnavailable => "shell_unavailable",
             Self::Io => "io",
             Self::SshNotInstalled => "ssh_not_installed",
+            Self::PinnedSessionsRunning => "pinned_sessions_running",
         }
     }
 }

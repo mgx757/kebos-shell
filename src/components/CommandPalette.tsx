@@ -4,7 +4,7 @@ import type { KeyboardEvent } from 'react';
 
 import type { Layout } from '../types';
 
-import { shellChoices } from '../types';
+import { canPin, shellChoices } from '../types';
 import { groupCount } from '../groups';
 
 import { workspace, useWorkspace } from '../workspace';
@@ -89,6 +89,14 @@ function useCommands(): Command[] {
         group: t('palette.groups.session'),
 
         run: () => void workspace.closeSession(current.id),
+      });
+
+    if (current && canPin(current))
+      commands.push({
+        id: 'pin',
+        label: current.pinned ? t('palette.unpin') : t('palette.pin'),
+        group: t('palette.groups.session'),
+        run: () => void workspace.pinSession(current.id, !current.pinned),
       });
 
     if (current)

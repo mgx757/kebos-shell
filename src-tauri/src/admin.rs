@@ -22,7 +22,7 @@ use std::{
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    net::windows::named_pipe::{ClientOptions, ServerOptions},
+    net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions},
     sync::mpsc,
 };
 use windows_sys::Win32::{
@@ -49,7 +49,7 @@ use windows_sys::Win32::{
     },
 };
 
-const MAX_FRAME: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_FRAME: usize = 2 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Serialize, Deserialize)]
@@ -92,6 +92,18 @@ pub struct RemoteControl {
     finished: Arc<(Mutex<bool>, Condvar)>,
 }
 
+impl crate::engine::RemoteSession for RemoteControl {
+    fn write(&self, data: &str) -> Result<(), String> {
+        RemoteControl::write(self, data)
+    }
+    fn resize(&self, cols: u16, rows: u16) -> Result<(), String> {
+        RemoteControl::resize(self, cols, rows)
+    }
+    fn stop(&self) -> Result<(), String> {
+        RemoteControl::stop(self)
+    }
+}
+
 impl RemoteControl {
     fn send(&self, request: Request) -> Result<(), String> {
         self.sender
@@ -122,17 +134,17 @@ impl RemoteControl {
     }
 }
 
-fn wide(value: impl AsRef<OsStr>) -> Vec<u16> {
+pub(crate) fn wide(value: impl AsRef<OsStr>) -> Vec<u16> {
     value.as_ref().encode_wide().chain(Some(0)).collect()
 }
-fn last_error(context: &str) -> String {
+pub(crate) fn last_error(context: &str) -> String {
     format!("{context}: {}", io::Error::last_os_error())
 }
-fn raw(handle: &OwnedHandle) -> HANDLE {
+pub(crate) fn raw(handle: &OwnedHandle) -> HANDLE {
     handle.as_raw_handle() as HANDLE
 }
 
-fn process_handle(pid: u32) -> Result<OwnedHandle, String> {
+pub(crate) fn process_handle(pid: u32) -> Result<OwnedHandle, String> {
     let handle = unsafe {
         OpenProcess(
             PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
@@ -146,7 +158,7 @@ fn process_handle(pid: u32) -> Result<OwnedHandle, String> {
     Ok(unsafe { OwnedHandle::from_raw_handle(handle as _) })
 }
 
-fn process_identity(process: HANDLE) -> Result<(String, bool), String> {
+pub(crate) fn process_identity(process: HANDLE) -> Result<(String, bool), String> {
     unsafe {
         let mut token = std::ptr::null_mut();
         if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
@@ -196,7 +208,7 @@ fn process_identity(process: HANDLE) -> Result<(String, bool), String> {
     }
 }
 
-fn verify_image(process: HANDLE) -> Result<(), String> {
+pub(crate) fn verify_image(process: HANDLE) -> Result<(), String> {
     let mut buffer = vec![0u16; 32768];
     let mut size = buffer.len() as u32;
     if unsafe { QueryFullProcessImageNameW(process, 0, buffer.as_mut_ptr(), &mut size) } == 0 {
@@ -215,7 +227,55 @@ fn verify_image(process: HANDLE) -> Result<(), String> {
     Ok(())
 }
 
-async fn send<T: Serialize>(
+/// A local pipe that only the listed accounts (SIDs, or aliases like `SY`) can
+/// open, refusing remote clients. `first` fails if the name is already taken;
+/// `single` allows no second instance of the name.
+pub(crate) fn private_pipe(
+    name: &str,
+    allowed: &[&str],
+    first: bool,
+    single: bool,
+) -> io::Result<NamedPipeServer> {
+    let aces: String = allowed
+        .iter()
+        .map(|sid| format!("(A;;GA;;;{sid})"))
+        .collect();
+    let descriptor = wide(format!("D:P{aces}"));
+    let mut security_descriptor = std::ptr::null_mut();
+    // SAFETY: `descriptor` is NUL-terminated and outlives the call; the returned
+    // descriptor is freed below once the pipe has copied it.
+    if unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            descriptor.as_ptr(),
+            1,
+            &mut security_descriptor,
+            std::ptr::null_mut(),
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    let attributes = SECURITY_ATTRIBUTES {
+        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: security_descriptor,
+        bInheritHandle: 0,
+    };
+    // SAFETY: `attributes` points at a valid descriptor for the whole call.
+    let mut options = ServerOptions::new();
+    if single {
+        options.max_instances(1);
+    }
+    let server = unsafe {
+        options
+            .first_pipe_instance(first)
+            .reject_remote_clients(true)
+            .create_with_security_attributes_raw(name, &attributes as *const _ as _)
+    };
+    unsafe { LocalFree(security_descriptor as _) };
+    server
+}
+
+pub(crate) async fn send<T: Serialize>(
     writer: &mut (impl AsyncWrite + Unpin),
     message: &T,
 ) -> Result<(), String> {
@@ -233,7 +293,9 @@ async fn send<T: Serialize>(
 
 /// One frame: a little-endian length, then that much JSON. A parse error is not
 /// passed on, because serde quotes the text it refused and this can be keystrokes.
-async fn receive<T: DeserializeOwned>(reader: &mut (impl AsyncRead + Unpin)) -> AppResult<T> {
+pub(crate) async fn receive<T: DeserializeOwned>(
+    reader: &mut (impl AsyncRead + Unpin),
+) -> AppResult<T> {
     let broken = |e: io::Error| AppError::io(format!("The elevation pipe failed: {e}"));
     let length = reader.read_u32_le().await.map_err(broken)? as usize;
     if length == 0 || length > MAX_FRAME {
@@ -305,13 +367,7 @@ pub fn start(
                 let nonce = uuid::Uuid::new_v4().to_string();
                 let pipe_name = format!(r"\\.\pipe\OLUZA.Shell.{nonce}");
                 let (sid, _) = process_identity(unsafe { GetCurrentProcess() })?;
-                let descriptor = wide(format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)"));
-                let mut security_descriptor = std::ptr::null_mut();
-                if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(descriptor.as_ptr(), 1, &mut security_descriptor, std::ptr::null_mut()) } == 0 { return Err(last_error("Cannot secure elevation pipe")); }
-                let attributes = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: security_descriptor, bInheritHandle: 0 };
-                let server = unsafe { ServerOptions::new().first_pipe_instance(true).reject_remote_clients(true).max_instances(1).create_with_security_attributes_raw(&pipe_name, &attributes as *const _ as _) };
-                unsafe { LocalFree(security_descriptor as _); }
-                let mut server = server.map_err(|e| format!("Cannot create private elevation pipe: {e}"))?;
+                let mut server = private_pipe(&pipe_name, &[&sid, "SY"], true, true).map_err(|e| format!("Cannot create private elevation pipe: {e}"))?;
                 let broker = launch_uac(&nonce)?;
                 tokio::time::timeout(TIMEOUT, server.connect()).await.map_err(|_| "Elevated host did not connect after UAC approval.")?.map_err(|e| e.to_string())?;
                 let mut client_pid = 0;

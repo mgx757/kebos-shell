@@ -51,22 +51,36 @@ export function RenameInput({
   );
 }
 
-/** The right-click menu of a tab or a panel header. */
+/** The right-click menu of a tab: rename, and pin when the session can be. */
 export function SessionMenu({
   at,
   onRename,
   onClose,
+  pin,
 }: {
   at: { x: number; y: number };
   onRename: () => void;
   onClose: () => void;
+  /** Absent for sessions that can't be pinned (administrator, SSH). */
+  pin?: { pinned: boolean; hosted: boolean; onToggle: () => void };
 }) {
   const item = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     item.current?.focus();
     const close = () => onClose();
     const key = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      const items = [
+        ...(box.current?.querySelectorAll<HTMLButtonElement>(
+          '[role="menuitem"]',
+        ) ?? []),
+      ];
+      const at = items.indexOf(document.activeElement as HTMLButtonElement);
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      items[(at + step + items.length) % items.length]?.focus();
     };
     window.addEventListener('pointerdown', close);
     window.addEventListener('blur', close);
@@ -79,6 +93,7 @@ export function SessionMenu({
   }, [onClose]);
   return (
     <div
+      ref={box}
       className="context-menu"
       role="menu"
       style={{ left: at.x, top: at.y }}
@@ -95,6 +110,21 @@ export function SessionMenu({
       >
         {t('rename.menu')}
       </button>
+      {pin ? (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onClose();
+            pin.onToggle();
+          }}
+        >
+          {pin.pinned ? t('tab.unpin') : t('tab.pin')}
+          {!pin.pinned && !pin.hosted ? (
+            <small className="menu-hint">{t('tab.pinOnRestart')}</small>
+          ) : null}
+        </button>
+      ) : null}
     </div>
   );
 }

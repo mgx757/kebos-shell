@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { api, desktop, errorMessage } from '../api';
+import type { Session } from '../types';
 import { about } from '../about';
 import { useWorkspace, workspace } from '../workspace';
 import { BrandMark, Modal, Switch } from './ui';
@@ -30,18 +31,31 @@ function UpdateSection() {
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [lastCheck, setLastCheck] = useState<number | null>(null);
+  /** Pinned sessions to stop first: their host locks the app's files. */
+  const [pinned, setPinned] = useState<Session[]>([]);
   useEffect(() => {
     api.lastUpdateCheck().then(setLastCheck, () => undefined);
   }, []);
-  const running = sessions.filter((s) => s.status === 'running');
+  const running = sessions.filter(
+    (s) => s.status === 'running' && !pinned.some((p) => p.id === s.id),
+  );
+  /** Asks first whenever anything would stop, pinned sessions above all. */
+  async function askFirst() {
+    const found = desktop
+      ? await api.listPinnedSessions().catch((): Session[] => [])
+      : [];
+    setPinned(found);
+    const others = sessions.filter(
+      (s) => s.status === 'running' && !found.some((p) => p.id === s.id),
+    );
+    if (found.length || others.length) setConfirming(true);
+    else void install([]);
+  }
   // The banner's Update now: the same path as the button, confirmation included.
   useEffect(() => {
     if (!updateRequested) return;
     workspace.clearUpdateRequest();
-    if (update) {
-      if (running.length) setConfirming(true);
-      else void install();
-    }
+    if (update) void askFirst();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [updateRequested]);
   async function check() {
@@ -61,13 +75,18 @@ function UpdateSection() {
     }
     setBusy(false);
   }
-  async function install() {
+  async function install(stop: Session[]) {
     setConfirming(false);
     setBusy(true);
     setError(null);
     setStatus(t('updates.downloading'));
     try {
       await api.downloadUpdate();
+      // Only the pinned sessions the user just agreed to stop.
+      if (stop.length) {
+        setStatus(t('updates.stoppingPinned'));
+        await api.stopPinnedSessions();
+      }
       setStatus(t('updates.installing'));
       await api.installUpdate();
     } catch (e) {
@@ -126,9 +145,7 @@ function UpdateSection() {
             <button
               className="button button-primary"
               disabled={busy}
-              onClick={() =>
-                running.length ? setConfirming(true) : void install()
-              }
+              onClick={() => void askFirst()}
             >
               {t('updates.install')}
             </button>
@@ -152,16 +169,32 @@ function UpdateSection() {
       {confirming ? (
         <Modal
           title={t('updates.confirmTitle')}
-          subtitle={t('updates.confirmSubtitle', { count: running.length })}
+          subtitle={t('updates.confirmSubtitle', {
+            count: running.length + pinned.length,
+          })}
           onClose={() => setConfirming(false)}
         >
           <div className="confirm-body">
-            <p>{t('updates.confirmBody')}</p>
-            <ul className="update-stops">
-              {running.map((session) => (
-                <li key={session.id}>{session.name}</li>
-              ))}
-            </ul>
+            {running.length ? (
+              <>
+                <p>{t('updates.confirmBody')}</p>
+                <ul className="update-stops">
+                  {running.map((session) => (
+                    <li key={session.id}>{session.name}</li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {pinned.length ? (
+              <>
+                <p>{t('updates.pinnedBody')}</p>
+                <ul className="update-stops">
+                  {pinned.map((session) => (
+                    <li key={session.id}>{session.name}</li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
           </div>
           <div className="form-footer">
             <button
@@ -172,7 +205,7 @@ function UpdateSection() {
             </button>
             <button
               className="button button-danger"
-              onClick={() => void install()}
+              onClick={() => void install(pinned)}
             >
               {t('updates.install')}
             </button>

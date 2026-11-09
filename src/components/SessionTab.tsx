@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import { Shield, X } from 'lucide-react';
+import { Pin, Shield, X } from 'lucide-react';
 import type { Session } from '../types';
-import { hostIdOf, isSsh } from '../types';
+import { canPin, hostIdOf, isSsh } from '../types';
 import { useWorkspace, workspace } from '../workspace';
 import { RenameInput, SessionMenu } from './RenameInput';
 import { ShellIcon } from './ui';
@@ -65,7 +65,7 @@ export default function SessionTab({
       tabIndex={0}
       aria-selected={selected}
       data-tab-id={session.id}
-      className={`top-tab ${selected ? 'active' : ''} ${inView && !selected ? 'in-view' : ''} ${session.permission !== 'user' ? 'elevated' : ''}`}
+      className={`top-tab ${selected ? 'active' : ''} ${inView && !selected ? 'in-view' : ''} ${session.permission !== 'user' ? 'elevated' : ''} ${session.pinned ? 'pinned' : ''}`}
       onClick={() => workspace.selectSession(session.id)}
       onDoubleClick={() => workspace.startRename(session.id, 'tab')}
       onContextMenu={(event) => {
@@ -83,6 +83,18 @@ export default function SessionTab({
         }
       }}
     >
+      {session.pinned ? (
+        <Pin
+          size={11}
+          className="tab-pin"
+          role="img"
+          aria-label={session.hosted ? t('tab.pinned') : t('tab.pinWaiting')}
+        >
+          <title>
+            {session.hosted ? t('tab.pinned') : t('tab.pinWaiting')}
+          </title>
+        </Pin>
+      ) : null}
       <ShellIcon small shell={session.shell} tint={tint} />
       <CommandMark session={session} />
       {renaming ? (
@@ -113,6 +125,16 @@ export default function SessionTab({
           at={menu}
           onClose={() => setMenu(null)}
           onRename={() => workspace.startRename(session.id, 'tab')}
+          pin={
+            canPin(session)
+              ? {
+                  pinned: Boolean(session.pinned),
+                  hosted: Boolean(session.hosted),
+                  onToggle: () =>
+                    void workspace.pinSession(session.id, !session.pinned),
+                }
+              : undefined
+          }
         />
       ) : null}
     </div>

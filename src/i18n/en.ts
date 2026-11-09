@@ -91,6 +91,10 @@ export const en = {
     body: 'Terminal sessions and project processes will end. Your project list is kept for next time.',
     keep: 'Keep working',
     confirm: 'Close workspace',
+    pinned: {
+      one: '{count} pinned session keeps running in the background.',
+      other: '{count} pinned sessions keep running in the background.',
+    },
   },
   layout: {
     single: 'Single panel',
@@ -107,6 +111,18 @@ export const en = {
     group: 'Tab group {n}',
     showGroup: 'Show tab group {n}',
     groupSessions: 'Group {n} · {count} sessions',
+    pin: 'Pin session',
+    unpin: 'Unpin',
+    pinOnRestart: 'Pin applies on restart of this session',
+    pinned: 'Pinned: keeps running after OLUZA Shell closes',
+    pinWaiting: 'Pinned: moves to the background the next time it starts',
+  },
+  pinned: {
+    noticeTitle: 'Pinned sessions keep running',
+    noticeBody:
+      'A pinned session keeps running after you close OLUZA Shell, and comes back with its output when you open it again. While the app is closed, an icon in the notification area shows how many run, and can open the app or stop them all.',
+    noticeOk: 'OK',
+    noticeDismiss: 'Don’t show again',
   },
   command: {
     running: 'Command running',
@@ -156,6 +172,8 @@ export const en = {
     manageHosts: 'Manage SSH hosts',
     close: 'Close {name}',
     rename: 'Rename current session',
+    pin: 'Pin current session',
+    unpin: 'Unpin current session',
     switchTo: 'Switch to {name}',
     goToGroup: 'Go to tab group {n}',
     search: 'Search terminal',
@@ -215,6 +233,7 @@ export const en = {
     emptyBody:
       'Start a PowerShell or Command Prompt session. It keeps running while you work in other pages.',
     createFirst: 'Create your first session',
+    pinned: 'Pinned',
     note: 'Closing a session ends its process. Sessions aren’t restored after the app exits.',
   },
   terminal: {
@@ -291,6 +310,9 @@ export const en = {
       other: '{count} active processes will stop.',
     },
     confirmBody: 'These will stop, and OLUZA Shell will restart:',
+    pinnedBody:
+      'These pinned sessions keep running after the app closes. They must stop so the update can replace the app:',
+    stoppingPinned: 'Stopping pinned sessions…',
   },
   about: {
     title: 'About & Updates',
@@ -765,6 +787,8 @@ export const en = {
       ssh_not_installed:
         'The OpenSSH Client is not installed. Add it in Settings → System → Optional features.',
       io: 'Windows reported an error.',
+      pinned_sessions_running:
+        'Pinned sessions are still running. Stop them before installing the update.',
     },
   },
 } as const;

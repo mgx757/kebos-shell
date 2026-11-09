@@ -46,7 +46,7 @@ import {
   ShellIcon,
   StripeMeter,
 } from './components/ui';
-import { formatMemory } from './types';
+import { formatMemory, keptRunning } from './types';
 import { t, useLanguage } from './i18n';
 import { applyTheme } from './theme';
 
@@ -99,7 +99,11 @@ export default function App() {
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const toggleMenu = () => setMenuOpen((open) => !open);
   const sessions = state.sessions.filter((s) => !s.projectId);
-  const running = state.sessions.filter((s) => s.status === 'running').length;
+  // Pinned sessions in the host keep running; closing doesn't stop them.
+  const running = state.sessions.filter(
+    (s) => s.status === 'running' && !keptRunning(s),
+  ).length;
+  const pinnedRunning = state.sessions.filter(keptRunning).length;
   const runningShells = sessions.filter((s) => s.status === 'running').length;
   const activeId = state.panes[state.focusedPane];
   const onTerminal = state.page === 'terminal';
@@ -617,6 +621,30 @@ export default function App() {
           </IconButton>
         </div>
       ) : null}
+      {state.pinnedNotice ? (
+        <Modal
+          title={t('pinned.noticeTitle')}
+          onClose={() => workspace.closePinnedNotice(false)}
+        >
+          <div className="confirm-body">
+            <p>{t('pinned.noticeBody')}</p>
+          </div>
+          <div className="form-footer">
+            <button
+              className="button button-secondary"
+              onClick={() => workspace.closePinnedNotice(true)}
+            >
+              {t('pinned.noticeDismiss')}
+            </button>
+            <button
+              className="button button-primary"
+              onClick={() => workspace.closePinnedNotice(false)}
+            >
+              {t('pinned.noticeOk')}
+            </button>
+          </div>
+        </Modal>
+      ) : null}
       {quitOpen ? (
         <Modal
           title={t('quit.title')}
@@ -625,6 +653,9 @@ export default function App() {
         >
           <div className="confirm-body">
             <p>{t('quit.body')}</p>
+            {pinnedRunning ? (
+              <p>{t('quit.pinned', { count: pinnedRunning })}</p>
+            ) : null}
           </div>
           <div className="form-footer">
             <button

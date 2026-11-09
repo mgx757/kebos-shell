@@ -83,6 +83,8 @@ interface WorkspaceState {
   sshMissing: boolean;
   /** SSH tabs being reconnected. */
   reconnecting: string[];
+  /** The first-time notice that pinned sessions keep running is open. */
+  pinnedNotice: boolean;
 }
 
 /**
@@ -177,6 +179,7 @@ let state: WorkspaceState = {
   disconnects: {},
   sshMissing: false,
   reconnecting: [],
+  pinnedNotice: false,
 };
 const listeners = new Set<() => void>();
 const latestSessions = new Map<string, Session>();
@@ -251,6 +254,16 @@ function withTabOrder(sessions: Session[], order: string[]) {
   );
 }
 
+/** Pinned tabs first, each part in its own order. */
+function pinnedFirst(sessions: Session[]) {
+  const tabs = sessions.filter((s) => !s.projectId);
+  const order = [
+    ...tabs.filter((s) => s.pinned),
+    ...tabs.filter((s) => !s.pinned),
+  ].map((s) => s.id);
+  return withTabOrder(sessions, order);
+}
+
 /**
  * In 2 and 4 panels the panels show one tab group: the group of `focus`, which
  * is then focused, or else `group`, kept within the groups that exist.
@@ -303,7 +316,7 @@ function setStackStatus(status: StackStatus) {
 async function restoreSessions() {
   const restored = await api.restoreSessions();
   if (restored.sessions.length) {
-    const sessions = [...state.sessions, ...restored.sessions];
+    const sessions = pinnedFirst([...state.sessions, ...restored.sessions]);
     // A layout saved before groups existed may show any tabs; the group of
     // the focused one is shown.
     const focus =
@@ -427,7 +440,8 @@ export const workspace = {
       else if (data.info.settingsError)
         workspace.notify(data.info.settingsError, true);
       if (!sessions.some((s) => !s.projectId)) {
-        if (settings.restoreSessions) await restoreSessions();
+        // Pinned sessions come back even when restoring is off.
+        await restoreSessions();
         if (!state.sessions.some((s) => !s.projectId))
           await workspace.createSession(settings.defaultShell);
       }
@@ -652,17 +666,51 @@ export const workspace = {
     const to = state.sessions.findIndex((s) => s.id === target);
     if (!moved || to < 0) return;
     // Removing the tab shifts everything after it, so this lands past the target
-    // when moving right and before it when moving left.
+    // when moving right and before it when moving left. Pinned tabs stay first.
     sessions.splice(to, 0, moved);
+    const ordered = pinnedFirst(sessions);
+    if (ordered.every((s, index) => s === state.sessions[index])) return;
     // The order makes the groups; the focused tab stays in view.
     update({
-      sessions,
+      sessions: ordered,
       ...arranged(
-        sessions,
+        ordered,
         state.layout,
         state.panes[state.focusedPane] ?? null,
       ),
     });
+  },
+  /**
+   * Keeps a session running after the window closes, or stops doing so. A
+   * session that runs in this window moves to the background on its next start.
+   */
+  async pinSession(id: string, pinned: boolean) {
+    try {
+      const session = await api.pinSession(id, pinned);
+      latestSessions.set(session.id, session);
+      const sessions = pinnedFirst(
+        state.sessions.map((s) => (s.id === id ? session : s)),
+      );
+      update({
+        sessions,
+        ...arranged(
+          sessions,
+          state.layout,
+          state.panes[state.focusedPane] ?? null,
+        ),
+      });
+      if (pinned && !session.hosted) workspace.notify(t('tab.pinOnRestart'));
+      if (pinned && !state.settings.pinnedNoticeDismissed)
+        update({ pinnedNotice: true });
+    } catch (error) {
+      workspace.notify(message(error), true);
+    }
+  },
+  /** Closes the first-time notice; `forGood` keeps it from showing again. */
+  closePinnedNotice(forGood: boolean) {
+    update({ pinnedNotice: false });
+    if (forGood)
+      workspace.saveSettings({ pinnedNoticeDismissed: true }).catch(() => {});
   },
   /** Moves a tab one place, past any project sessions, which have no tab. */
   moveSession(id: string, step: -1 | 1) {

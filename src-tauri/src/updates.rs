@@ -6,7 +6,7 @@
 use crate::{
     app::AppState,
     engine::now,
-    error::{AppError, AppResult},
+    error::{AppError, AppResult, ErrorCode},
 };
 use parking_lot::Mutex;
 use semver::Version;
@@ -156,7 +156,15 @@ impl Updates {
 
     /// Runs the installer, which ends this process when it starts. Blocks while
     /// the sessions stop, so this belongs on a blocking thread.
-    pub fn install(&self) -> AppResult<()> {
+    /// Refused while pinned sessions run: their host locks the executable, and
+    /// they are only ever stopped when the user agrees (see `stop_pinned_sessions`).
+    pub fn install(&self, pinned: &[crate::models::SessionInfo]) -> AppResult<()> {
+        if !pinned.is_empty() {
+            return Err(AppError::new(
+                ErrorCode::PinnedSessionsRunning,
+                "Pinned sessions are still running. Stop them before installing the update.",
+            ));
+        }
         let mut pending = self.pending.lock();
         if pending.as_ref().is_none_or(|p| p.package.is_none()) {
             return Err(AppError::not_found("Download the update first."));
@@ -348,7 +356,21 @@ mod tests {
     #[test]
     fn nothing_installs_without_a_verified_package() {
         let updates = Updates::new(&std::env::temp_dir());
-        let error = updates.install().unwrap_err();
+        let error = updates.install(&[]).unwrap_err();
         assert_eq!(error.code, crate::error::ErrorCode::NotFound);
+    }
+
+    /// The window asks first; the back end never stops pinned sessions itself.
+    #[test]
+    fn an_update_with_pinned_sessions_running_is_refused_until_they_stop() {
+        let updates = Updates::new(&std::env::temp_dir());
+        let session: crate::models::SessionInfo = serde_json::from_str(
+            r#"{"id":"p","name":"Pinned","shell":"cmd","directory":"C:\\","permission":"user","status":"running","pid":1,"projectId":null,"startedAt":1,"exitCode":null,"pinned":true,"hosted":true}"#,
+        )
+        .unwrap();
+        let error = updates.install(&[session]).unwrap_err();
+        assert_eq!(error.code, ErrorCode::PinnedSessionsRunning);
+        // With none left, the usual checks apply.
+        assert_eq!(updates.install(&[]).unwrap_err().code, ErrorCode::NotFound);
     }
 }

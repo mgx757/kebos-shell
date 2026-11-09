@@ -24,6 +24,8 @@ mod job;
 mod logs;
 mod models;
 mod monitor;
+#[cfg(windows)]
+mod pinned;
 mod ports;
 #[cfg(test)]
 mod proptest_support;
@@ -190,6 +192,28 @@ async fn create_session(
         s.create_session(shell, &permission, directory)
     })
     .await
+}
+
+/// Keeps a session running after the window closes, or stops doing so.
+#[tauri::command]
+async fn pin_session(
+    state: AppHandleState<'_>,
+    id: String,
+    pinned: bool,
+) -> AppResult<SessionInfo> {
+    blocking("pin_session", state, move |s| s.pin_session(&id, pinned)).await
+}
+
+/// The sessions running in the pinned-session host.
+#[tauri::command]
+async fn list_pinned_sessions(state: AppHandleState<'_>) -> AppResult<Vec<SessionInfo>> {
+    blocking("list_pinned_sessions", state, |s| s.pinned_sessions()).await
+}
+
+/// Ends every pinned session, once the user has agreed (before an update).
+#[tauri::command]
+async fn stop_pinned_sessions(state: AppHandleState<'_>) -> AppResult<()> {
+    blocking("stop_pinned_sessions", state, |s| s.stop_pinned_sessions()).await
 }
 
 #[tauri::command]
@@ -449,12 +473,16 @@ async fn download_update(app: AppHandle) -> AppResult<()> {
 }
 
 /// Stops everything and runs the verified installer, which ends this process.
+/// Refused while pinned sessions run; the window asks the user to stop them.
 #[tauri::command]
 async fn install_update(app: AppHandle) -> AppResult<()> {
-    let result = tauri::async_runtime::spawn_blocking(move || app.state::<Updates>().install())
-        .await
-        .map_err(|e| AppError::io(e.to_string()))
-        .and_then(|result| result);
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let pinned = app.state::<Arc<AppState>>().pinned_sessions()?;
+        app.state::<Updates>().install(&pinned)
+    })
+    .await
+    .map_err(|e| AppError::io(e.to_string()))
+    .and_then(|result| result);
     error::reported("install_update", result)
 }
 
@@ -485,6 +513,10 @@ fn is_dev_build() -> bool {
 pub fn run() {
     #[cfg(windows)]
     if let Some(code) = admin::run_if_requested() {
+        std::process::exit(code);
+    }
+    #[cfg(windows)]
+    if let Some(code) = pinned::run_if_requested() {
         std::process::exit(code);
     }
     let mut builder = tauri::Builder::default();
@@ -593,6 +625,9 @@ pub fn run() {
             host_public_key,
             reconnect_session,
             create_session,
+            pin_session,
+            list_pinned_sessions,
+            stop_pinned_sessions,
             close_session,
             write_terminal,
             set_focused_session,

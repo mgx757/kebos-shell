@@ -360,6 +360,13 @@ pub struct SessionInfo {
     /// Absent for what the monitor can't see: interactive and WSL sessions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub readiness: Option<Readiness>,
+    /// Kept running after the window closes. A session that is pinned but not
+    /// yet `hosted` moves to the host the next time it starts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    /// Runs in the pinned-session host rather than in this process.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hosted: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -537,6 +544,8 @@ mod tests {
             restart_at: None,
             cwd: None,
             readiness: None,
+            pinned: false,
+            hosted: false,
         }
     }
 

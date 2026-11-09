@@ -33,7 +33,9 @@ use std::{
 /// Version 13 added `kecode`, which is gone again: files drop it on load.
 /// Version 14 added `promptColour`, `ctrlCopyPaste`, `zoomKeys` and the two usage
 /// switches; older files load with amber and everything on.
-pub const SCHEMA_VERSION: u32 = 14;
+/// Version 15 added `pinnedNoticeDismissed`; older files load with it off, so
+/// the notice about pinned sessions shows until dismissed.
+pub const SCHEMA_VERSION: u32 = 15;
 
 const FONT_SIZE: std::ops::RangeInclusive<u32> = 10..=24;
 const SCROLLBACK: std::ops::RangeInclusive<u32> = 1_000..=100_000;
@@ -148,6 +150,9 @@ pub struct Settings {
     /// Per-project figures and sparklines on the Projects page.
     #[serde(default = "turned_on")]
     pub show_projects_usage: bool,
+    /// The notice that pinned sessions keep running was dismissed for good.
+    #[serde(default)]
+    pub pinned_notice_dismissed: bool,
 }
 
 fn amber() -> String {
@@ -186,6 +191,7 @@ impl Default for Settings {
             zoom_keys: true,
             show_terminal_usage: true,
             show_projects_usage: true,
+            pinned_notice_dismissed: false,
         }
     }
 }
@@ -393,7 +399,8 @@ mod tests {
                 "ctrlCopyPaste": true,
                 "zoomKeys": true,
                 "showTerminalUsage": true,
-                "showProjectsUsage": true
+                "showProjectsUsage": true,
+                "pinnedNoticeDismissed": false
             })
         );
         assert!(!file.exists());
@@ -428,6 +435,7 @@ mod tests {
                 zoom_keys: false,
                 show_terminal_usage: false,
                 show_projects_usage: true,
+                pinned_notice_dismissed: true,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -523,7 +531,7 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 14"));
+            .contains("\"schemaVersion\": 15"));
         assert!(store.settings.notifications);
         fs::remove_dir_all(root).unwrap();
     }
@@ -541,7 +549,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
         store.save(store.settings.clone()).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 14"));
+        assert!(saved.contains("\"schemaVersion\": 15"));
         assert!(saved.contains("\"automaticUpdates\": true"));
         fs::remove_dir_all(root).unwrap();
     }
@@ -564,7 +572,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 14"));
+        assert!(saved.contains("\"schemaVersion\": 15"));
         assert!(saved.contains("\"language\": \"en\""));
         assert_eq!(SettingsStore::open(file).settings.language, Language::En);
         fs::remove_dir_all(root).unwrap();
@@ -588,7 +596,34 @@ mod tests {
         store.save(s).unwrap();
         assert!(fs::read_to_string(&path)
             .unwrap()
-            .contains("\"schemaVersion\": 14"));
+            .contains("\"schemaVersion\": 15"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_14_file_loads_with_the_pinned_notice_still_to_show() {
+        let root = folder();
+        let path = root.join("settings.json");
+        fs::write(
+            &path,
+            r##"{"schemaVersion":14,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"promptColour":"#00ff00","ctrlCopyPaste":false,"zoomKeys":true,"showTerminalUsage":true,"showProjectsUsage":false}}"##,
+        )
+        .unwrap();
+        let mut store = SettingsStore::open(path.clone());
+        assert!(store.load_error.is_none());
+        let s = store.settings.clone();
+        assert!(!s.pinned_notice_dismissed);
+        assert_eq!(s.prompt_colour, "#00ff00");
+        assert!(!s.ctrl_copy_paste && !s.show_projects_usage);
+        store
+            .save(Settings {
+                pinned_notice_dismissed: true,
+                ..s
+            })
+            .unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("\"schemaVersion\": 15"));
+        assert!(SettingsStore::open(path).settings.pinned_notice_dismissed);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -617,7 +652,7 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
         assert!(!saved.contains("kecode"));
-        assert!(saved.contains("\"schemaVersion\": 14"));
+        assert!(saved.contains("\"schemaVersion\": 15"));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -664,7 +699,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 14"));
+        assert!(saved.contains("\"schemaVersion\": 15"));
         let reopened = SettingsStore::open(file).settings;
         assert_eq!(reopened.theme, Theme::Light);
         assert_eq!(reopened.language, Language::Ar);
@@ -689,7 +724,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 14"));
+        assert!(saved.contains("\"schemaVersion\": 15"));
         assert!(SettingsStore::open(file).settings.gpu_rendering);
         fs::remove_dir_all(root).unwrap();
     }
@@ -727,7 +762,7 @@ mod tests {
             .unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 14"));
+            .contains("\"schemaVersion\": 15"));
         assert!(!SettingsStore::open(file).settings.command_status);
         fs::remove_dir_all(root).unwrap();
     }
@@ -753,7 +788,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 14"));
+        assert!(saved.contains("\"schemaVersion\": 15"));
         assert!(!saved.contains("rail"));
         assert!(!SettingsStore::open(file).settings.coloured_prompt);
         fs::remove_dir_all(root).unwrap();

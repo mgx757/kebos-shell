@@ -99,10 +99,10 @@ struct CwdState {
 enum Backend {
     /// On a pseudo console owned by this process.
     Local(Local),
-    /// In the elevated host. The control is attached once UAC and the host's
-    /// handshake have succeeded.
+    /// In the elevated host or the pinned-session host. The control is attached
+    /// once the host has confirmed the shell.
     #[cfg(windows)]
-    Remote(Mutex<Option<crate::admin::RemoteControl>>),
+    Remote(Mutex<Option<Box<dyn super::RemoteSession>>>),
 }
 
 struct Local {
@@ -240,10 +240,21 @@ impl Process {
     }
 
     #[cfg(windows)]
-    pub(super) fn attach_remote(&self, control: crate::admin::RemoteControl) {
+    pub(super) fn attach_remote(&self, control: Box<dyn super::RemoteSession>) {
         if let Backend::Remote(remote) = &self.backend {
             *remote.lock() = Some(control);
         }
+    }
+
+    /// A remote shell ended (`None`: its host is gone and the code unknown).
+    #[cfg(windows)]
+    pub(super) fn remote_exited(&self, sink: &EventSink, code: Option<u32>) {
+        let mut info = self.info.lock();
+        info.status = SessionStatus::Exited;
+        if code.is_some() {
+            info.exit_code = code;
+        }
+        sink(EngineEvent::Changed(info.clone()));
     }
 
     /// Asks the elevated host to end its shell, if this is an elevated session.

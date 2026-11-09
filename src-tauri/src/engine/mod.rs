@@ -118,6 +118,16 @@ pub struct SshLaunch {
     pub args: Vec<String>,
 }
 
+/// A shell that runs in another process of this app: the elevated host or the
+/// pinned-session host.
+#[cfg(windows)]
+pub trait RemoteSession: Send + Sync {
+    fn write(&self, data: &str) -> Result<(), String>;
+    fn resize(&self, cols: u16, rows: u16) -> Result<(), String>;
+    /// Ends the shell and returns once the host has confirmed it.
+    fn stop(&self) -> Result<(), String>;
+}
+
 pub struct TreeUsage {
     pub pids: Vec<u32>,
     pub cpu_time: std::time::Duration,
@@ -228,6 +238,12 @@ impl Engine {
     #[cfg(windows)]
     pub fn elevated(sink: EventSink) -> Arc<Self> {
         Self::build(sink, None, Arc::new(ShellTable::system(true)))
+    }
+
+    /// The engine of the pinned-session host.
+    #[cfg(windows)]
+    pub fn hosted(sink: EventSink) -> Arc<Self> {
+        Self::build(sink, None, Arc::new(ShellTable::system(false)))
     }
 
     pub fn with_logs(sink: EventSink, logs: Arc<LogStore>) -> Arc<Self> {
@@ -388,6 +404,8 @@ impl Engine {
             restart_at: None,
             cwd: None,
             readiness,
+            pinned: false,
+            hosted: false,
         };
         // Only project runs are saved to disk; interactive sessions have no project.
         let (log, log_error) = match (&self.logs, &info.project_id, command) {
@@ -475,6 +493,8 @@ impl Engine {
             restart_at: None,
             cwd: None,
             readiness: None,
+            pinned: false,
+            hosted: false,
         };
         let process = Arc::new(Process::remote(info.clone()));
         self.processes.lock().insert(info.id.clone(), process);
@@ -535,6 +555,8 @@ impl Engine {
                 restart_at: None,
                 cwd: None,
                 readiness: None,
+                pinned: false,
+                hosted: false,
             };
             let process = Arc::new(Process::remote(info));
             let target = process.clone();
@@ -550,22 +572,17 @@ impl Engine {
                         target.publish(&sink, bytes.as_bytes());
                     }
                     RemoteEvent::Exited(code) => {
-                        let mut info = target.info.lock();
-                        info.status = SessionStatus::Exited;
-                        if code.is_some() {
-                            info.exit_code = code;
-                        }
                         tracing::info!(
-                            session = info.id,
+                            session = target.id,
                             exit_code = code,
                             "elevated session exited"
                         );
-                        sink(EngineEvent::Changed(info.clone()));
+                        target.remote_exited(&sink, code);
                     }
                 }),
             )
             .map_err(|message| AppError::new(ErrorCode::UacDeclined, message))?;
-            process.attach_remote(remote);
+            process.attach_remote(Box::new(remote));
             let info = {
                 let mut info = process.info.lock();
                 info.pid = verified.pid;
@@ -601,6 +618,113 @@ impl Engine {
             }
         }
         result
+    }
+
+    /// Starts a shell in the pinned-session host and attaches it here.
+    #[cfg(windows)]
+    pub fn spawn_hosted(
+        self: &Arc<Self>,
+        client: &Arc<crate::pinned::Client>,
+        shell: Shell,
+        directory: &str,
+        name: Option<String>,
+        options: &LaunchOptions,
+    ) -> AppResult<SessionInfo> {
+        if self.shutting_down.load(Ordering::SeqCst) {
+            return Err(AppError::new(
+                ErrorCode::ShuttingDown,
+                "Application is shutting down.",
+            ));
+        }
+        let path = Path::new(directory);
+        if !path.is_absolute() || !path.is_dir() || crate::security::has_traversal(directory) {
+            return Err(AppError::invalid(
+                "Working directory does not exist or is not an absolute path.",
+            ));
+        }
+        if self.running_count() + self.pending.load(Ordering::SeqCst) >= SESSION_LIMIT {
+            return Err(AppError::new(
+                ErrorCode::LimitReached,
+                "The limit of 32 running processes has been reached. Close a session first.",
+            ));
+        }
+        let sequence = self.counter.fetch_add(1, Ordering::Relaxed) + 1;
+        let name = name.unwrap_or_else(|| format!("{} {sequence:02}", shell.label()));
+        let launch = crate::pinned::HostedLaunch {
+            load_profile: options.load_profile,
+            coloured_prompt: options.coloured_prompt,
+            prompt_colour: options.prompt_colour.clone(),
+            integration: options
+                .integration
+                .as_ref()
+                .map(|i| (i.power_shell.clone(), i.bash.clone())),
+        };
+        let info = client
+            .start(shell, directory, &name, launch)
+            .map_err(AppError::io)?;
+        tracing::info!(session = info.id, "pinned session created");
+        self.adopt_hosted(client, info)
+    }
+
+    /// Shows a session that runs in the host here, starting with its scrollback.
+    #[cfg(windows)]
+    pub fn adopt_hosted(
+        self: &Arc<Self>,
+        client: &Arc<crate::pinned::Client>,
+        mut info: SessionInfo,
+    ) -> AppResult<SessionInfo> {
+        use crate::pinned::HostedEvent;
+        if let Ok(known) = self.process(&info.id) {
+            return Ok(known.info.lock().clone());
+        }
+        info.pinned = true;
+        info.hosted = true;
+        info.status = SessionStatus::Running;
+        let process = Arc::new(Process::remote(info.clone()));
+        process.attach_remote(Box::new(client.control(&info.id)));
+        self.processes
+            .lock()
+            .insert(info.id.clone(), process.clone());
+        (self.sink)(EngineEvent::Changed(info.clone()));
+        let (target, sink) = (Arc::downgrade(&process), self.sink.clone());
+        drop(process);
+        let attached = client.attach(
+            &info.id,
+            Arc::new(move |event| {
+                let Some(process) = target.upgrade() else {
+                    return;
+                };
+                match event {
+                    HostedEvent::Output(bytes) => process.publish(&sink, &bytes),
+                    HostedEvent::Exited(code) => process.remote_exited(&sink, code),
+                }
+            }),
+        );
+        if let Err(message) = attached {
+            self.processes.lock().remove(&info.id);
+            return Err(AppError::io(message));
+        }
+        Ok(self.process(&info.id)?.info.lock().clone())
+    }
+
+    /// Marks a session to be kept after the window closes, or not.
+    pub fn set_pinned(&self, id: &str, pinned: bool) -> AppResult<SessionInfo> {
+        let process = self.process(id)?;
+        let mut info = process.info.lock();
+        if info.pinned != pinned {
+            info.pinned = pinned;
+            (self.sink)(EngineEvent::Changed(info.clone()));
+        }
+        Ok(info.clone())
+    }
+
+    #[cfg(windows)]
+    fn running_count(&self) -> usize {
+        self.processes
+            .lock()
+            .values()
+            .filter(|p| p.info.lock().status == SessionStatus::Running)
+            .count()
     }
 
     /// How long a session's shell ran before it joined its job.
@@ -761,6 +885,16 @@ impl Engine {
         self.shutting_down.store(true, Ordering::SeqCst);
         let ids: Vec<_> = self.processes.lock().keys().cloned().collect();
         for id in ids {
+            // A running pinned session stays in its host; this only lets go of it.
+            let kept = self.process(&id).is_ok_and(|p| {
+                let info = p.info.lock();
+                info.hosted && info.pinned && info.status == SessionStatus::Running
+            });
+            if kept {
+                self.processes.lock().remove(&id);
+                tracing::info!(session = id, "pinned session left running");
+                continue;
+            }
             let _ = self.close(&id);
         }
         process::wait_for_pty_closes(Duration::from_secs(3));

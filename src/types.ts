@@ -42,6 +42,11 @@ export interface Session {
   cwd?: string;
   /** Absent for interactive and WSL sessions. */
   readiness?: 'starting' | 'ready';
+  /** Kept running after the window closes. Absent means no. */
+  pinned?: boolean;
+  /** Runs in the pinned-session host; a pinned session that doesn't yet moves
+   * there the next time it starts. */
+  hosted?: boolean;
 }
 
 /** The tabs and panels, as `update_session_layout` receives them. */
@@ -259,6 +264,8 @@ export interface Settings {
   zoomKeys: boolean;
   showTerminalUsage: boolean;
   showProjectsUsage: boolean;
+  /** The notice that pinned sessions keep running was dismissed for good. */
+  pinnedNoticeDismissed: boolean;
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
@@ -287,6 +294,7 @@ export const defaultSettings: Settings = {
   zoomKeys: true,
   showTerminalUsage: true,
   showProjectsUsage: true,
+  pinnedNoticeDismissed: false,
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */
@@ -330,6 +338,14 @@ export const loadsProfile = (shell: Shell) =>
   shell === 'powershell' || shell === 'pwsh';
 export const isWsl = (shell: Shell) => shell.startsWith('wsl:');
 export const isSsh = (shell: Shell) => shell.startsWith('ssh:');
+
+/** Administrator, SSH and project sessions can't be pinned (yet). */
+export const canPin = (session: Session) =>
+  session.permission === 'user' && !isSsh(session.shell) && !session.projectId;
+
+/** A pinned session the window can close without stopping. */
+export const keptRunning = (session: Session) =>
+  Boolean(session.pinned && session.hosted) && session.status === 'running';
 /** The host id of an `ssh:<id>` shell. */
 export const hostIdOf = (shell: Shell) => shell.slice('ssh:'.length);
 

@@ -74,6 +74,21 @@ Malware already running as the same user is out of scope, except where it could 
 
 The app can type into an elevated shell. That is the feature: the user approved a session whose input comes from this app. Same-user malware that takes over the running app inherits that, which is listed under residual risks.
 
+### 3a. The pinned-session host's pipe (1.7)
+
+**Who's on the other side:** the app and `oluza-shell.exe --session-host`, a medium-integrity copy of the same executable that owns pinned sessions while the window is closed.
+
+| Threat | Mitigation |
+| --- | --- |
+| Another account connects | The DACL allows only this account's SID (no SYSTEM, no Administrators), and `reject_remote_clients` applies. Each end also reads the peer's token and compares SIDs (`same_account`); a test opens a pipe whose ACL names another account and checks Windows refuses the token |
+| Another program of the same account poses as the host or the app | Each end opens the peer process from the pipe's client or server PID and checks its image path is this executable. The name holds the logon session, the SID and a hash of the data folder, so a debug build and a test run never share a host with the installed app |
+| Two hosts start | The first pipe instance is created with `first_pipe_instance`; a second host finds the name taken and exits, and the app connects to the first |
+| A malformed or oversized frame | The broker's `send` and `receive`: 2 MiB frames, closed types with `deny_unknown_fields`, fixed error text. Scrollback goes out in 128 KiB pieces |
+| A version mismatch after an update | The handshake requires the same version. An update is refused while pinned sessions run (`pinned_sessions_running`); the window lists them and stops them only when the user agrees |
+| A start request names its own programs | As with the broker, the host takes the shell from its own detection and re-validates the folder; the integration script paths must be absolute |
+
+Administrator and SSH sessions are never pinned in 1.7: the host runs at the app's integrity level and holds no credentials.
+
 ### 4. Credential Manager
 
 **Who's on the other side:** Windows, which protects the values with the user's logon.
