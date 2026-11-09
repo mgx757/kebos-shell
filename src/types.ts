@@ -272,6 +272,8 @@ export interface Settings {
   doneSound: boolean;
   /** Ordinary tabs keep their recent output, encrypted, across a restart. */
   keepOutput: boolean;
+  /** Shortcuts the user changed: action id → keys. Defaults are not stored. */
+  keybindings: Record<string, string>;
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
@@ -304,6 +306,7 @@ export const defaultSettings: Settings = {
   attentionSound: true,
   doneSound: true,
   keepOutput: true,
+  keybindings: {},
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */

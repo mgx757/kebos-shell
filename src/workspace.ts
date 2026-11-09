@@ -67,6 +67,8 @@ interface WorkspaceState {
   creating: boolean;
   /** The session whose search bar is open. */
   searching: string | null;
+  /** The "Search all sessions" box is open. */
+  searchingAll: boolean;
   /** The session being renamed inline, and where its field is. */
   renaming: { id: string; where: 'tab' } | null;
   busyProjects: string[];
@@ -209,6 +211,7 @@ let state: WorkspaceState = {
   rowSplit: SPLIT_EQUAL,
   creating: false,
   searching: null,
+  searchingAll: false,
   renaming: null,
   busyProjects: [],
   toast: null,
@@ -566,6 +569,13 @@ export const workspace = {
   },
   closeSearch() {
     update({ searching: null });
+  },
+  /** Opens the box that searches every session's output. */
+  openSearchAll() {
+    update({ searchingAll: true, searching: null, page: 'terminal' });
+  },
+  closeSearchAll() {
+    if (state.searchingAll) update({ searchingAll: false });
   },
   navigate(page: Page) {
     update({ page });

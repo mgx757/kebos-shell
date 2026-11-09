@@ -25,6 +25,7 @@ mod job;
 mod logs;
 mod models;
 mod monitor;
+mod output_export;
 #[cfg(windows)]
 mod pinned;
 mod ports;
@@ -191,6 +192,15 @@ async fn clear_saved_output(state: AppHandleState<'_>) -> AppResult<()> {
         Ok(())
     })
     .await
+}
+
+/// Writes a tab's output to the file chosen in the save dialog.
+#[tauri::command]
+async fn save_output(path: String, contents: String) -> AppResult<()> {
+    tauri::async_runtime::spawn_blocking(move || output_export::save_output(&path, &contents))
+        .await
+        .map_err(|e| AppError::io(e.to_string()))
+        .and_then(|result| result)
 }
 
 #[tauri::command]
@@ -675,6 +685,7 @@ pub fn run() {
             update_session_layout,
             restore_sessions,
             clear_saved_output,
+            save_output,
             list_hosts,
             add_host,
             update_host,

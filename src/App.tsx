@@ -37,6 +37,7 @@ import HostsPage from './components/HostsPage';
 import SplitDividers from './components/SplitDividers';
 import TabBar from './components/TabBar';
 import SettingsPage from './components/SettingsPage';
+import SearchAll from './components/SearchAll';
 import TerminalView from './components/TerminalView';
 import {
   BrandMark,
@@ -49,6 +50,7 @@ import {
 import { formatMemory, keptRunning } from './types';
 import { t, useLanguage } from './i18n';
 import { applyTheme } from './theme';
+import { hintKeys, keysFor, matchesAction } from './keybindings';
 
 /** Column and row sizes; `minmax(0, …)` lets a panel shrink below its content. */
 const stageTracks = (layout: Layout, col: number, row: number) =>
@@ -108,6 +110,7 @@ export default function App() {
   const activeId = state.panes[state.focusedPane];
   const onTerminal = state.page === 'terminal';
   const defaultShell = state.settings.defaultShell;
+  const bindings = state.settings.keybindings;
   const measured = state.resources.totalMemory > 0;
   const memoryPercent = state.resources.totalMemory
     ? (state.resources.usedMemory / state.resources.totalMemory) * 100
@@ -147,35 +150,32 @@ export default function App() {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (
-        !event.ctrlKey ||
-        !event.shiftKey ||
+        (!event.ctrlKey && !event.altKey && !/^F\d+$/.test(event.code)) ||
         document.querySelector('[aria-modal="true"]')
       )
         return;
-      if (event.code === 'KeyT') {
+      const is = (id: Parameters<typeof matchesAction>[1]) =>
+        matchesAction(event, id, bindings);
+      if (is('newSession')) {
         event.preventDefault();
         void workspace.createSession(defaultShell);
-      }
-      if (event.code === 'KeyP') {
+      } else if (is('palette')) {
         event.preventDefault();
         setPaletteOpen(true);
-      }
-      if (event.code === 'KeyF') {
+      } else if (is('searchAll')) {
         event.preventDefault();
-        workspace.openSearch();
-      }
-      if (event.code === 'KeyW' && activeId) {
+        workspace.openSearchAll();
+      } else if (is('closeSession') && activeId) {
         event.preventDefault();
         void workspace.closeSession(activeId);
-      }
-      if (activeId && (event.code === 'PageUp' || event.code === 'PageDown')) {
+      } else if (activeId && (is('moveTabBack') || is('moveTabForward'))) {
         event.preventDefault();
-        workspace.moveSession(activeId, event.code === 'PageUp' ? -1 : 1);
+        workspace.moveSession(activeId, is('moveTabBack') ? -1 : 1);
       }
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
-  }, [activeId, defaultShell]);
+  }, [activeId, defaultShell, bindings]);
 
   async function windowAction(action: 'minimize' | 'maximize' | 'close') {
     if (!desktop) return;
@@ -395,6 +395,7 @@ export default function App() {
                 className={`terminal-page ${!onTerminal ? 'page-hidden' : ''}`}
                 aria-hidden={!onTerminal}
               >
+                {state.searchingAll && onTerminal ? <SearchAll /> : null}
                 <div
                   className={`terminal-stage layout-${state.layout}`}
                   style={stageTracks(
@@ -502,16 +503,20 @@ export default function App() {
                             aria-label={t('emptyPanel.shortcuts')}
                           >
                             <span>
-                              <Kbd>Ctrl Shift T</Kbd>
+                              <Kbd>
+                                {hintKeys(keysFor('newSession', bindings))}
+                              </Kbd>
                               {t('emptyPanel.newSession')}
                             </span>
                             <span>
-                              <Kbd>Ctrl Shift W</Kbd>
+                              <Kbd>
+                                {hintKeys(keysFor('closeSession', bindings))}
+                              </Kbd>
                               {t('emptyPanel.closeSession')}
                             </span>
                             <span>
-                              <Kbd>Ctrl Shift C</Kbd>
-                              <Kbd>V</Kbd>
+                              <Kbd>{hintKeys(keysFor('copy', bindings))}</Kbd>
+                              <Kbd>{hintKeys(keysFor('paste', bindings))}</Kbd>
                               {t('emptyPanel.copyPaste')}
                             </span>
                           </div>

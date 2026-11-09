@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
   CheckCircle2,
@@ -13,7 +13,17 @@ import { api, desktop, errorMessage } from '../api';
 import type { Settings, Shell } from '../types';
 import { shellChoices } from '../types';
 import { useWorkspace, workspace } from '../workspace';
-import { Badge, Switch } from './ui';
+import { Badge, Kbd, Switch } from './ui';
+import {
+  ACTIONS,
+  checkBinding,
+  displayKeys,
+  eventKeys,
+  keysFor,
+  withBinding,
+  type ActionId,
+  type Check,
+} from '../keybindings';
 import AgentSettings from './AgentSettings';
 import { t } from '../i18n';
 import {
@@ -453,6 +463,142 @@ function TerminalSettings() {
   );
 }
 
+type Capture =
+  | { id: ActionId; phase: 'listening' }
+  | { id: ActionId; phase: 'problem'; keys: string; check: Check };
+
+/** Every app action with a shortcut: change its keys, or put the default back. */
+function ShortcutSettings() {
+  const { settings } = useWorkspace();
+  const bindings = settings.keybindings;
+  const [capture, setCapture] = useState<Capture | null>(null);
+
+  function store(next: Record<string, string>) {
+    workspace
+      .saveSettings({ keybindings: next })
+      .catch((e) => workspace.notify(errorMessage(e), true));
+  }
+  function assign(id: ActionId, keys: string) {
+    setCapture(null);
+    store(withBinding(bindings, id, keys));
+  }
+  const listening = capture?.phase === 'listening' ? capture.id : null;
+  useEffect(() => {
+    if (!listening) return;
+    // Before the app's own shortcuts see the press, so that it can't run one.
+    const key = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.key === 'Escape') {
+        setCapture(null);
+        return;
+      }
+      const keys = eventKeys(event);
+      if (!keys) return;
+      const check = checkBinding(listening, keys, bindings);
+      if (check.kind === 'ok') assign(listening, keys);
+      else setCapture({ id: listening, phase: 'problem', keys, check });
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+    // `assign` only reads `bindings`, which is listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listening, bindings]);
+
+  const name = (id: ActionId) =>
+    t(ACTIONS.find((a) => a.id === id)?.label as 'shortcuts.actions.copy');
+  return (
+    <section className="settings-block shortcut-settings">
+      <h2 className="block-title">{t('shortcuts.title')}</h2>
+      <p>{t('shortcuts.note')}</p>
+      <div className="settings-list">
+        {ACTIONS.map((action) => {
+          const mine = capture?.id === action.id ? capture : null;
+          const changed = bindings[action.id] !== undefined;
+          return (
+            <div className="settings-row" key={action.id}>
+              <div className="shortcut-line">
+                <span>{name(action.id)}</span>
+                {mine?.phase === 'listening' ? (
+                  <span className="shortcut-listening" role="status">
+                    {t('shortcuts.listening')}
+                  </span>
+                ) : (
+                  <Kbd>{displayKeys(keysFor(action.id, bindings))}</Kbd>
+                )}
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  aria-label={t('shortcuts.changeLabel', {
+                    action: name(action.id),
+                  })}
+                  onClick={() =>
+                    setCapture(
+                      mine ? null : { id: action.id, phase: 'listening' },
+                    )
+                  }
+                >
+                  {mine ? t('shortcuts.cancel') : t('shortcuts.change')}
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={!changed}
+                  aria-label={t('shortcuts.resetLabel', {
+                    action: name(action.id),
+                  })}
+                  onClick={() => {
+                    setCapture(null);
+                    store(withBinding(bindings, action.id, action.keys));
+                  }}
+                >
+                  {t('shortcuts.reset')}
+                </button>
+              </div>
+              {mine?.phase === 'problem' ? (
+                <p
+                  className={`shortcut-message ${mine.check.kind === 'terminal' ? '' : 'blocked'}`}
+                  role="alert"
+                >
+                  {mine.check.kind === 'conflict'
+                    ? t('shortcuts.conflict', { action: name(mine.check.with) })
+                    : mine.check.kind === 'terminal'
+                      ? t('shortcuts.terminalKeys', {
+                          keys: displayKeys(mine.keys),
+                        })
+                      : t('shortcuts.needsModifier')}{' '}
+                  {mine.check.kind === 'terminal' ? (
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => assign(action.id, mine.keys)}
+                    >
+                      {t('shortcuts.useAnyway')}
+                    </button>
+                  ) : null}
+                </p>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+      <div className="settings-actions">
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={Object.keys(bindings).length === 0}
+          onClick={() => {
+            setCapture(null);
+            store({});
+          }}
+        >
+          {t('shortcuts.resetAll')}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function LanguageSettings() {
   const { settings } = useWorkspace();
   const [error, setError] = useState<string | null>(null);
@@ -668,6 +814,8 @@ export default function SettingsPage() {
         <AppearanceSettings />
 
         <TerminalSettings />
+
+        <ShortcutSettings />
 
         <AgentSettings />
 

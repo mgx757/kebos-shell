@@ -8,7 +8,9 @@ import { canPin, isSsh, shellChoices, shellLabel } from '../types';
 import { groupCount } from '../groups';
 
 import { workspace, useWorkspace } from '../workspace';
-import { Modal } from './ui';
+import { Kbd, Modal } from './ui';
+import { exportOutput } from '../exportOutput';
+import { hintKeys, keysFor } from '../keybindings';
 import { t, useLanguage } from '../i18n';
 
 interface Command {
@@ -17,6 +19,9 @@ interface Command {
   label: string;
 
   group: string;
+
+  /** The command's shortcut, as it is bound now. */
+  keys?: string;
 
   run: () => void;
 }
@@ -63,6 +68,11 @@ function useCommands(): Command[] {
 
         group: t('palette.groups.session'),
 
+        keys:
+          shell.id === settings.defaultShell
+            ? hintKeys(keysFor('newSession', settings.keybindings))
+            : undefined,
+
         run: () => void workspace.createSession(shell.id),
       }));
 
@@ -88,7 +98,17 @@ function useCommands(): Command[] {
 
         group: t('palette.groups.session'),
 
+        keys: hintKeys(keysFor('closeSession', settings.keybindings)),
+
         run: () => void workspace.closeSession(current.id),
+      });
+
+    if (current)
+      commands.push({
+        id: 'save-output',
+        label: t('palette.saveOutput'),
+        group: t('palette.groups.terminal'),
+        run: () => void exportOutput(current.id, current.name),
       });
 
     if (!shellChoices(shells).length || isSsh(settings.defaultShell)) {
@@ -198,6 +218,18 @@ function useCommands(): Command[] {
         group: t('palette.groups.terminal'),
 
         run: () => workspace.openSearch(),
+      },
+
+      {
+        id: 'search-all',
+
+        label: t('palette.searchAll'),
+
+        group: t('palette.groups.terminal'),
+
+        keys: hintKeys(keysFor('searchAll', settings.keybindings)),
+
+        run: () => workspace.openSearchAll(),
       },
 
       {
@@ -349,6 +381,8 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
             onClick={() => run(command)}
           >
             <span>{command.label}</span>
+
+            {command.keys ? <Kbd>{command.keys}</Kbd> : null}
 
             <small>{command.group}</small>
           </li>

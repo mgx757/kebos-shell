@@ -7,6 +7,7 @@ import { useWorkspace, workspace } from '../workspace';
 import { RenameInput, SessionMenu } from './RenameInput';
 import { ShellIcon } from './ui';
 import { useTabDot } from '../useTabDot';
+import { exportOutput } from '../exportOutput';
 import { t } from '../i18n';
 
 /** Further than this and a press on a tab is a drag, not a click. */
@@ -128,6 +129,7 @@ export default function SessionTab({
           at={menu}
           onClose={() => setMenu(null)}
           onRename={() => workspace.startRename(session.id, 'tab')}
+          onSaveOutput={() => void exportOutput(session.id, session.name)}
           pin={
             canPin(session)
               ? {

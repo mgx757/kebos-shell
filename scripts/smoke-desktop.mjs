@@ -908,7 +908,11 @@ try {
     async () => (await getText(page, shownSession.id)).includes('three\r\n'),
     'the search marker was printed',
   );
-  await page.keyboard.press('Control+Shift+F');
+  // Ctrl+Shift+F now searches every session; the one-terminal find opens from
+  // the palette ("Search terminal" is listed before "Search all sessions").
+  await page.keyboard.press('Control+Shift+P');
+  await page.keyboard.type('Search terminal');
+  await page.keyboard.press('Enter');
   const searchBox = page.getByLabel('Search terminal', { exact: true });
   await searchBox.fill('OLUZA_FIND_ME');
   const count = page.locator('.search-count');
@@ -935,7 +939,7 @@ try {
     state: 'detached',
   });
   checks.push(
-    'Ctrl+Shift+F finds a printed marker, counts and narrows by case',
+    'Search terminal from the palette finds a printed marker, counts and narrows by case',
   );
 
   // The palette is enough to start and stop a project: no mouse from here on.

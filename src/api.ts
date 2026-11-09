@@ -100,6 +100,8 @@ export const api = {
     call<void>('update_session_layout', { layout }),
   restoreSessions: () => call<RestoredLayout>('restore_sessions'),
   clearSavedOutput: () => call<void>('clear_saved_output'),
+  saveOutput: (path: string, contents: string) =>
+    call<void>('save_output', { path, contents }),
   write: (id: string, data: string) =>
     call<void>('write_terminal', { id, data }),
   setFocusedSession: (id: string | null) =>

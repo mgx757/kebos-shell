@@ -15,6 +15,7 @@ import type { Layout, Permission, Shell } from '../types';
 import { isSsh, shellChoices, shellDetail, shellLabel } from '../types';
 import { Kbd, ShellIcon } from './ui';
 import { t } from '../i18n';
+import { hintKeys, keysFor } from '../keybindings';
 
 export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
   const { layout, creating, info, settings, shells, hosts } = useWorkspace();
@@ -222,7 +223,7 @@ export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
         ) : null}
         {desktop ? (
           <span className="menu-hint">
-            <Kbd>Ctrl Shift T</Kbd>{' '}
+            <Kbd>{hintKeys(keysFor('newSession', settings.keybindings))}</Kbd>{' '}
             {t('newSession.shortcutHint', {
               shell: shellLabel(settings.defaultShell),
             })}

@@ -11,6 +11,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
 };
@@ -37,7 +38,13 @@ use std::{
 /// the notice about pinned sessions shows until dismissed.
 /// Version 16 added `attentionSound` and `doneSound`; older files load with both on.
 /// Version 17 added `keepOutput`; older files load with it on.
-pub const SCHEMA_VERSION: u32 = 17;
+/// Version 18 added `keybindings`, only the shortcuts the user changed; older
+/// files load with none, so every action keeps its default keys.
+pub const SCHEMA_VERSION: u32 = 18;
+
+/// Most changed shortcuts a file may hold, and the longest id or key text.
+const MAX_KEYBINDINGS: usize = 64;
+const MAX_KEYBINDING_TEXT: usize = 40;
 
 const FONT_SIZE: std::ops::RangeInclusive<u32> = 10..=24;
 const SCROLLBACK: std::ops::RangeInclusive<u32> = 1_000..=100_000;
@@ -164,6 +171,9 @@ pub struct Settings {
     /// Ordinary tabs keep their recent output, encrypted, across a restart.
     #[serde(default = "turned_on")]
     pub keep_output: bool,
+    /// Changed shortcuts only: action id → keys such as `Ctrl+Shift+K`.
+    #[serde(default)]
+    pub keybindings: BTreeMap<String, String>,
 }
 
 fn amber() -> String {
@@ -206,6 +216,7 @@ impl Default for Settings {
             attention_sound: true,
             done_sound: true,
             keep_output: true,
+            keybindings: BTreeMap::new(),
         }
     }
 }
@@ -240,6 +251,21 @@ fn validate_values(settings: &Settings) -> AppResult<()> {
         }
     } else if !BUILT_IN_SCHEMES.contains(&chosen) {
         return Err(AppError::invalid("Unknown terminal colour scheme."));
+    }
+    if settings.keybindings.len() > MAX_KEYBINDINGS {
+        return Err(AppError::invalid("Too many changed shortcuts."));
+    }
+    for (action, keys) in &settings.keybindings {
+        let plain = |text: &str| {
+            !text.is_empty()
+                && text.len() <= MAX_KEYBINDING_TEXT
+                && text
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '-' | '_'))
+        };
+        if !plain(action) || !plain(keys) {
+            return Err(AppError::invalid("A saved shortcut is not valid."));
+        }
     }
     let directory = &settings.default_directory;
     if !directory.is_empty() && !Path::new(directory).is_absolute() {
@@ -417,7 +443,8 @@ mod tests {
                 "pinnedNoticeDismissed": false,
                 "attentionSound": true,
                 "doneSound": true,
-                "keepOutput": true
+                "keepOutput": true,
+                "keybindings": {}
             })
         );
         assert!(!file.exists());
@@ -456,6 +483,7 @@ mod tests {
                 attention_sound: false,
                 done_sound: true,
                 keep_output: false,
+                keybindings: BTreeMap::from([("search.all".to_string(), "Ctrl+Alt+K".to_string())]),
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -551,7 +579,7 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 17"));
+            .contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         assert!(store.settings.notifications);
         fs::remove_dir_all(root).unwrap();
     }
@@ -569,7 +597,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
         store.save(store.settings.clone()).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 17"));
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         assert!(saved.contains("\"automaticUpdates\": true"));
         fs::remove_dir_all(root).unwrap();
     }
@@ -592,7 +620,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 17"));
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         assert!(saved.contains("\"language\": \"en\""));
         assert_eq!(SettingsStore::open(file).settings.language, Language::En);
         fs::remove_dir_all(root).unwrap();
@@ -616,7 +644,7 @@ mod tests {
         store.save(s).unwrap();
         assert!(fs::read_to_string(&path)
             .unwrap()
-            .contains("\"schemaVersion\": 17"));
+            .contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -642,7 +670,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&path).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 17"));
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         assert!(SettingsStore::open(path).settings.pinned_notice_dismissed);
         fs::remove_dir_all(root).unwrap();
     }
@@ -690,8 +718,53 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&path).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 17"));
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         assert!(!SettingsStore::open(path).settings.keep_output);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_17_file_loads_with_no_changed_shortcuts() {
+        let root = folder();
+        let path = root.join("settings.json");
+        let old = r#"{"schemaVersion":17,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"keepOutput":false}}"#;
+        fs::write(&path, old).unwrap();
+        let mut store = SettingsStore::open(path.clone());
+        assert!(store.load_error.is_none());
+        let s = store.settings.clone();
+        assert!(s.keybindings.is_empty() && !s.keep_output);
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        let mut changed = s;
+        changed
+            .keybindings
+            .insert("palette".into(), "Ctrl+Alt+P".into());
+        store.save(changed).unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("\"schemaVersion\": 18"));
+        let reopened = SettingsStore::open(path).settings;
+        assert_eq!(reopened.keybindings["palette"], "Ctrl+Alt+P");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn changed_shortcuts_are_validated() {
+        let root = folder();
+        let mut store = SettingsStore::open(root.join("settings.json"));
+        for (id, keys) in [
+            ("", "Ctrl+K"),
+            ("palette", ""),
+            ("../x", "Ctrl+K"),
+            ("palette", "Ctrl K"),
+        ] {
+            let mut s = Settings::default();
+            s.keybindings.insert(id.into(), keys.into());
+            assert!(store.save(s).is_err(), "{id:?} {keys:?}");
+        }
+        let mut s = Settings::default();
+        for i in 0..=MAX_KEYBINDINGS {
+            s.keybindings.insert(format!("a{i}"), "Ctrl+K".into());
+        }
+        assert!(store.save(s).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -720,7 +793,7 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
         assert!(!saved.contains("kecode"));
-        assert!(saved.contains("\"schemaVersion\": 17"));
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -767,7 +840,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 17"));
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         let reopened = SettingsStore::open(file).settings;
         assert_eq!(reopened.theme, Theme::Light);
         assert_eq!(reopened.language, Language::Ar);
@@ -792,7 +865,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 17"));
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         assert!(SettingsStore::open(file).settings.gpu_rendering);
         fs::remove_dir_all(root).unwrap();
     }
@@ -830,7 +903,7 @@ mod tests {
             .unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 17"));
+            .contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         assert!(!SettingsStore::open(file).settings.command_status);
         fs::remove_dir_all(root).unwrap();
     }
@@ -856,7 +929,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 17"));
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         assert!(!saved.contains("rail"));
         assert!(!SettingsStore::open(file).settings.coloured_prompt);
         fs::remove_dir_all(root).unwrap();

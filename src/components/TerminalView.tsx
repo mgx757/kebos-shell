@@ -7,6 +7,7 @@ import {
   Check,
   Copy,
   Eraser,
+  Ellipsis,
   FolderOpen,
   LoaderCircle,
   Plug,
@@ -27,11 +28,15 @@ import {
 /** Acknowledge written output about this often (flow control, see api.ts). */
 const ACK_EVERY_BYTES = 256 * 1024;
 import SearchBar from './SearchBar';
+import ActionMenu from './ActionMenu';
 import { IconButton } from './ui';
 import { t } from '../i18n';
 import { activeScheme, xtermTheme } from '../theme';
 import { enableWebgl } from '../renderer';
 import { createWriteWatchdog, lastPageError } from '../watchdog';
+import { registerTerminal } from '../terminalRegistry';
+import { exportOutput } from '../exportOutput';
+import { isAppShortcut, matchesAction } from '../keybindings';
 
 interface Props {
   session: Session;
@@ -69,6 +74,9 @@ export default function TerminalView({
   // A reset makes a new xterm for the same session; the session keeps running.
   const [generation, setGeneration] = useState(0);
   const [stalled, setStalled] = useState(false);
+  const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(
+    null,
+  );
   const resetTerminal = () => {
     setStalled(false);
     setGeneration((g) => g + 1);
@@ -239,14 +247,15 @@ export default function TerminalView({
     const observer = new ResizeObserver(fitTerminal);
     observer.observe(container);
     term.attachCustomKeyEventHandler((event) => {
-      if (event.ctrlKey && event.shiftKey && event.code === 'KeyC') {
+      const keys = currentSettings().keybindings;
+      if (matchesAction(event, 'copy', keys)) {
         if (event.type === 'keydown') {
           event.preventDefault();
           void copy();
         }
         return false;
       }
-      if (event.ctrlKey && event.shiftKey && event.code === 'KeyV') {
+      if (matchesAction(event, 'paste', keys)) {
         if (event.type === 'keydown' && !readOnly) {
           event.preventDefault();
           navigator.clipboard
@@ -278,15 +287,14 @@ export default function TerminalView({
           return false;
         }
       }
-      if (event.ctrlKey && !event.altKey && currentSettings().zoomKeys) {
-        const step =
-          event.code === 'Equal' || event.code === 'NumpadAdd'
-            ? 1
-            : event.code === 'Minus' || event.code === 'NumpadSubtract'
-              ? -1
-              : event.code === 'Digit0' || event.code === 'Numpad0'
-                ? 'reset'
-                : null;
+      if (currentSettings().zoomKeys) {
+        const step = matchesAction(event, 'zoomIn', keys)
+          ? 1
+          : matchesAction(event, 'zoomOut', keys)
+            ? -1
+            : matchesAction(event, 'zoomReset', keys)
+              ? 'reset'
+              : null;
         if (step !== null) {
           if (event.type === 'keydown') {
             event.preventDefault();
@@ -295,14 +303,16 @@ export default function TerminalView({
           return false;
         }
       }
+      // With zoom keys off, the program in the terminal gets them.
       if (
-        event.ctrlKey &&
-        event.shiftKey &&
-        ['KeyT', 'KeyW', 'KeyF', 'KeyP', 'KeyB', 'PageUp', 'PageDown'].includes(
-          event.code,
-        )
+        !currentSettings().zoomKeys &&
+        (matchesAction(event, 'zoomIn', keys) ||
+          matchesAction(event, 'zoomOut', keys) ||
+          matchesAction(event, 'zoomReset', keys))
       )
-        return false;
+        return true;
+      // Every other app shortcut belongs to the app, not to the program here.
+      if (isAppShortcut(event, keys)) return false;
       return true;
     });
     const wheel = (event: WheelEvent) => {
@@ -328,6 +338,12 @@ export default function TerminalView({
       term.dispose();
     };
   }, [readOnly, copy, replay, generation]);
+
+  // Search and export read this terminal's buffer by session id.
+  useEffect(() => {
+    if (readOnly || replay !== undefined) return;
+    return registerTerminal(id, () => terminalRef.current);
+  }, [id, readOnly, replay]);
 
   // Follows the session: a new id (after a reconnect) is attached to the same
   // terminal without clearing it.
@@ -416,6 +432,32 @@ export default function TerminalView({
             >
               <Eraser size={14} />
             </IconButton>
+            <IconButton
+              label={t('exportOutput.more')}
+              aria-haspopup="menu"
+              onClick={(event) => {
+                const box = event.currentTarget.getBoundingClientRect();
+                const rtl = document.documentElement.dir === 'rtl';
+                setMoreMenu({
+                  x: rtl ? box.left : Math.max(0, box.right - 140),
+                  y: box.bottom + 2,
+                });
+              }}
+            >
+              <Ellipsis size={14} />
+            </IconButton>
+            {moreMenu ? (
+              <ActionMenu
+                at={moreMenu}
+                onClose={() => setMoreMenu(null)}
+                items={[
+                  {
+                    label: t('exportOutput.menu'),
+                    run: () => void exportOutput(id, session.name),
+                  },
+                ]}
+              />
+            ) : null}
           </div>
         </header>
       ) : null}

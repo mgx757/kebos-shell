@@ -55,11 +55,13 @@ export function RenameInput({
 export function SessionMenu({
   at,
   onRename,
+  onSaveOutput,
   onClose,
   pin,
 }: {
   at: { x: number; y: number };
   onRename: () => void;
+  onSaveOutput?: () => void;
   onClose: () => void;
   /** Absent for sessions that can't be pinned (administrator, SSH). */
   pin?: { pinned: boolean; hosted: boolean; onToggle: () => void };
@@ -110,6 +112,18 @@ export function SessionMenu({
       >
         {t('rename.menu')}
       </button>
+      {onSaveOutput ? (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onClose();
+            onSaveOutput();
+          }}
+        >
+          {t('exportOutput.menu')}
+        </button>
+      ) : null}
       {pin ? (
         <button
           type="button"
