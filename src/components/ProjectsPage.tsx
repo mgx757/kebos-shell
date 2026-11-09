@@ -17,7 +17,6 @@ import {
   Square,
   Trash2,
   X,
-  Bot,
 } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { api, desktop, errorMessage } from '../api';
@@ -40,7 +39,6 @@ import type {
   Shell,
 } from '../types';
 import { workspace, useWorkspace } from '../workspace';
-import { isAbsoluteLocal } from '../kecode';
 import { Badge, IconButton, Modal, ShellIcon, StripeMeter, Switch } from './ui';
 import TerminalView from './TerminalView';
 import StacksSection from './StacksSection';
@@ -911,7 +909,7 @@ function RestartNotice({ session }: { session: Session }) {
   return null;
 }
 
-export function LogsDialog({
+function LogsDialog({
   project,
   session,
   onClose,
@@ -1485,16 +1483,6 @@ export default function ProjectsPage() {
                     >
                       <FileText size={14} />
                       {t('projects.logs')}
-                    </button>
-                    <button
-                      className="button button-quiet"
-                      disabled={!desktop || !isAbsoluteLocal(project.directory)}
-                      onClick={() =>
-                        void workspace.openInKecode(project.directory)
-                      }
-                    >
-                      <Bot size={14} />
-                      {t('projects.openInKecode')}
                     </button>
                     <span className="spacer" />
                     <IconButton

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { api, desktop, errorMessage } from '../api';
-import { about, openSourceLibraries } from '../about';
+import { about } from '../about';
 import { useWorkspace, workspace } from '../workspace';
 import { BrandMark, Modal, Switch } from './ui';
 import { formatDateTime, t } from '../i18n';
@@ -183,11 +183,34 @@ function UpdateSection() {
   );
 }
 
+/** The bundled third-party notices, loaded when first opened. */
+function NoticesModal({ onClose }: { onClose: () => void }) {
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    import('../THIRD-PARTY-NOTICES.txt?raw')
+      .then((module) => live && setText(module.default))
+      .catch(() => live && setText(t('about.thirdPartyFailed')));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return (
+    <Modal wide title={t('about.thirdParty')} onClose={onClose}>
+      <pre className="notices-text" dir="ltr" tabIndex={0}>
+        {text ?? '…'}
+      </pre>
+    </Modal>
+  );
+}
+
 export default function AboutPage() {
   const { info } = useWorkspace();
   const version = info?.version ?? '0.1.0';
+  const [notices, setNotices] = useState(false);
   return (
     <div className="page-scroll">
+      {notices ? <NoticesModal onClose={() => setNotices(false)} /> : null}
       <div className="page-container settings-container">
         <header className="page-head">
           <div className="page-title">
@@ -218,10 +241,6 @@ export default function AboutPage() {
               <div>
                 <dt>{t('about.company')}</dt>
                 <dd>{about.company}</dd>
-              </div>
-              <div>
-                <dt>{t('about.engine')}</dt>
-                <dd>{t('about.engineValue')}</dd>
               </div>
             </dl>
           </div>
@@ -255,24 +274,20 @@ export default function AboutPage() {
           <p className="about-text">
             {t('about.licenseNote', { app: about.appName })}
           </p>
+          <p className="about-text">
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => setNotices(true)}
+            >
+              {t('about.thirdParty')}
+            </button>
+          </p>
           <ul className="about-credits">
             {about.credits.map((credit) => (
               <li key={credit.name}>
                 <strong>{credit.name}</strong>
                 <span>{t(credit.detail)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="settings-block">
-          <h2 className="block-title">{t('about.libraries')}</h2>
-          <ul className="about-libraries" aria-label={t('about.libraries')}>
-            {openSourceLibraries.map((library) => (
-              <li key={`${library.kind}-${library.name}`}>
-                <strong>{library.name}</strong>
-                <span dir="ltr">{library.version}</span>
-                <em>{library.license}</em>
               </li>
             ))}
           </ul>

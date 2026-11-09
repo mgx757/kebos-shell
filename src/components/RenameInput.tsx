@@ -55,13 +55,10 @@ export function RenameInput({
 export function SessionMenu({
   at,
   onRename,
-  onOpenInKecode,
   onClose,
 }: {
   at: { x: number; y: number };
   onRename: () => void;
-  /** Set when the session's folder can be opened in kecode. */
-  onOpenInKecode?: () => void;
   onClose: () => void;
 }) {
   const item = useRef<HTMLButtonElement>(null);
@@ -98,18 +95,6 @@ export function SessionMenu({
       >
         {t('rename.menu')}
       </button>
-      {onOpenInKecode ? (
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            onClose();
-            onOpenInKecode();
-          }}
-        >
-          {t('tab.openInKecode')}
-        </button>
-      ) : null}
     </div>
   );
 }

@@ -3,16 +3,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import {
-  Check,
-  Copy,
-  Eraser,
-  FolderOpen,
-  LoaderCircle,
-  Plug,
-  RotateCcw,
-  X,
-} from 'lucide-react';
+import { Check, FolderOpen, LoaderCircle, Plug, RotateCcw } from 'lucide-react';
 import '@xterm/xterm/css/xterm.css';
 import { api, attachOutput, errorMessage } from '../api';
 import type { OutputAttachment } from '../api';
@@ -21,18 +12,13 @@ import type { Session } from '../types';
 import {
   containmentLabel,
   containmentNote,
-  hostIdOf,
   isNotConnected,
   isSsh,
 } from '../types';
 
 /** Acknowledge written output about this often (flow control, see api.ts). */
 const ACK_EVERY_BYTES = 256 * 1024;
-import { RenameInput, SessionMenu } from './RenameInput';
-import { kecodeFolder } from '../kecode';
 import SearchBar from './SearchBar';
-import { IconButton, ShellIcon } from './ui';
-import CommandMark from './CommandMark';
 import { t } from '../i18n';
 import { activeScheme, xtermTheme } from '../theme';
 import { enableWebgl } from '../renderer';
@@ -43,9 +29,7 @@ interface Props {
   shown: boolean;
   focused?: boolean;
   pane?: number;
-  sessions?: Session[];
   readOnly?: boolean;
-  closable?: boolean;
   /** Saved output to show instead of the live session (past runs in Logs). */
   replay?: string;
   /** Replaces the "Process exited" line under a read-only terminal. */
@@ -64,13 +48,11 @@ export default function TerminalView({
   shown,
   focused = false,
   pane = 0,
-  sessions = [],
   readOnly = false,
-  closable = false,
   replay,
   note,
 }: Props) {
-  const { settings, searching, hosts, disconnects, sshMissing, reconnecting } =
+  const { settings, searching, disconnects, sshMissing, reconnecting } =
     useWorkspace();
   const { fontSize, scrollback, terminalScheme, customScheme, gpuRendering } =
     settings;
@@ -330,112 +312,28 @@ export default function TerminalView({
     }
   }, [shown, focused, readOnly]);
 
-  const renaming = useWorkspace().renaming;
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const renamingHere = renaming?.id === id && renaming.where === 'panel';
   const running = session.status === 'running';
-  const elevated = session.permission !== 'user';
   const ssh = !readOnly && isSsh(session.shell);
-  const tint = ssh
-    ? hosts.find((h) => h.id === hostIdOf(session.shell))?.groupColor
-    : undefined;
   const neverConnected = ssh && isNotConnected(session);
   const dropped = ssh && !running && !neverConnected;
   const busy = reconnecting.includes(id);
 
   return (
     <section
-      className={`terminal-panel ${focused ? 'panel-focused' : ''} ${readOnly ? 'log-terminal' : ''} ${elevated ? 'panel-elevated' : ''}`}
+      className={`terminal-panel ${focused ? 'panel-focused' : ''} ${readOnly ? 'log-terminal' : ''}`}
       onFocusCapture={() => {
         if (!readOnly) workspace.focusPane(pane);
       }}
       onMouseDown={() => {
         if (!readOnly) workspace.focusPane(pane);
       }}
+      data-session-id={session.id}
       aria-label={
         readOnly
           ? t('terminal.logsLabel', { name: session.name })
           : t('terminal.panelLabel', { panel: pane + 1 })
       }
     >
-      {!readOnly ? (
-        <header className="panel-bar">
-          <div
-            className="panel-session"
-            onDoubleClick={() => workspace.startRename(id, 'panel')}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              setMenu({ x: event.clientX, y: event.clientY });
-            }}
-          >
-            <ShellIcon small shell={session.shell} tint={tint} />
-            <CommandMark session={session} />
-            {renamingHere ? (
-              <RenameInput session={session} className="panel-rename" />
-            ) : (
-              <select
-                aria-label={t('terminal.sessionInPanel', { panel: pane + 1 })}
-                value={id}
-                onChange={(event) =>
-                  workspace.assignSession(event.target.value, pane)
-                }
-              >
-                {sessions.map((s) => (
-                  <option value={s.id} key={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            {elevated ? (
-              <span className="elevated-tag">
-                {permissionLabel(session.permission)}
-              </span>
-            ) : null}
-          </div>
-          <div className="panel-tools">
-            <span className={`live-state ${running ? 'is-running' : ''}`}>
-              <i />
-              {running
-                ? t('terminal.connected')
-                : t('terminal.exited', { code: session.exitCode ?? '—' })}
-            </span>
-            <IconButton label={t('terminal.copy')} onClick={() => void copy()}>
-              <Copy size={14} />
-            </IconButton>
-            <IconButton
-              label={t('terminal.clear')}
-              onClick={() => terminalRef.current?.clear()}
-            >
-              <Eraser size={14} />
-            </IconButton>
-            {closable ? (
-              <IconButton
-                label={t('terminal.closeInPanel', {
-                  name: session.name,
-                  panel: pane + 1,
-                })}
-                onClick={() => void workspace.closeSession(session.id)}
-              >
-                <X size={14} />
-              </IconButton>
-            ) : null}
-          </div>
-          {menu ? (
-            <SessionMenu
-              at={menu}
-              onClose={() => setMenu(null)}
-              onRename={() => workspace.startRename(id, 'panel')}
-              onOpenInKecode={
-                kecodeFolder(session)
-                  ? () =>
-                      void workspace.openInKecode(kecodeFolder(session) ?? '')
-                  : undefined
-              }
-            />
-          ) : null}
-        </header>
-      ) : null}
       <div className="terminal-well">
         <div className="terminal-content" dir="ltr" ref={containerRef} />
         {stalled ? (

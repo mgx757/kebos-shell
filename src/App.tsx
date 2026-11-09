@@ -22,7 +22,6 @@ import {
   Copy,
   Square,
   SquareTerminal,
-  Bot,
   X,
 } from 'lucide-react';
 import { api, desktop, errorMessage } from './api';
@@ -35,7 +34,6 @@ import ProjectsPage from './components/ProjectsPage';
 import AboutPage from './components/AboutPage';
 import SessionsPage from './components/SessionsPage';
 import HostsPage from './components/HostsPage';
-import KecodePage, { KecodeRailMark } from './components/KecodePage';
 import SplitDividers from './components/SplitDividers';
 import TabBar from './components/TabBar';
 import SettingsPage from './components/SettingsPage';
@@ -48,7 +46,7 @@ import {
   ShellIcon,
   StripeMeter,
 } from './components/ui';
-import { formatMemory, KECODE_SERVICE_ID } from './types';
+import { formatMemory } from './types';
 import { t, useLanguage } from './i18n';
 import { applyTheme } from './theme';
 
@@ -216,7 +214,6 @@ export default function App() {
     { page: 'terminal', label: t('rail.terminal'), icon: SquareTerminal },
     { page: 'sessions', label: t('rail.sessions'), icon: Rows3 },
     { page: 'hosts', label: t('rail.hosts'), icon: Server },
-    { page: 'kecode', label: t('rail.kecode'), icon: Bot },
     { page: 'projects', label: t('rail.projects'), icon: FolderKanban },
   ];
   return (
@@ -317,19 +314,9 @@ export default function App() {
                     {item.page === 'sessions' && sessions.length ? (
                       <em className="rail-count">{sessions.length}</em>
                     ) : null}
-                    {item.page === 'kecode' ? (
-                      <KecodeRailMark
-                        pending={state.kecodeAttention.pending}
-                        working={state.kecodeAttention.working}
-                        waiting={state.kecodeWaiting}
-                      />
-                    ) : null}
                     {item.page === 'projects' &&
                     state.sessions.some(
-                      (s) =>
-                        s.projectId &&
-                        s.projectId !== KECODE_SERVICE_ID &&
-                        s.status === 'running',
+                      (s) => s.projectId && s.status === 'running',
                     ) ? (
                       <em className="rail-live" />
                     ) : null}
@@ -423,9 +410,7 @@ export default function App() {
                       >
                         <TerminalView
                           session={session}
-                          sessions={sessions}
                           pane={pane}
-                          closable={state.layout > 1}
                           shown={shown && onTerminal}
                           focused={pane === state.focusedPane && onTerminal}
                         />
@@ -537,9 +522,6 @@ export default function App() {
               ) : null}
               {state.page === 'projects' ? <ProjectsPage /> : null}
               {state.page === 'hosts' ? <HostsPage /> : null}
-              {state.kecodeLoaded || state.page === 'kecode' ? (
-                <KecodePage shown={state.page === 'kecode'} />
-              ) : null}
               {state.page === 'settings' ? <SettingsPage /> : null}
               {state.page === 'about' ? <AboutPage /> : null}
             </>

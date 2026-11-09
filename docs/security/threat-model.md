@@ -122,19 +122,6 @@ The app can type into an elevated shell. That is the feature: the user approved 
 | An update stops sessions without cleanup | Install ends the process with `exit`, skipping the normal exit path, so `on_before_exit` saves the layout and shuts the engine down first |
 | A check reveals use of the app | Each check is one HTTPS request to GitHub, which sees the IP address and the time. Turning off automatic checks stops that |
 
-### 8. The kecode frame
-
-**Who's on the other side:** kecode's web UI, a local page OLUZA Shell frames and starts as a background service (`node scripts/dev.mjs` in a job, with saved logs).
-
-| Threat | Mitigation |
-| --- | --- |
-| The framed page calls app commands | Tauri refuses app commands from a remote origin unless a capability lists it under `remote`. The only capability is for `main` and has none. `kecode::tests::only_the_app_itself_has_ipc_and_kecode_is_only_framed` fails if that changes |
-| Another site frames kecode | kecode sends `frame-ancestors 'self' http://tauri.localhost https://tauri.localhost` (kecode 77d8fdb) |
-| A setting points the frame elsewhere | The URL must be `http://127.0.0.1:<port>` or `http://localhost:<port>`; anything else is refused when saved and when `settings.json` loads |
-| kecode's connection token leaks | OLUZA Shell never reads or passes it; the page gets it from kecode's own server. The last error line shown in the UI hides what follows `token`, `secret` or `password` |
-| A message from the frame is trusted | Only `event.origin` equal to kecode's origin and the exact `kecode:attention` shape are accepted (part C) |
-| Open in kecode takes any path | It must be an absolute, existing folder on a drive, with no traversal; kecode itself still asks to trust the folder and never starts a session by itself |
-
 ## Attack surface
 
 ### Capabilities
@@ -170,8 +157,7 @@ The 31 app commands in `lib.rs` are all available to `main`. All are called from
 | `img-src` | `'self'` | The app's icon. **Removed in this review:** `asset:` and `http://asset.localhost`; the asset protocol isn't enabled and nothing used it |
 | `font-src` | `'self'` | The bundled Space Grotesk font |
 | `connect-src` | `ipc: http://ipc.localhost` | Tauri IPC. The window has no other network access; update requests come from the Rust side |
-| `object-src` | `'none'` | No plugins |
-| `frame-src` | `http://127.0.0.1:5317` | The kecode page, and nothing else. The origin comes from the kecode URL setting (loopback with a port only), read at start-up; see section 8 |
+| `object-src`, `frame-src` | `'none'` | No plugins, no frames |
 | `base-uri` | `'self'` | A `<base>` tag can't redirect relative URLs |
 | `form-action` | `'none'` | **Added in this review.** The app submits no forms, and this directive doesn't fall back to `default-src` |
 

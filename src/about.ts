@@ -1,7 +1,5 @@
 // Every name and link the About page shows. A company rename is one edit here;
 // the sentences around them are in src/i18n.
-import libraries from './libraries.generated.json';
-
 export const about = {
   appName: 'OLUZA Shell',
   developer: 'Saleh Almalki',
@@ -16,12 +14,3 @@ export const about = {
     { name: 'Lucide', detail: 'about.credits.lucide' },
   ],
 } as const;
-
-export interface Library {
-  name: string;
-  version: string;
-  license: string;
-  kind: 'npm' | 'rust';
-}
-
-export const openSourceLibraries: Library[] = libraries as Library[];

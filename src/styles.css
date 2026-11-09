@@ -823,8 +823,8 @@ kbd {
   flex: 1;
   min-height: 0;
   display: grid;
-  gap: 4px;
-  padding: 4px;
+  gap: 0;
+  padding: 0;
 }
 .terminal-stage.layout-1 {
   grid-template: 1fr / 1fr;
@@ -845,21 +845,21 @@ kbd {
   position: absolute;
   pointer-events: auto;
   touch-action: none;
-  border-radius: 2px;
+  background: var(--line);
 }
 .split-vertical {
   top: 0;
   bottom: 0;
-  width: 4px;
+  width: 1px;
   cursor: col-resize;
 }
 .split-horizontal {
   inset-inline-start: 0;
   inset-inline-end: 0;
-  height: 4px;
+  height: 1px;
   cursor: row-resize;
 }
-/* A wider hit area than the 4 px gap, without moving the panels. */
+/* A wider invisible hit area than the 1 px line, without moving the panels. */
 .split-divider::before {
   content: '';
   position: absolute;
@@ -880,7 +880,7 @@ kbd {
    again for every cell it draws as output scrolls. */
 .terminal-slot.slot-hidden {
   position: absolute;
-  inset: 4px;
+  inset: 0;
   content-visibility: hidden;
   pointer-events: none;
 }
@@ -893,124 +893,21 @@ kbd {
   display: flex;
   flex-direction: column;
   background: var(--ink-0);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  border: 0;
+  border-radius: 0;
   overflow: hidden;
-  transition:
-    border-color 0.15s,
-    box-shadow 0.15s;
 }
-.terminal-panel::before {
-  /* cursor bar marks the panel that receives your keystrokes */
-  content: '';
-  position: absolute;
-  top: 0;
-  inset-inline-start: 12px;
-  width: 44px;
-  height: 2px;
-  border-radius: 0 0 2px 2px;
-  background: transparent;
-  transition:
-    background 0.15s,
-    width 0.2s;
-  z-index: 2;
-}
+/* In split layouts the focused panel gets a neutral 1 px outline. */
 .layout-2 .terminal-panel.panel-focused,
 .layout-4 .terminal-panel.panel-focused {
-  border-color: rgba(255, 176, 32, 0.28);
-  box-shadow: 0 0 0 1px rgba(255, 176, 32, 0.08);
-}
-.terminal-panel.panel-focused::before {
-  background: var(--amber);
-}
-.panel-bar {
-  height: 34px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-block: 0;
-  padding-inline: 12px 8px;
-  border-bottom: 1px solid var(--line);
-  background: linear-gradient(to bottom, var(--ink-1), var(--ink-0));
-}
-.panel-session {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.panel-session select {
-  min-width: 0;
-  max-width: 240px;
-  padding-block: 3px;
-  padding-inline: 4px 22px;
-  border: 0;
-  border-radius: 5px;
-  font-weight: 600;
-  font-size: 13px;
-  background: transparent
-    linear-gradient(45deg, transparent 50%, var(--paper-3) 50%) no-repeat
-    calc(100% - 10px) 52% / 4px 4px;
-  appearance: none;
-  cursor: pointer;
-  text-overflow: ellipsis;
-  field-sizing: content;
-}
-.panel-session select:hover {
-  background-color: var(--ink-3);
-}
-.panel-session select option {
-  background: var(--ink-3);
-}
-.elevated-tag {
-  padding: 1px 7px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--amber-ink);
-  background: repeating-linear-gradient(
-    -45deg,
-    var(--amber) 0 6px,
-    var(--amber-hi) 6px 12px
-  );
-  white-space: nowrap;
-}
-.panel-tools {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-}
-.live-state {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-inline-end: 6px;
-  font-size: 11.5px;
-  color: var(--paper-3);
-  white-space: nowrap;
-}
-.live-state i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--paper-4);
-}
-.live-state.is-running {
-  color: var(--paper-2);
-}
-.live-state.is-running i {
-  background: var(--go);
-  box-shadow: 0 0 0 3px var(--go-wash);
+  outline: 1px solid var(--paper-4);
+  outline-offset: -1px;
 }
 .terminal-well {
   flex: 1;
   min-height: 0;
   display: flex;
-  padding-block: 4px 2px;
-  padding-inline: 8px 2px;
+  padding: 0;
 }
 .terminal-content {
   flex: 1;
@@ -1051,9 +948,6 @@ kbd {
   gap: 12px;
   flex: none;
   font-variant-numeric: tabular-nums;
-}
-.panel-elevated {
-  border-color: rgba(255, 176, 32, 0.2);
 }
 .layout-4 .panel-foot {
   display: none;
@@ -2206,59 +2100,56 @@ kbd {
   font-weight: 500;
   color: var(--paper-3);
 }
-.shell-cards {
+.shell-list {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.shell-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
   gap: 2px;
-  padding: 12px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--line);
-  background: var(--ink-2);
+}
+.shell-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid transparent;
   text-align: start;
   transition:
     border-color 0.12s,
     background 0.12s;
 }
-.shell-card .shell-icon {
-  margin-bottom: 8px;
+.shell-row-text {
+  min-width: 0;
 }
-.shell-card strong {
+.shell-row strong {
   display: block;
   font-size: 13px;
   font-weight: 600;
 }
-.shell-card small {
+.shell-row small {
   display: block;
   font-size: 11px;
   line-height: 1.35;
   color: var(--paper-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.shell-card:disabled {
+.shell-row:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
-.shell-card:hover:not(:disabled) {
-  border-color: var(--line-2);
+.shell-row:hover:not(:disabled) {
+  background: var(--ink-4);
 }
-.shell-card.chosen {
+.shell-row.chosen {
   border-color: var(--amber-line);
   background: linear-gradient(to bottom, var(--amber-wash), transparent);
 }
-.card-check {
-  position: absolute;
-  top: 10px;
-  inset-inline-end: 10px;
+.row-check {
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: var(--amber);
   color: var(--amber-ink);
@@ -2788,6 +2679,7 @@ kbd {
   margin: 0 20px;
 }
 .logs-container .terminal-panel {
+  border: 1px solid var(--line);
   border-radius: var(--r-md);
 }
 .log-exit {
@@ -2889,8 +2781,7 @@ kbd {
   color: var(--paper-2);
 }
 .about-links,
-.about-credits,
-.about-libraries {
+.about-credits {
   display: grid;
   gap: 8px;
   margin: 0;
@@ -2911,9 +2802,7 @@ kbd {
   text-underline-offset: 3px;
 }
 .about-links span,
-.about-credits span,
-.about-libraries span,
-.about-libraries em {
+.about-credits span {
   color: var(--paper-3);
   font-size: 12.5px;
   font-style: normal;
@@ -2924,22 +2813,16 @@ kbd {
   gap: 2px 12px;
   font-size: 13px;
 }
-.about-libraries {
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 6px 18px;
-}
-.about-libraries li {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 0 10px;
-  font-size: 13px;
-}
-.about-libraries strong {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-.about-libraries em {
-  grid-column: 1 / -1;
+.notices-text {
+  margin: 0;
+  padding: 16px 24px 20px;
+  max-height: 60vh;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  color: var(--paper-2);
 }
 
 /* Right-click menu of a tab or panel header -------------------------------- */
@@ -2967,17 +2850,6 @@ kbd {
 .context-menu button:hover,
 .context-menu button:focus-visible {
   background: var(--ink-4, rgba(255, 255, 255, 0.08));
-}
-.panel-rename {
-  width: 200px;
-  padding: 2px 5px;
-  border: 1px solid var(--amber-line);
-  border-radius: 5px;
-  background: var(--ink-0);
-  color: var(--paper);
-  font-size: 13px;
-  font-weight: 600;
-  outline: none;
 }
 
 /* Stacks: several projects started in order, above the project cards. */
@@ -3175,7 +3047,6 @@ kbd {
 [dir='rtl'] .palette-list li.selected {
   box-shadow: inset -2px 0 0 var(--amber);
 }
-[dir='rtl'] .panel-session select,
 [dir='rtl'] .log-picker {
   background-position: 10px 52%;
 }
@@ -3461,73 +3332,4 @@ kbd,
 .ssh-bar-guide {
   flex-basis: 100%;
   color: var(--paper-3);
-}
-
-/* kecode page ---------------------------------------------------------------- */
-.kecode-page {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.kecode-page.page-hidden {
-  visibility: hidden;
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.kecode-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--line-2);
-}
-.kecode-bar .spacer {
-  flex: 1;
-}
-.kecode-status,
-.kecode-status-line {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--paper-3);
-}
-.status-dot.starting {
-  background: var(--amber);
-}
-.status-dot.failed {
-  background: var(--stop);
-}
-.kecode-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-}
-.kecode-body > .empty-state {
-  margin: auto;
-  border: 0;
-}
-.kecode-frame {
-  flex: 1;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  background: var(--ink-1);
-}
-.rail-count-attention {
-  background: var(--amber);
-  color: var(--amber-ink);
-}
-.rail-working {
-  position: absolute;
-  top: -8px;
-  inset-inline-start: -8px;
-  width: 12px;
-  height: 12px;
-}
-.rail-dot-waiting {
-  top: auto;
-  bottom: -4px;
 }

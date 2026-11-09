@@ -350,12 +350,10 @@ try {
       .map((s) => s.id);
   const shownPanels = () =>
     page
-      .locator(
-        '.terminal-slot:not(.slot-hidden) select[aria-label^="Session in panel"]',
-      )
-      .evaluateAll((selects) =>
-        selects
-          .map((s) => [s.getAttribute('aria-label'), s.value])
+      .locator('.terminal-slot:not(.slot-hidden) .terminal-panel')
+      .evaluateAll((panels) =>
+        panels
+          .map((s) => [s.getAttribute('aria-label'), s.dataset.sessionId])
           .sort(([a], [b]) => a.localeCompare(b))
           .map(([, value]) => value),
       );
@@ -1112,12 +1110,8 @@ try {
   // per language. A command that is busy for a while and then goes quiet,
   // while the user is on another page, earns the waiting dot.
   async function hostsPass(page, tag, text) {
-    await page
-      .getByRole('button', { name: text.newMenu, exact: true })
-      .click();
-    await page
-      .getByRole('button', { name: text.create, exact: true })
-      .click();
+    await page.getByRole('button', { name: text.newMenu, exact: true }).click();
+    await page.getByRole('button', { name: text.create, exact: true }).click();
     await page.waitForSelector(
       '.terminal-slot:not(.slot-hidden) .xterm-helper-textarea',
       { state: 'attached' },
@@ -1144,7 +1138,9 @@ try {
     const error = page.locator('#host-user-error');
     await error.waitFor();
     assert.equal(await error.innerText(), text.userError);
-    await page.screenshot({ path: path.join(result, `host-dialog-${tag}.png`) });
+    await page.screenshot({
+      path: path.join(result, `host-dialog-${tag}.png`),
+    });
     checks.push(`${tag}: Add host rejects a bad user name inline`);
     await page.locator('#host-user').fill('deploy');
     await page.locator('#host-user').blur();
@@ -1153,22 +1149,22 @@ try {
     await page.locator('.host-card, [class*="host-card"]').first().waitFor();
     await page.screenshot({ path: path.join(result, `hosts-${tag}.png`) });
     checks.push(`${tag}: the Hosts page opens and lists the saved host`);
-    await page
-      .getByRole('button', { name: text.connect })
-      .first()
-      .click();
+    await page.getByRole('button', { name: text.connect }).first().click();
     await page
       .locator('.ssh-bar', { hasText: 'Connection refused' })
       .first()
       .waitFor({ timeout: 20000 });
     await waitFor(
-      async () => (await page.locator('.ssh-bar').allInnerTexts()).some((t) =>
+      async () =>
+        (await page.locator('.ssh-bar').allInnerTexts()).some((t) =>
           t.includes('Connection refused'),
         ),
       'the Disconnected bar with the last error',
       20000,
     );
-    await page.screenshot({ path: path.join(result, `disconnected-${tag}.png`) });
+    await page.screenshot({
+      path: path.join(result, `disconnected-${tag}.png`),
+    });
     checks.push(`${tag}: a failed connection shows the Disconnected bar`);
     await page
       .getByRole('navigation', { name: text.nav, exact: true })
@@ -1176,7 +1172,9 @@ try {
       .click();
     await page.locator('.command-waiting').first().waitFor({ timeout: 20000 });
     await page.screenshot({ path: path.join(result, `waiting-${tag}.png`) });
-    checks.push(`${tag}: a quiet busy command in another tab shows the waiting dot`);
+    checks.push(
+      `${tag}: a quiet busy command in another tab shows the waiting dot`,
+    );
   }
   await hostsPass(page, 'en', {
     nav: 'Main navigation',

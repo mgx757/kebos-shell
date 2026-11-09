@@ -74,22 +74,30 @@ export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
     >
       <div className="menu-group">
         <h3 className="menu-label">{t('newSession.shell')}</h3>
-        <div className="shell-cards">
-          {shellChoices(shells, undefined, settings.showToolWslDistributions).map((item) => (
+        <div className="shell-list">
+          {shellChoices(
+            shells,
+            undefined,
+            settings.showToolWslDistributions,
+          ).map((item) => (
             <button
               key={item.id}
-              className={`shell-card ${shell === item.id ? 'chosen' : ''}`}
+              className={`shell-row ${shell === item.id ? 'chosen' : ''}`}
               aria-pressed={shell === item.id}
               disabled={!item.available}
               onClick={() => setShell(item.id)}
             >
-              <ShellIcon shell={item.id} />
-              <strong>{item.label}</strong>
-              <small>
-                {item.available ? shellDetail(item.id) : t('newSession.notInstalled')}
-              </small>
+              <ShellIcon small shell={item.id} />
+              <span className="shell-row-text">
+                <strong>{item.label}</strong>
+                <small>
+                  {item.available
+                    ? shellDetail(item.id)
+                    : t('newSession.notInstalled')}
+                </small>
+              </span>
               {shell === item.id ? (
-                <span className="card-check">
+                <span className="row-check">
                   <Check size={12} strokeWidth={3} />
                 </span>
               ) : null}
@@ -111,7 +119,11 @@ export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
                   onClose();
                 }}
               >
-                <ShellIcon small shell={`ssh:${host.id}`} tint={host.groupColor} />
+                <ShellIcon
+                  small
+                  shell={`ssh:${host.id}`}
+                  tint={host.groupColor}
+                />
                 <strong>{host.name}</strong>
                 <small dir="ltr">{`${host.user}@${host.host}:${host.port}`}</small>
               </button>
@@ -138,7 +150,9 @@ export default function NewSessionMenu({ onClose }: { onClose: () => void }) {
           >
             <ShieldCheck size={16} />
             <span>
-              {info?.elevated ? t('permission.inherited') : t('permission.user')}
+              {info?.elevated
+                ? t('permission.inherited')
+                : t('permission.user')}
               <small>
                 {info?.elevated
                   ? t('newSession.launchedElevated')

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
   CheckCircle2,
@@ -290,127 +290,6 @@ function TerminalSettings() {
   );
 }
 
-function KecodeSettingsBlock() {
-  const { settings } = useWorkspace();
-  const kecode = settings.kecode;
-  const [error, setError] = useState<string | null>(null);
-  const [folder, setFolder] = useState(kecode.folder);
-  const [url, setUrl] = useState(kecode.url);
-  const [detected, setDetected] = useState<string | null>(null);
-  useEffect(() => {
-    if (!desktop) return;
-    let live = true;
-    api
-      .detectKecodeFolder()
-      .then((found) => live && setDetected(found))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
-  function save(patch: Partial<Settings['kecode']>) {
-    setError(null);
-    workspace
-      .saveSettings({ kecode: { ...kecode, ...patch } })
-      .catch((e) => setError(errorMessage(e)));
-  }
-  async function browse() {
-    try {
-      const selected = await open({
-        directory: true,
-        multiple: false,
-        title: t('settings.kecode.chooseFolder'),
-      });
-      if (typeof selected === 'string') {
-        setFolder(selected);
-        save({ folder: selected });
-      }
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  }
-  return (
-    <section className="settings-block">
-      <h2 className="block-title">{t('settings.kecode.title')}</h2>
-      <div className="settings-list">
-        <div className="settings-row settings-control settings-stacked">
-          <div>
-            <h3>
-              <label htmlFor="setting-kecode-folder">
-                {t('settings.kecode.folder')}
-              </label>
-            </h3>
-            <p>
-              {detected
-                ? t('settings.kecode.folderDetected', { folder: detected })
-                : t('settings.kecode.folderNote')}
-            </p>
-          </div>
-          <div className="input-with-button">
-            <input
-              id="setting-kecode-folder"
-              className="mono"
-              dir="ltr"
-              value={folder}
-              onChange={(event) => setFolder(event.target.value)}
-              onBlur={() => {
-                if (folder.trim() !== kecode.folder)
-                  save({ folder: folder.trim() });
-              }}
-              placeholder={detected ?? t('settings.kecode.notFound')}
-            />
-            <button
-              className="button button-secondary"
-              type="button"
-              disabled={!desktop}
-              onClick={() => void browse()}
-            >
-              <FolderOpen size={15} />
-              {t('common.browse')}
-            </button>
-          </div>
-        </div>
-        <div className="settings-row settings-control settings-stacked">
-          <div>
-            <h3>
-              <label htmlFor="setting-kecode-url">
-                {t('settings.kecode.url')}
-              </label>
-            </h3>
-            <p>{t('settings.kecode.urlNote')}</p>
-          </div>
-          <input
-            id="setting-kecode-url"
-            className="mono"
-            dir="ltr"
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-            onBlur={() => {
-              if (url.trim() !== kecode.url) save({ url: url.trim() });
-            }}
-          />
-        </div>
-        <div className="settings-row settings-control">
-          <div>
-            <h3>{t('settings.kecode.startWithApp')}</h3>
-            <p>{t('settings.kecode.startWithAppNote')}</p>
-          </div>
-          <Switch
-            label={t('settings.kecode.startWithApp')}
-            checked={kecode.startWithApp}
-            onChange={(startWithApp) => save({ startWithApp })}
-          />
-        </div>
-      </div>
-      {error ? (
-        <div className="inline-error settings-error" role="alert">
-          {error}
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
 function LanguageSettings() {
   const { settings } = useWorkspace();
   const [error, setError] = useState<string | null>(null);
@@ -626,8 +505,6 @@ export default function SettingsPage() {
         <AppearanceSettings />
 
         <TerminalSettings />
-
-        <KecodeSettingsBlock />
 
         <section className="settings-block">
           <h2 className="block-title">{t('settings.permissions.title')}</h2>

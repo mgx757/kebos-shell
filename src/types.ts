@@ -18,13 +18,7 @@ export type SessionStatus = 'starting' | 'running' | 'exited';
 export type Containment = 'job' | 'best-effort' | 'wsl-best-effort';
 export type RestartState = 'idle' | 'waiting' | 'gave-up';
 export type Page =
-  | 'terminal'
-  | 'sessions'
-  | 'hosts'
-  | 'kecode'
-  | 'projects'
-  | 'settings'
-  | 'about';
+  'terminal' | 'sessions' | 'hosts' | 'projects' | 'settings' | 'about';
 export type Layout = 1 | 2 | 4;
 
 export interface Session {
@@ -257,29 +251,6 @@ export interface Settings {
   commandStatus: boolean;
   /** Colour the default prompt of new PowerShell and cmd sessions. */
   colouredPrompt: boolean;
-  kecode: KecodeSettings;
-}
-/** Where kecode is and how OLUZA Shell runs it. */
-export interface KecodeSettings {
-  /** A kecode checkout, or empty to use the one found on this computer. */
-  folder: string;
-  /** `http://127.0.0.1:<port>` or `http://localhost:<port>`. */
-  url: string;
-  startWithApp: boolean;
-}
-/** The id kecode's runs have in the engine and the log store. */
-export const KECODE_SERVICE_ID = '6b65636f-6465-4000-8000-000000000001';
-export type KecodeState = 'stopped' | 'starting' | 'ready' | 'failed';
-export interface KecodeStatus {
-  state: KecodeState;
-  /** A kecode folder is set or was found. */
-  configured: boolean;
-  folder: string | null;
-  /** The web UI's origin. */
-  url: string;
-  /** The last line kecode wrote before it failed, or why it couldn't start. */
-  lastError: string | null;
-  sessionId: string | null;
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
@@ -303,7 +274,6 @@ export const defaultSettings: Settings = {
   gpuRendering: false,
   commandStatus: true,
   colouredPrompt: true,
-  kecode: { folder: '', url: 'http://127.0.0.1:5317', startWithApp: false },
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */
