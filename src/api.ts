@@ -28,6 +28,7 @@ import type {
   ConfigImport,
   ImportedHost,
   DisconnectEvent,
+  KecodeStatus,
 } from './types';
 import { errorMessage as plainMessage, toAppError } from './errors';
 import { currentLanguage, t, type Language } from './i18n';
@@ -123,12 +124,33 @@ export const api = {
   logTerminalStall: (pageError: string | null) =>
     call<void>('log_terminal_stall', { pageError }),
   openUrl: (url: string) => call<void>('open_url', { url }),
+  kecodeStatus: () => call<KecodeStatus>('kecode_status'),
+  detectKecodeFolder: () => call<string | null>('detect_kecode_folder'),
+  startKecode: () => call<KecodeStatus>('start_kecode'),
+  stopKecode: () => call<KecodeStatus>('stop_kecode'),
+  restartKecode: () => call<KecodeStatus>('restart_kecode'),
+  /** Starts kecode if needed (up to 60 s), then the back end sends
+   * `kecode-open` with the page's address, which this also returns. */
+  openInKecode: (path: string) => call<string>('open_in_kecode', { path }),
   checkForUpdates: () => call<UpdateInfo | null>('check_for_updates'),
   pendingUpdate: () => call<UpdateInfo | null>('pending_update'),
   lastUpdateCheck: () => call<number | null>('last_update_check'),
   downloadUpdate: () => call<void>('download_update'),
   installUpdate: () => call<void>('install_update'),
 };
+
+/** kecode's status changes, and requests to show the kecode page at an
+ * address. Resolves to a function that stops listening. */
+export async function listenKecode(
+  onStatus: (status: KecodeStatus) => void,
+  onOpen: (url: string) => void,
+): Promise<() => void> {
+  const stops = await Promise.all([
+    listen<KecodeStatus>('kecode-status', ({ payload }) => onStatus(payload)),
+    listen<string>('kecode-open', ({ payload }) => onOpen(payload)),
+  ]);
+  return () => stops.forEach((stop) => stop());
+}
 
 /** One output frame: the sequence number of its newest chunk and raw bytes. */
 export type OutputFrame = (seq: number, data: Uint8Array) => void;

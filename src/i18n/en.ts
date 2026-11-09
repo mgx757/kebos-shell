@@ -225,7 +225,8 @@ export const en = {
     trimmed: 'Earlier output was trimmed from the 512 KiB history.',
     loadFailed: 'Could not load output: {error}',
     stalled: 'Output stopped',
-    stalledNote: 'The session is still running. Reset redraws it from its history.',
+    stalledNote:
+      'The session is still running. Reset redraws it from its history.',
     reset: 'Reset terminal',
     logsLabel: '{name} logs',
     panelLabel: 'Terminal panel {panel}',
@@ -392,6 +393,22 @@ export const en = {
         'Show the folder in amber in PowerShell and cmd, unless your profile sets its own prompt. Applies to new sessions.',
       commandStatusNote:
         'Mark tabs while a command runs and when it succeeds or fails. Applies to new sessions.',
+    },
+    kecode: {
+      title: 'kecode',
+      folder: 'kecode folder',
+      folderNote:
+        'The kecode checkout to run. Its package.json must be named “kecode” and it must have scripts/dev.mjs.',
+      folderDetected:
+        'Leave empty to use the one found on this computer: {folder}',
+      notFound: 'Not found on this computer',
+      chooseFolder: 'Choose the kecode folder',
+      url: 'Address',
+      urlNote:
+        'http://127.0.0.1 or http://localhost with a port. A new address applies after OLUZA Shell restarts.',
+      startWithApp: 'Start kecode with OLUZA Shell',
+      startWithAppNote:
+        'Runs kecode in the background when the app starts. It stops when the app closes.',
     },
     permissions: {
       title: 'Session permissions',
@@ -701,7 +718,8 @@ export const en = {
       host: 'Enter a host name, an IPv4 address or an [IPv6] address.',
       port: 'The port must be from 1 to 65535.',
       user: "Use letters, digits, . _ - only, and don't start with -.",
-      identity: 'Enter the full path of an existing file, like C:\\Users\\you\\.ssh\\id_ed25519.',
+      identity:
+        'Enter the full path of an existing file, like C:\\Users\\you\\.ssh\\id_ed25519.',
       jump: 'Use the form user@host:port.',
     },
     import: {

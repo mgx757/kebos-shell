@@ -4,6 +4,7 @@
 use crate::{
     error::{AppError, AppResult},
     i18n::Language,
+    kecode,
     models::Shell,
     security::has_traversal,
     storage::{preserved, write_atomic},
@@ -30,7 +31,9 @@ use std::{
 /// Version 11 dropped `rail` (the side rail opens on hover) and added
 /// `colouredPrompt`; older files load with it on, and their `rail` is ignored.
 /// Version 12 made English the default language; a saved `system` becomes `en`.
-pub const SCHEMA_VERSION: u32 = 12;
+/// Version 13 added `kecode`; older files load with no folder, the default URL
+/// and kecode not started with the app.
+pub const SCHEMA_VERSION: u32 = 13;
 
 const FONT_SIZE: std::ops::RangeInclusive<u32> = 10..=24;
 const SCROLLBACK: std::ops::RangeInclusive<u32> = 1_000..=100_000;
@@ -130,6 +133,38 @@ pub struct Settings {
     /// Colour the default prompt of new PowerShell and cmd sessions.
     #[serde(default = "turned_on")]
     pub coloured_prompt: bool,
+    /// The kecode service.
+    #[serde(default)]
+    pub kecode: KecodeSettings,
+}
+
+/// Where kecode is and how OLUZA Shell runs it.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct KecodeSettings {
+    /// A kecode checkout, or empty to use the one found on this computer.
+    #[serde(default)]
+    pub folder: String,
+    /// The web UI: `http://127.0.0.1:<port>` or `http://localhost:<port>`.
+    #[serde(default = "kecode_url")]
+    pub url: String,
+    /// Start kecode when OLUZA Shell starts.
+    #[serde(default)]
+    pub start_with_app: bool,
+}
+
+fn kecode_url() -> String {
+    kecode::DEFAULT_URL.into()
+}
+
+impl Default for KecodeSettings {
+    fn default() -> Self {
+        Self {
+            folder: String::new(),
+            url: kecode_url(),
+            start_with_app: false,
+        }
+    }
 }
 
 fn default_scheme() -> String {
@@ -159,6 +194,7 @@ impl Default for Settings {
             gpu_rendering: false,
             command_status: true,
             coloured_prompt: true,
+            kecode: KecodeSettings::default(),
         }
     }
 }
@@ -195,6 +231,13 @@ fn validate_values(settings: &Settings) -> AppResult<()> {
     if !directory.is_empty() && !Path::new(directory).is_absolute() {
         return Err(AppError::invalid(
             "Default directory must be an absolute folder path, or empty.",
+        ));
+    }
+    kecode::KecodeUrl::parse(&settings.kecode.url)?;
+    let folder = &settings.kecode.folder;
+    if !folder.is_empty() && !Path::new(folder).is_absolute() {
+        return Err(AppError::invalid(
+            "The kecode folder must be an absolute path, or empty.",
         ));
     }
     Ok(())
@@ -288,7 +331,15 @@ impl SettingsStore {
 
     pub fn save(&mut self, mut settings: Settings) -> AppResult<Settings> {
         settings.default_directory = settings.default_directory.trim().into();
+        settings.kecode.folder = settings.kecode.folder.trim().into();
+        settings.kecode.url = settings.kecode.url.trim().into();
         validate(&settings)?;
+        // A folder is looked into when it is chosen; one that went away later
+        // doesn't block saving other settings.
+        let folder = &settings.kecode.folder;
+        if !folder.is_empty() && *folder != self.settings.kecode.folder {
+            kecode::check_folder(folder)?;
+        }
         if let Some(error) = &self.load_error {
             return Err(AppError::storage(error.clone()));
         }
@@ -303,6 +354,15 @@ impl SettingsStore {
         self.settings = settings;
         Ok(self.settings.clone())
     }
+}
+
+/// The kecode URL in a settings file, before the app is up (for the frame's
+/// CSP). Anything unreadable gives the default.
+pub fn read_kecode_url(path: &Path) -> String {
+    fs::read(path)
+        .ok()
+        .and_then(|data| load(&data).ok())
+        .map_or_else(kecode_url, |settings| settings.kecode.url)
 }
 
 #[cfg(test)]
@@ -352,7 +412,12 @@ mod tests {
                 "customScheme": null,
                 "gpuRendering": false,
                 "commandStatus": true,
-                "colouredPrompt": true
+                "colouredPrompt": true,
+                "kecode": {
+                    "folder": "",
+                    "url": "http://127.0.0.1:5317",
+                    "startWithApp": false
+                }
             })
         );
         assert!(!file.exists());
@@ -382,6 +447,11 @@ mod tests {
                 gpu_rendering: false,
                 command_status: false,
                 coloured_prompt: false,
+                kecode: KecodeSettings {
+                    folder: String::new(),
+                    url: "http://localhost:6000/".into(),
+                    start_with_app: true,
+                },
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -477,7 +547,7 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 12"));
+            .contains("\"schemaVersion\": 13"));
         assert!(store.settings.notifications);
         fs::remove_dir_all(root).unwrap();
     }
@@ -495,7 +565,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
         store.save(store.settings.clone()).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 12"));
+        assert!(saved.contains("\"schemaVersion\": 13"));
         assert!(saved.contains("\"automaticUpdates\": true"));
         fs::remove_dir_all(root).unwrap();
     }
@@ -518,7 +588,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 12"));
+        assert!(saved.contains("\"schemaVersion\": 13"));
         assert!(saved.contains("\"language\": \"en\""));
         assert_eq!(SettingsStore::open(file).settings.language, Language::En);
         fs::remove_dir_all(root).unwrap();
@@ -567,7 +637,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 12"));
+        assert!(saved.contains("\"schemaVersion\": 13"));
         let reopened = SettingsStore::open(file).settings;
         assert_eq!(reopened.theme, Theme::Light);
         assert_eq!(reopened.language, Language::Ar);
@@ -592,7 +662,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 12"));
+        assert!(saved.contains("\"schemaVersion\": 13"));
         assert!(SettingsStore::open(file).settings.gpu_rendering);
         fs::remove_dir_all(root).unwrap();
     }
@@ -630,7 +700,7 @@ mod tests {
             .unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 12"));
+            .contains("\"schemaVersion\": 13"));
         assert!(!SettingsStore::open(file).settings.command_status);
         fs::remove_dir_all(root).unwrap();
     }
@@ -656,9 +726,91 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 12"));
+        assert!(saved.contains("\"schemaVersion\": 13"));
         assert!(!saved.contains("rail"));
         assert!(!SettingsStore::open(file).settings.coloured_prompt);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_12_file_loads_with_kecode_off_and_saves_as_version_13() {
+        let root = folder();
+        let file = root.join("settings.json");
+        let old = r#"{"schemaVersion":12,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showToolWslDistributions":false,"notifications":true,"automaticUpdates":true,"language":"ar","theme":"light","terminalScheme":"paper","customScheme":null,"gpuRendering":false,"commandStatus":false,"colouredPrompt":false}}"#;
+        fs::write(&file, old).unwrap();
+        let mut store = SettingsStore::open(file.clone());
+        assert_eq!(store.load_error, None);
+        assert_eq!(store.settings.kecode, KecodeSettings::default());
+        assert_eq!(store.settings.kecode.url, "http://127.0.0.1:5317");
+        assert!(!store.settings.kecode.start_with_app);
+        assert!(
+            !store.settings.coloured_prompt,
+            "a version 12 choice is kept"
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), old);
+        let kecode = root.join("kecode");
+        crate::kecode::tests::fake_kecode(&kecode, "");
+        store
+            .save(Settings {
+                kecode: KecodeSettings {
+                    folder: kecode.to_string_lossy().into(),
+                    url: "http://localhost:5400".into(),
+                    start_with_app: true,
+                },
+                ..store.settings.clone()
+            })
+            .unwrap();
+        let saved = fs::read_to_string(&file).unwrap();
+        assert!(saved.contains("\"schemaVersion\": 13"));
+        let reopened = SettingsStore::open(file).settings;
+        assert_eq!(reopened.kecode.folder, kecode.to_string_lossy());
+        assert!(reopened.kecode.start_with_app);
+        assert_eq!(
+            read_kecode_url(&root.join("settings.json")),
+            "http://localhost:5400"
+        );
+        assert_eq!(
+            read_kecode_url(&root.join("missing.json")),
+            "http://127.0.0.1:5317"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn kecode_settings_are_validated() {
+        let root = folder();
+        let mut store = SettingsStore::open(root.join("settings.json"));
+        let with = |folder: String, url: &str| Settings {
+            kecode: KecodeSettings {
+                folder,
+                url: url.into(),
+                start_with_app: false,
+            },
+            ..Settings::default()
+        };
+        let not_kecode = root.join("plain");
+        fs::create_dir_all(&not_kecode).unwrap();
+        for (folder, url) in [
+            (String::new(), "https://127.0.0.1:5317"),
+            (String::new(), "http://example.com:5317"),
+            (String::new(), "http://127.0.0.1"),
+            ("relative\\kecode".to_string(), "http://127.0.0.1:5317"),
+            (not_kecode.to_string_lossy().into(), "http://127.0.0.1:5317"),
+        ] {
+            assert!(
+                store.save(with(folder.clone(), url)).is_err(),
+                "{folder} {url}"
+            );
+        }
+        assert!(store
+            .save(with(String::new(), " http://localhost:5317/ "))
+            .is_ok());
+        // A file with a bad URL is preserved, as any invalid file is.
+        let file = root.join("bad.json");
+        let mut value = valid_file(SCHEMA_VERSION);
+        value["settings"]["kecode"] = serde_json::json!({"url": "http://evil.example:80"});
+        fs::write(&file, value.to_string()).unwrap();
+        assert!(SettingsStore::open(file).load_error.is_some());
         fs::remove_dir_all(root).unwrap();
     }
 

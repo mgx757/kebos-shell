@@ -46,7 +46,7 @@ import {
   ShellIcon,
   StripeMeter,
 } from './components/ui';
-import { formatMemory } from './types';
+import { formatMemory, KECODE_SERVICE_ID } from './types';
 import { t, useLanguage } from './i18n';
 import { applyTheme } from './theme';
 
@@ -249,7 +249,10 @@ export default function App() {
           {menuOpen ? <NewSessionMenu onClose={closeMenu} /> : null}
         </div>
         {dev ? (
-          <span className="dev-badge" title="Debug build: separate data from the installed app">
+          <span
+            className="dev-badge"
+            title="Debug build: separate data from the installed app"
+          >
             DEV
           </span>
         ) : null}
@@ -313,7 +316,10 @@ export default function App() {
                     ) : null}
                     {item.page === 'projects' &&
                     state.sessions.some(
-                      (s) => s.projectId && s.status === 'running',
+                      (s) =>
+                        s.projectId &&
+                        s.projectId !== KECODE_SERVICE_ID &&
+                        s.status === 'running',
                     ) ? (
                       <em className="rail-live" />
                     ) : null}

@@ -413,6 +413,22 @@ export const ar: Messages = {
       commandStatusNote:
         'تمييز التبويب أثناء تشغيل الأمر وعند نجاحه أو فشله. يُطبّق على الجلسات الجديدة.',
     },
+    kecode: {
+      title: 'kecode',
+      folder: 'مجلد kecode',
+      folderNote:
+        'نسخة kecode التي تُشغَّل. يجب أن يكون اسمها في package.json هو «kecode» وأن تحتوي على scripts/dev.mjs.',
+      folderDetected:
+        'اتركه فارغًا لاستخدام النسخة الموجودة على هذا الجهاز: {folder}',
+      notFound: 'غير موجود على هذا الجهاز',
+      chooseFolder: 'اختر مجلد kecode',
+      url: 'العنوان',
+      urlNote:
+        'http://127.0.0.1 أو http://localhost مع منفذ. يُطبَّق العنوان الجديد بعد إعادة تشغيل OLUZA Shell.',
+      startWithApp: 'تشغيل kecode مع OLUZA Shell',
+      startWithAppNote:
+        'يشغّل kecode في الخلفية عند بدء التطبيق، ويتوقف عند إغلاقه.',
+    },
     permissions: {
       title: 'صلاحيات الجلسات',
       inheritedTitle: 'صلاحيات المسؤول الموروثة',
@@ -731,7 +747,8 @@ export const ar: Messages = {
       host: 'أدخل اسم خادم أو عنوان IPv4 أو عنوان [IPv6].',
       port: 'يجب أن يكون المنفذ من 1 إلى 65535.',
       user: 'استخدم الحروف والأرقام و . _ - فقط، ولا تبدأ بـ -.',
-      identity: 'أدخل المسار الكامل لملف موجود، مثل C:\\Users\\you\\.ssh\\id_ed25519.',
+      identity:
+        'أدخل المسار الكامل لملف موجود، مثل C:\\Users\\you\\.ssh\\id_ed25519.',
       jump: 'استخدم الصيغة user@host:port.',
     },
     import: {

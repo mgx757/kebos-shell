@@ -46,6 +46,8 @@ pub struct AppState {
     project_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// What each stack is doing.
     stack_runs: stacks::Runs,
+    /// The kecode service.
+    kecode: kecode::Service,
     /// This state, for the threads that run stacks.
     this: Weak<AppState>,
     home: String,
@@ -109,6 +111,7 @@ impl AppState {
             diagnostics: data.join("diagnostics"),
             project_locks: Mutex::new(HashMap::new()),
             stack_runs: stacks::Runs::default(),
+            kecode: kecode::Service::default(),
             this: weak.clone(),
             home,
         });
@@ -468,6 +471,9 @@ impl AppState {
     }
 
     pub fn save_project(&self, project: Project) -> AppResult<Vec<Project>> {
+        if project.id == crate::kecode::SERVICE_ID {
+            return Err(AppError::invalid("This project id is reserved."));
+        }
         let lock = self.project_lock(&project.id);
         let _operation = lock.lock();
         if self
@@ -763,6 +769,9 @@ struct AppHost(Weak<AppState>);
 
 impl Host for AppHost {
     fn restart_setting(&self, project_id: &str) -> Option<Restart> {
+        if project_id == crate::kecode::SERVICE_ID {
+            return Some(Restart::OnFailure);
+        }
         let state = self.0.upgrade()?;
         let store = state.store.lock();
         store
@@ -787,10 +796,14 @@ impl Host for AppHost {
         if !wanted() {
             return Ok(None);
         }
+        if project_id == crate::kecode::SERVICE_ID {
+            return state.start_kecode_locked().map(Some);
+        }
         state.start_project_locked(project_id).map(Some)
     }
 }
 
+mod kecode;
 mod stacks;
 
 #[cfg(test)]

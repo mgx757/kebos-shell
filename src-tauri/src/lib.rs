@@ -21,6 +21,7 @@ mod gpu;
 mod history;
 mod i18n;
 mod job;
+mod kecode;
 mod logs;
 mod models;
 mod monitor;
@@ -392,6 +393,64 @@ async fn restart_project(state: AppHandleState<'_>, id: String) -> AppResult<Ses
 }
 
 #[tauri::command]
+async fn kecode_status(state: AppHandleState<'_>) -> AppResult<kecode::KecodeStatus> {
+    blocking("kecode_status", state, |s| Ok(s.kecode_status())).await
+}
+
+#[tauri::command]
+async fn detect_kecode_folder(state: AppHandleState<'_>) -> AppResult<Option<String>> {
+    blocking("detect_kecode_folder", state, |s| {
+        Ok(s.detect_kecode_folder())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn start_kecode(state: AppHandleState<'_>) -> AppResult<kecode::KecodeStatus> {
+    blocking("start_kecode", state, |s| s.start_kecode()).await
+}
+
+#[tauri::command]
+async fn stop_kecode(state: AppHandleState<'_>) -> AppResult<kecode::KecodeStatus> {
+    blocking("stop_kecode", state, |s| s.stop_kecode()).await
+}
+
+#[tauri::command]
+async fn restart_kecode(state: AppHandleState<'_>) -> AppResult<kecode::KecodeStatus> {
+    blocking("restart_kecode", state, |s| s.restart_kecode()).await
+}
+
+/// Starts kecode if needed, waits up to 60 s, then shows the kecode page with
+/// the folder (`kecode-open`). Returns the page's address.
+#[tauri::command]
+async fn open_in_kecode(state: AppHandleState<'_>, path: String) -> AppResult<String> {
+    blocking("open_in_kecode", state, move |s| {
+        s.open_in_kecode(&path, kecode::READY_TIMEOUT)
+    })
+    .await
+}
+
+/// The frame's CSP names kecode's origin from the settings, read before the
+/// window opens. A changed URL applies at the next start.
+fn with_kecode_frame<R: tauri::Runtime>(mut context: tauri::Context<R>) -> tauri::Context<R> {
+    let folder = test_data_dir().or_else(|| {
+        std::env::var_os("APPDATA")
+            .map(|appdata| PathBuf::from(appdata).join(&context.config().identifier))
+    });
+    let url = folder
+        .map(|folder| settings::read_kecode_url(&folder.join("settings.json")))
+        .unwrap_or_else(|| kecode::DEFAULT_URL.into());
+    let origin = kecode::KecodeUrl::parse(&url)
+        .or_else(|_| kecode::KecodeUrl::parse(kecode::DEFAULT_URL))
+        .map(|url| url.origin());
+    let security = &mut context.config_mut().app.security;
+    if let (Ok(origin), Some(csp)) = (origin, security.csp.as_mut()) {
+        *csp = tauri::utils::config::Csp::Policy(kecode::with_frame_src(&csp.to_string(), &origin));
+    }
+    context
+}
+
+#[tauri::command]
 async fn save_stack(state: AppHandleState<'_>, stack: Stack) -> AppResult<Vec<Stack>> {
     blocking("save_stack", state, move |s| s.save_stack(stack)).await
 }
@@ -555,6 +614,19 @@ pub fn run() {
             state.attach_stack_sink(Box::new(move |status| {
                 let _ = handle.emit_to("main", "stack-changed", status);
             }));
+            let (status, opener) = (app.handle().clone(), app.handle().clone());
+            state.attach_kecode_sink(
+                Box::new(move |status_now| {
+                    let _ = status.emit_to("main", "kecode-status", status_now);
+                }),
+                Box::new(move |url| {
+                    let _ = opener.emit_to("main", "kecode-open", url);
+                }),
+            );
+            let kecode_state = state.clone();
+            threads::spawn("oluza-kecode-autostart", move || {
+                kecode_state.start_kecode_with_app();
+            })?;
             let updater_state = state.clone();
             app.manage(state);
             app.manage(monitor);
@@ -603,6 +675,12 @@ pub fn run() {
             start_project,
             stop_project,
             restart_project,
+            kecode_status,
+            detect_kecode_folder,
+            start_kecode,
+            stop_kecode,
+            restart_kecode,
+            open_in_kecode,
             save_stack,
             remove_stack,
             start_stack,
@@ -621,9 +699,9 @@ pub fn run() {
             download_update,
             install_update
         ])
-        .build(dev_identity(updates::for_this_build(
+        .build(with_kecode_frame(dev_identity(updates::for_this_build(
             tauri::generate_context!(),
-        )));
+        ))));
     let app = match app {
         Ok(app) => app,
         Err(error) => fail_to_start(&error),
