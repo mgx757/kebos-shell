@@ -12,8 +12,9 @@ use crate::{
     },
     ports,
     restart::{Host, Policy, Supervisor},
+    scrollback::{self, Candidate, ScrollbackStore},
     secrets, security,
-    session_layout::{Arrangement, LayoutFile, RestoredLayout, SavedLayout},
+    session_layout::{self as layouts, Arrangement, LayoutFile, RestoredLayout, SavedLayout},
     settings::{Settings, SettingsStore},
     ssh::{self, Host as SshHost, HostInput, HostStore},
     storage::{self, ProjectStore},
@@ -22,7 +23,10 @@ use parking_lot::Mutex;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock, Weak},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, OnceLock, Weak,
+    },
 };
 
 pub struct AppState {
@@ -31,6 +35,11 @@ pub struct AppState {
     settings: Mutex<SettingsStore>,
     hosts: Mutex<HostStore>,
     layout: Arc<LayoutFile>,
+    /// Ordinary tabs' output, kept across a restart.
+    scrollback: ScrollbackStore,
+    /// The saved tabs were brought back (or there were none), so the files of
+    /// the last run are used up and this run's may be saved.
+    restored: AtomicBool,
     logs: Arc<LogStore>,
     supervisor: Arc<Supervisor>,
     pub alerts: Arc<Alerts>,
@@ -55,6 +64,11 @@ pub struct AppState {
     /// Names this data folder's host (see `pinned::tag_for`).
     #[cfg(windows)]
     host_tag: String,
+}
+
+/// Output is kept only for tabs that come back.
+fn keeps_output(settings: &Settings) -> bool {
+    settings.keep_output && settings.restore_sessions
 }
 
 /// Writes the shell integration scripts. Without them sessions simply show no
@@ -100,6 +114,7 @@ impl AppState {
         let settings = SettingsStore::open(data.join("settings.json"));
         i18n::apply(settings.settings.language);
         layout.set_all_tabs(settings.settings.restore_sessions);
+        let keep_output = keeps_output(&settings.settings);
         let supervisor = Supervisor::install(&engine, policy);
         let state = Arc::new_cyclic(|weak: &Weak<AppState>| Self {
             alerts: Arc::new(Alerts::new(Arc::new(AlertHost(weak.clone())))),
@@ -108,6 +123,8 @@ impl AppState {
             store: Mutex::new(store),
             settings: Mutex::new(settings),
             hosts: Mutex::new(HostStore::open(data.join("hosts.json"))),
+            scrollback: ScrollbackStore::new(data.join("scrollback"), keep_output),
+            restored: AtomicBool::new(false),
             layout,
             logs,
             supervisor: supervisor.clone(),
@@ -186,6 +203,8 @@ impl AppState {
         let saved = self.settings.lock().save(settings)?;
         let lang = i18n::apply(saved.language);
         self.layout.set_all_tabs(saved.restore_sessions);
+        // Off deletes every saved file at once.
+        self.scrollback.set_enabled(keeps_output(&saved));
         if was_restoring && !saved.restore_sessions {
             // Only pinned tabs are kept from now on.
             self.layout.clear();
@@ -233,6 +252,40 @@ impl AppState {
     pub fn save_layout_on_exit(&self) {
         self.layout.write(&self.engine.list());
         self.layout.freeze();
+        self.save_output();
+    }
+
+    /// Saves the recent output of every ordinary running tab (see
+    /// scrollback.rs). Runs every minute and on exit, once the last run's
+    /// files have been restored.
+    pub fn save_output(&self) {
+        if !self.restored.load(Ordering::SeqCst) || !keeps_output(&self.get_settings()) {
+            return;
+        }
+        let candidates = self
+            .engine
+            .list()
+            .into_iter()
+            .filter(|s| s.status == SessionStatus::Running && layouts::keeps_output(s))
+            .filter_map(|s| {
+                let (seq, bytes) = self
+                    .engine
+                    .output_tail(&s.id, scrollback::PER_SESSION)
+                    .ok()?;
+                Some(Candidate {
+                    id: s.id,
+                    started_at: s.started_at,
+                    seq,
+                    bytes,
+                })
+            })
+            .collect();
+        self.scrollback.save(candidates, crate::engine::now());
+    }
+
+    /// Deletes every saved output file now.
+    pub fn clear_saved_output(&self) {
+        self.scrollback.clear();
     }
 
     /// Recreates the saved tabs, each in its folder (home if that is gone), and
@@ -240,6 +293,15 @@ impl AppState {
     /// shells come back: projects never start by themselves, and administrator
     /// sessions are only counted. With restoring off, only pinned tabs return.
     pub fn restore_sessions(&self) -> AppResult<RestoredLayout> {
+        let restored = self.restore_tabs();
+        // Whatever wasn't restored by now never will be.
+        if !self.restored.swap(true, Ordering::SeqCst) {
+            self.scrollback.clear();
+        }
+        restored
+    }
+
+    fn restore_tabs(&self) -> AppResult<RestoredLayout> {
         let settings = self.get_settings();
         let empty = RestoredLayout {
             panes: vec![None; 4],
@@ -325,14 +387,33 @@ impl AppState {
                 _ if tab.pinned => {
                     self.spawn_pinned(tab.shell, &directory, Some(tab.name), &options, None)
                 }
-                _ => self.engine.spawn_with(
-                    tab.shell,
-                    &directory,
-                    None,
-                    None,
-                    Some(tab.name),
-                    &options,
-                ),
+                _ => {
+                    let saved = tab
+                        .output
+                        .as_deref()
+                        .filter(|_| keeps_output(&settings))
+                        .and_then(|id| self.scrollback.take(id));
+                    let options = match saved {
+                        Some(saved) => LaunchOptions {
+                            preface: scrollback::preface(
+                                &saved,
+                                &i18n::tr(i18n::Text::RestoredOutput {
+                                    at: &scrollback::local_time(saved.saved_at),
+                                }),
+                            ),
+                            ..options.clone()
+                        },
+                        None => options.clone(),
+                    };
+                    self.engine.spawn_with(
+                        tab.shell,
+                        &directory,
+                        None,
+                        None,
+                        Some(tab.name),
+                        &options,
+                    )
+                }
             };
             match result {
                 Ok(session) => {

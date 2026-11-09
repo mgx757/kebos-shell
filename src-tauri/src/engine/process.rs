@@ -463,6 +463,17 @@ impl Process {
         }));
     }
 
+    /// Output from before this process (a restored tab's saved output), stored
+    /// ahead of its own. It isn't read for status, folders or attention, and goes
+    /// in pieces so new output pushes it out gradually.
+    pub(super) fn preload(&self, bytes: &[u8]) {
+        let mut output = self.output.lock();
+        for piece in bytes.chunks(64 * 1024) {
+            let chunk = output.push(piece);
+            self.stream.push(chunk.seq, piece);
+        }
+    }
+
     /// A dim one-line status message, like the error lines written for elevated hosts.
     pub(super) fn note(self: &Arc<Self>, sink: &EventSink, text: &str) {
         self.publish(

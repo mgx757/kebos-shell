@@ -1,3 +1,11 @@
+| Saved terminal output can be read by any process of the same user | DPAPI ties it to the account, not to the app; same-user malware can call DPAPI too. It holds what the terminal showed, secrets included. Turn "Keep terminal output after restart" off to keep nothing on disk |
+| `scrollback.rs:233` | `CryptProtectData` | The input and entropy blobs point at live slices DPAPI only reads; `output` is written by the call and freed by `take_blob` |
+| `scrollback.rs:262` | `CryptUnprotectData` | As for `CryptProtectData`; the description out-pointer is null, which DPAPI allows |
+| `scrollback.rs:299` | `slice::from_raw_parts_mut` | DPAPI returned `cbData` bytes at a non-null `pbData`, valid until the `LocalFree` below; copied and wiped before it |
+| `scrollback.rs:303` | `LocalFree` | DPAPI allocates its output with `LocalAlloc`; freed once, after the last use |
+| `scrollback.rs:337` | `mem::zeroed` | `SYSTEMTIME` holds only integers; all-zero is valid |
+| `scrollback.rs:338` | `mem::zeroed` | `SYSTEMTIME` holds only integers; all-zero is valid |
+| `scrollback.rs:340` | block | `FileTimeToSystemTime` and `SystemTimeToTzSpecificLocalTime` get pointers to live structs; a null time zone means the current one |
 # OLUZA Shell threat model
 
 For 1.0.0. Reviewed 2026-11-06 at commit `0e0f83d` plus the changes in this section's commit.
@@ -14,6 +22,7 @@ Malware already running as the same user is out of scope, except where it could 
 | User files | Anywhere on the user's disks | The window has no file system capability. Paths are chosen in the native picker or typed by the user, and checked by the backend |
 | Project definitions and their commands | `%APPDATA%\com.oluza.shell\projects.json` | Runs of them start only from a user action, or a restart the user turned on. Versioned; a corrupt or newer file is preserved and never written |
 | The elevated token | The elevated host process and its shell | UAC approval for each session, the pipe checks below, and identification-only impersonation |
+| Saved terminal output (1.8) | `%APPDATA%\com.oluza.shell\scrollback\<sessionId>.bin`, the last 1 MiB of each ordinary tab, 20 MiB in all | DPAPI for the current user with an app entropy value; never plain text on disk. Never for administrator, SSH, pinned or project sessions. Read once on restore, then deleted. "Keep terminal output after restart" off (or restoring off) deletes every file; "Clear saved output" deletes them on demand |
 
 ## Trust boundaries
 
@@ -119,6 +128,9 @@ Administrator and SSH sessions are never pinned in 1.7: the host runs at the app
 | A malformed file is overwritten | A refused file is preserved and blocks writes until repaired |
 | A file holds a secret's value | Refused, and the error names no value |
 | A saved command | `projects.json` holds commands the app runs on Start. Anything that can write that file can already run code as the user |
+| A saved output file names a path | Files are named only by a lowercase hyphenated UUID, checked on save, on read and in `session-layout.json`; anything else is refused before a path is built |
+| A saved output file is copied to another account or machine, or damaged | DPAPI refuses to decrypt it; the file is deleted and the tab starts without it |
+| Replayed output types into the new shell | Saved bytes are stripped of requests that make the terminal answer (device and window reports, DECRQM, XTVERSION, colour queries, DCS) and of OSC 52 clipboard writes; then a mode reset leaves the alternate screen, mouse reports and other modes before the new shell starts |
 
 ### 7. The updater
 
@@ -233,7 +245,7 @@ All five are locked for Tauri's Linux targets; `cargo tree --target x86_64-pc-wi
 
 Every block in `src-tauri/src`, generated from the source at this commit. "Test" marks code compiled only for tests. Blocks with an in-source `SAFETY:` comment repeat it here; the rest were written for this table.
 
-89 blocks.
+96 blocks.
 
 | Location | Call | Invariant |
 | --- | --- | --- |

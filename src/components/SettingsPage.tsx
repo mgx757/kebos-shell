@@ -164,6 +164,15 @@ function TerminalSettings() {
     setError(null);
     workspace.saveSettings(patch).catch((e) => setError(errorMessage(e)));
   }
+  async function clearSavedOutput() {
+    try {
+      await api.clearSavedOutput();
+      workspace.notify(t('settings.terminal.savedOutputCleared'));
+    } catch (error) {
+      workspace.notify(errorMessage(error), true);
+    }
+  }
+
   async function browse() {
     try {
       const selected = await open({
@@ -305,6 +314,27 @@ function TerminalSettings() {
             checked={settings.restoreSessions}
             onChange={(restoreSessions) => save({ restoreSessions })}
           />
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>{t('settings.terminal.keepOutput')}</h3>
+            <p>{t('settings.terminal.keepOutputNote')}</p>
+          </div>
+          <div className="input-with-button">
+            <button
+              className="button button-secondary"
+              type="button"
+              disabled={!desktop}
+              onClick={() => void clearSavedOutput()}
+            >
+              {t('settings.terminal.clearSavedOutput')}
+            </button>
+            <Switch
+              label={t('settings.terminal.keepOutput')}
+              checked={settings.keepOutput}
+              onChange={(keepOutput) => save({ keepOutput })}
+            />
+          </div>
         </div>
         <div className="settings-row settings-control">
           <div>

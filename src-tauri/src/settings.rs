@@ -35,8 +35,9 @@ use std::{
 /// switches; older files load with amber and everything on.
 /// Version 15 added `pinnedNoticeDismissed`; older files load with it off, so
 /// the notice about pinned sessions shows until dismissed.
-/// Version 16 added ttentionSound and doneSound; older files load with both on.
-pub const SCHEMA_VERSION: u32 = 16;
+/// Version 16 added `attentionSound` and `doneSound`; older files load with both on.
+/// Version 17 added `keepOutput`; older files load with it on.
+pub const SCHEMA_VERSION: u32 = 17;
 
 const FONT_SIZE: std::ops::RangeInclusive<u32> = 10..=24;
 const SCROLLBACK: std::ops::RangeInclusive<u32> = 1_000..=100_000;
@@ -160,6 +161,9 @@ pub struct Settings {
     /// A chime when a program in a tab says it finished.
     #[serde(default = "turned_on")]
     pub done_sound: bool,
+    /// Ordinary tabs keep their recent output, encrypted, across a restart.
+    #[serde(default = "turned_on")]
+    pub keep_output: bool,
 }
 
 fn amber() -> String {
@@ -201,6 +205,7 @@ impl Default for Settings {
             pinned_notice_dismissed: false,
             attention_sound: true,
             done_sound: true,
+            keep_output: true,
         }
     }
 }
@@ -411,7 +416,8 @@ mod tests {
                 "showProjectsUsage": true,
                 "pinnedNoticeDismissed": false,
                 "attentionSound": true,
-                "doneSound": true
+                "doneSound": true,
+                "keepOutput": true
             })
         );
         assert!(!file.exists());
@@ -449,6 +455,7 @@ mod tests {
                 pinned_notice_dismissed: true,
                 attention_sound: false,
                 done_sound: true,
+                keep_output: false,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -544,7 +551,7 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 16"));
+            .contains("\"schemaVersion\": 17"));
         assert!(store.settings.notifications);
         fs::remove_dir_all(root).unwrap();
     }
@@ -562,7 +569,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
         store.save(store.settings.clone()).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 16"));
+        assert!(saved.contains("\"schemaVersion\": 17"));
         assert!(saved.contains("\"automaticUpdates\": true"));
         fs::remove_dir_all(root).unwrap();
     }
@@ -585,7 +592,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 16"));
+        assert!(saved.contains("\"schemaVersion\": 17"));
         assert!(saved.contains("\"language\": \"en\""));
         assert_eq!(SettingsStore::open(file).settings.language, Language::En);
         fs::remove_dir_all(root).unwrap();
@@ -609,7 +616,7 @@ mod tests {
         store.save(s).unwrap();
         assert!(fs::read_to_string(&path)
             .unwrap()
-            .contains("\"schemaVersion\": 16"));
+            .contains("\"schemaVersion\": 17"));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -635,7 +642,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&path).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 16"));
+        assert!(saved.contains("\"schemaVersion\": 17"));
         assert!(SettingsStore::open(path).settings.pinned_notice_dismissed);
         fs::remove_dir_all(root).unwrap();
     }
@@ -659,9 +666,32 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&path).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 16"));
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         let reopened = SettingsStore::open(path).settings;
         assert!(reopened.attention_sound && !reopened.done_sound);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_16_file_loads_with_output_kept() {
+        let root = folder();
+        let path = root.join("settings.json");
+        let old = r#"{"schemaVersion":16,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"attentionSound":false,"doneSound":true}}"#;
+        fs::write(&path, old).unwrap();
+        let mut store = SettingsStore::open(path.clone());
+        assert!(store.load_error.is_none());
+        let s = store.settings.clone();
+        assert!(s.keep_output && !s.attention_sound);
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        store
+            .save(Settings {
+                keep_output: false,
+                ..s
+            })
+            .unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("\"schemaVersion\": 17"));
+        assert!(!SettingsStore::open(path).settings.keep_output);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -690,7 +720,7 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
         assert!(!saved.contains("kecode"));
-        assert!(saved.contains("\"schemaVersion\": 16"));
+        assert!(saved.contains("\"schemaVersion\": 17"));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -737,7 +767,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 16"));
+        assert!(saved.contains("\"schemaVersion\": 17"));
         let reopened = SettingsStore::open(file).settings;
         assert_eq!(reopened.theme, Theme::Light);
         assert_eq!(reopened.language, Language::Ar);
@@ -762,7 +792,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 16"));
+        assert!(saved.contains("\"schemaVersion\": 17"));
         assert!(SettingsStore::open(file).settings.gpu_rendering);
         fs::remove_dir_all(root).unwrap();
     }
@@ -800,7 +830,7 @@ mod tests {
             .unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 16"));
+            .contains("\"schemaVersion\": 17"));
         assert!(!SettingsStore::open(file).settings.command_status);
         fs::remove_dir_all(root).unwrap();
     }
@@ -826,7 +856,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 16"));
+        assert!(saved.contains("\"schemaVersion\": 17"));
         assert!(!saved.contains("rail"));
         assert!(!SettingsStore::open(file).settings.coloured_prompt);
         fs::remove_dir_all(root).unwrap();

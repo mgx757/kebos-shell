@@ -437,6 +437,11 @@ export const en = {
       loadProfileNote: 'Run your profile script in new PowerShell sessions.',
       restore: 'Restore sessions',
       restoreNote: 'Reopen your tabs and layout the next time the app starts.',
+      keepOutput: 'Keep terminal output after restart',
+      keepOutputNote:
+        'Restored tabs show their last output above the new prompt. It is saved encrypted for your Windows account; administrator, SSH and pinned tabs are never saved.',
+      clearSavedOutput: 'Clear saved output',
+      savedOutputCleared: 'Saved terminal output was deleted.',
       toolDistributions: 'Show tool WSL distributions',
       toolDistributionsNote:
         'Also list distributions that Podman, Docker Desktop and Rancher Desktop create for themselves.',

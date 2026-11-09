@@ -457,6 +457,11 @@ export const ar: Messages = {
       restore: 'استعادة الجلسات',
       restoreNote:
         'إعادة فتح تبويباتك وتخطيطك عند بدء التطبيق في المرة القادمة.',
+      keepOutput: 'الاحتفاظ بإخراج الطرفية بعد إعادة التشغيل',
+      keepOutputNote:
+        'تعرض التبويبات المستعادة آخر إخراج لها فوق الموجّه الجديد. يُحفظ مشفّرًا لحساب Windows الخاص بك، ولا تُحفظ تبويبات المسؤول وSSH والمثبّتة أبدًا.',
+      clearSavedOutput: 'مسح الإخراج المحفوظ',
+      savedOutputCleared: 'حُذف إخراج الطرفية المحفوظ.',
       toolDistributions: 'إظهار توزيعات WSL الخاصة بالأدوات',
       toolDistributionsNote:
         'عرض التوزيعات التي تنشئها Podman وDocker Desktop وRancher Desktop لنفسها.',

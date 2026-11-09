@@ -270,6 +270,8 @@ export interface Settings {
   attentionSound: boolean;
   /** A chime when a program in a tab says it finished. */
   doneSound: boolean;
+  /** Ordinary tabs keep their recent output, encrypted, across a restart. */
+  keepOutput: boolean;
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
@@ -301,6 +303,7 @@ export const defaultSettings: Settings = {
   pinnedNoticeDismissed: false,
   attentionSound: true,
   doneSound: true,
+  keepOutput: true,
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */

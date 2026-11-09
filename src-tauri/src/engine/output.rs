@@ -6,7 +6,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-const OUTPUT_LIMIT: usize = 512 * 1024;
+/// Also what a tab keeps across a restart (`scrollback::PER_SESSION`).
+const OUTPUT_LIMIT: usize = 1024 * 1024;
 
 #[derive(Default)]
 pub(super) struct OutputBuffer {

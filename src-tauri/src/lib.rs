@@ -32,6 +32,7 @@ mod ports;
 mod proptest_support;
 mod pty;
 mod restart;
+mod scrollback;
 mod secrets;
 mod security;
 mod session_layout;
@@ -180,6 +181,16 @@ async fn reconnect_session(state: AppHandleState<'_>, id: String) -> AppResult<S
 #[tauri::command]
 async fn restore_sessions(state: AppHandleState<'_>) -> AppResult<session_layout::RestoredLayout> {
     blocking("restore_sessions", state, |s| s.restore_sessions()).await
+}
+
+/// Deletes every tab's saved output now.
+#[tauri::command]
+async fn clear_saved_output(state: AppHandleState<'_>) -> AppResult<()> {
+    blocking("clear_saved_output", state, |s| {
+        s.clear_saved_output();
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -633,6 +644,15 @@ pub fn run() {
             state.attach_stack_sink(Box::new(move |status| {
                 let _ = handle.emit_to("main", "stack-changed", status);
             }));
+            // A crash loses at most a minute of a tab's output.
+            let saver = Arc::downgrade(&state);
+            threads::spawn("oluza-output-save", move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+                match saver.upgrade() {
+                    Some(state) => state.save_output(),
+                    None => return,
+                }
+            })?;
             let updater_state = state.clone();
             app.manage(state);
             app.manage(monitor);
@@ -654,6 +674,7 @@ pub fn run() {
             rename_session,
             update_session_layout,
             restore_sessions,
+            clear_saved_output,
             list_hosts,
             add_host,
             update_host,

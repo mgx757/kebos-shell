@@ -525,6 +525,85 @@ fn tabs_come_back_named_in_their_folders_and_panels_after_a_restart() {
     state.engine.shutdown();
 }
 
+/// The tab's whole history as text.
+fn history(state: &AppState, id: &str) -> String {
+    let (_, bytes) = state.engine.output_tail(id, usize::MAX).unwrap();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+fn wait_for_text(state: &AppState, id: &str, text: &str) -> String {
+    for _ in 0..200 {
+        let seen = history(state, id);
+        if seen.contains(text) {
+            return seen;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    panic!("{text:?} never appeared in {:?}", history(state, id));
+}
+
+#[test]
+fn a_tab_comes_back_with_its_output_a_mode_reset_and_a_divider() {
+    let f = fixture();
+    let data = f.root.join("data");
+    let s = &f.state;
+    // Nothing is saved before the last run's files were restored.
+    assert!(s.restore_sessions().unwrap().sessions.is_empty());
+    let session = s.create_session(Shell::Cmd, "user", None).unwrap();
+    s.write_terminal(&session.id, "echo OLUZA-%COMPUTERNAME:~0,0%KEPT-MARK\r")
+        .unwrap();
+    wait_for_text(s, &session.id, "OLUZA-KEPT-MARK");
+    s.update_session_layout(arrangement(
+        &[&session],
+        [Some(&session), None, None, None],
+        1,
+    ));
+    s.save_layout_on_exit();
+    s.engine.shutdown();
+    let file = data.join("scrollback").join(format!("{}.bin", session.id));
+    let sealed = fs::read(&file).unwrap();
+    assert!(!sealed.windows(15).any(|w| w == b"OLUZA-KEPT-MARK"));
+
+    let state = AppState::open(&data, f.root.to_string_lossy().into(), Arc::new(|_| {})).unwrap();
+    let restored = state.restore_sessions().unwrap();
+    let id = &restored.sessions[0].id;
+    let seen = history(&state, id);
+    let mark = seen.find("OLUZA-KEPT-MARK").unwrap();
+    let reset = seen.find(scrollback::MODE_RESET).unwrap();
+    let divider = seen.find("──── Restored output from ").unwrap();
+    assert!(mark < reset && reset < divider, "{seen:?}");
+    assert!(seen[divider..].contains(", session restarted ────"));
+    // Restored once, then gone.
+    assert!(!file.exists());
+    assert!(fs::read_dir(data.join("scrollback"))
+        .unwrap()
+        .next()
+        .is_none());
+    state.engine.shutdown();
+}
+
+#[test]
+fn turning_kept_output_off_deletes_the_saved_files() {
+    let f = fixture();
+    let s = &f.state;
+    s.restore_sessions().unwrap();
+    let session = s.create_session(Shell::Cmd, "user", None).unwrap();
+    wait_for_text(s, &session.id, ">");
+    s.save_output();
+    let folder = f.root.join("data/scrollback");
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    s.clear_saved_output();
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+    s.save_output();
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    let mut settings = s.get_settings();
+    settings.keep_output = false;
+    s.save_settings(settings).unwrap();
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+    s.save_output();
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+}
+
 #[test]
 fn administrator_sessions_are_counted_and_a_missing_shell_is_skipped() {
     let f = fixture();

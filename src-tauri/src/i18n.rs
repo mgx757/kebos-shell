@@ -117,6 +117,10 @@ pub enum Text<'a> {
     PinnedRestart,
     /// A notification for a bell with no text.
     AttentionBell,
+    /// The line between a tab's saved output and its new shell.
+    RestoredOutput {
+        at: &'a str,
+    },
 }
 
 /// `text` in the current language.
@@ -145,6 +149,7 @@ fn english(text: Text) -> String {
         Text::RestartFailed { error } => format!("could not restart: {error}"),
         Text::PinnedRestart => "Pinned: session restarted in background mode".into(),
         Text::AttentionBell => "A program in this tab needs your attention.".into(),
+        Text::RestoredOutput { at } => format!("Restored output from {at}, session restarted"),
     }
 }
 
@@ -162,6 +167,7 @@ fn arabic(text: Text) -> String {
         Text::RestartFailed { error } => format!("تعذّرت إعادة التشغيل: {error}"),
         Text::PinnedRestart => "مثبّتة: أُعيد تشغيل الجلسة في وضع الخلفية".into(),
         Text::AttentionBell => "برنامج في هذا التبويب يحتاج انتباهك.".into(),
+        Text::RestoredOutput { at } => format!("إخراج مستعاد من {at}، أُعيد تشغيل الجلسة"),
     }
 }
 

@@ -124,6 +124,8 @@ pub struct LaunchOptions {
     pub prompt_colour: String,
     /// For an SSH session: the `ssh.exe` to run and its checked arguments.
     pub ssh: Option<SshLaunch>,
+    /// Shown before the shell's first output: a restored tab's saved output.
+    pub preface: Vec<u8>,
 }
 
 /// What an SSH session runs (see `ssh.rs`).
@@ -441,6 +443,9 @@ impl Engine {
         };
         let (process, reader) = Process::local(info.clone(), pty, log);
         let process = Arc::new(process);
+        if !options.preface.is_empty() {
+            process.preload(&options.preface);
+        }
         processes.insert(info.id.clone(), process.clone());
         drop(processes);
         if let Some(error) = log_error {
@@ -860,6 +865,25 @@ impl Engine {
     pub fn ack_output(&self, id: &str, seq: u64) -> AppResult<()> {
         self.process(id)?.stream.ack(seq);
         Ok(())
+    }
+
+    /// The newest `max` bytes of the session's history, with the sequence number
+    /// of its last chunk.
+    pub fn output_tail(&self, id: &str, max: usize) -> AppResult<(u64, Vec<u8>)> {
+        let process = self.process(id)?;
+        let output = process.output.lock();
+        let total: usize = output.chunks.iter().map(|c| c.data.len()).sum();
+        let skip = total.saturating_sub(max);
+        let mut tail = Vec::with_capacity(total - skip);
+        let mut seen = 0;
+        for chunk in &output.chunks {
+            let end = seen + chunk.data.len();
+            if end > skip {
+                tail.extend_from_slice(&chunk.data[skip.saturating_sub(seen)..]);
+            }
+            seen = end;
+        }
+        Ok((output.last_seq(), tail))
     }
 
     /// The session's history as one raw frame (see `output::frame`).

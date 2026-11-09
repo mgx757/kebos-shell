@@ -27,8 +27,9 @@ use std::{
 /// file is flattened into one list of tabs and the panels of its current page.
 /// Version 4 adds the divider positions. Version 5 (1.5) can hold SSH tabs, which
 /// are saved even when not connected. Version 6 (1.7) marks pinned tabs, and
-/// names the host session a running one is reattached to.
-pub const SCHEMA_VERSION: u32 = 6;
+/// names the host session a running one is reattached to. Version 7 (1.8) names
+/// the session whose output an ordinary tab may have kept (`scrollback.rs`).
+pub const SCHEMA_VERSION: u32 = 7;
 /// Divider positions are the first column's or row's share in thousandths.
 pub const SPLIT_MIN: u16 = 150;
 pub const SPLIT_MAX: u16 = 850;
@@ -63,6 +64,10 @@ pub struct SavedTab {
     /// The host's session for this tab, while it runs there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_session: Option<String>,
+    /// The session this ordinary tab was, whose output may be saved under
+    /// `scrollback/<id>.bin`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -108,6 +113,11 @@ fn usable(layout: &SavedLayout) -> bool {
         && (SPLIT_MIN..=SPLIT_MAX).contains(&layout.row_split)
         && layout.tabs.len() <= MAX_TABS
         && layout.tabs.iter().all(|t| valid_tab_name(&t.name))
+        && layout
+            .tabs
+            .iter()
+            .filter_map(|t| t.output.as_deref())
+            .all(crate::scrollback::valid_id)
         && layout
             .panes
             .iter()
@@ -163,6 +173,8 @@ fn migrate(from: u32, mut value: Value) -> Option<Value> {
         4 => {}
         // Pinned tabs are new; a tab without the fields isn't pinned.
         5 => {}
+        // Saved output is new; a tab without the field has none.
+        6 => {}
         _ => return None,
     }
     fields.insert("schemaVersion".into(), (from + 1).into());
@@ -187,6 +199,17 @@ fn parse(data: &[u8]) -> Option<SavedLayout> {
         value = migrate(version, value)?;
     }
     serde_json::from_value(value).ok().filter(usable)
+}
+
+/// An ordinary tab: one whose output may be kept across a restart. Pinned tabs
+/// keep running in the host, SSH tabs reconnect, and administrator sessions
+/// and project runs are never kept.
+pub fn keeps_output(session: &SessionInfo) -> bool {
+    session.project_id.is_none()
+        && session.permission == Permission::User
+        && !session.shell.is_ssh()
+        && !session.pinned
+        && !session.hosted
 }
 
 /// Composes the file's contents: what the frontend arranged, as it is right now.
@@ -223,6 +246,8 @@ pub fn compose(arrangement: &Arrangement, sessions: &[SessionInfo], all_tabs: bo
                     .unwrap_or_else(|| session.directory.clone()),
                 pinned: session.pinned,
                 host_session: session.hosted.then(|| session.id.clone()),
+                output: (keeps_output(session) && crate::scrollback::valid_id(&session.id))
+                    .then(|| session.id.clone()),
             })
             .collect(),
         panes,
@@ -558,12 +583,47 @@ mod tests {
     }
 
     #[test]
+    fn a_version_6_file_loads_with_no_saved_output_and_ordinary_tabs_name_theirs() {
+        let v6 = r#"{"schemaVersion":6,"tabs":[{"name":"A","shell":"cmd","cwd":"C:\\","pinned":true}],"panes":[0,null,null,null],"layout":1,"focusedPane":0,"colSplit":500,"rowSplit":500,"administratorSessions":0}"#;
+        let layout = parse(v6.as_bytes()).unwrap();
+        assert_eq!(layout.schema_version, SCHEMA_VERSION);
+        assert_eq!(layout.tabs[0].output, None);
+        let id = "6f1c2a3e-8b44-4c55-9d66-0a1b2c3d4e5f";
+        let mut pinned = session("p", Permission::User);
+        pinned.pinned = true;
+        let mut ssh = session("s", Permission::User);
+        ssh.shell = Shell::Ssh("0b1c2a3e-8b44-4c55-9d66-0a1b2c3d4e5f".into());
+        let sessions = [
+            session(id, Permission::User),
+            session("i", Permission::InheritedAdministrator),
+            pinned,
+            ssh,
+        ];
+        let layout = compose(
+            &arrangement(&[id, "i", "p", "s"], [None, None, None, None]),
+            &sessions,
+            true,
+        );
+        let outputs: Vec<_> = layout.tabs.iter().map(|t| t.output.as_deref()).collect();
+        assert_eq!(outputs, [Some(id), None, None, None]);
+        let written = serde_json::to_string(&layout).unwrap();
+        assert_eq!(
+            parse(written.as_bytes()).unwrap().tabs[0].output.as_deref(),
+            Some(id)
+        );
+    }
+
+    #[test]
     fn an_unusable_file_is_set_aside_not_lost() {
         let good = r#"{"schemaVersion":1,"tabs":[],"panes":[null,null,null,null],"layout":1,"focusedPane":0,"administratorSessions":0}"#;
         assert!(parse(good.as_bytes()).is_some());
         for bad in [
             "{ not json".to_string(),
-            good.replace(r#""schemaVersion":1"#, r#""schemaVersion":7"#),
+            good.replace(r#""schemaVersion":1"#, r#""schemaVersion":8"#),
+            good.replace(
+                r#""schemaVersion":1,"tabs":[]"#,
+                r#""schemaVersion":7,"tabs":[{"name":"x","shell":"cmd","cwd":"C:\\","output":"..\\..\\x"}]"#,
+            ),
             good.replace(r#""layout":1"#, r#""layout":3"#),
             good.replace(r#""focusedPane":0"#, r#""focusedPane":4"#),
             good.replace("[null,null,null,null]", "[0,null,null,null]"),
