@@ -256,6 +256,45 @@ export default function TerminalView({
         }
         return false;
       }
+      const plain = event.ctrlKey && !event.shiftKey && !event.altKey;
+      if (plain && currentSettings().ctrlCopyPaste) {
+        if (event.code === 'KeyC' && term.hasSelection()) {
+          if (event.type === 'keydown') {
+            event.preventDefault();
+            void copy();
+          }
+          return false;
+        }
+        if (event.code === 'KeyV' && !readOnly) {
+          if (event.type === 'keydown') {
+            event.preventDefault();
+            navigator.clipboard
+              .readText()
+              .then((text) => term.paste(text))
+              .catch(() =>
+                workspace.notify(t('terminal.clipboardDenied'), true),
+              );
+          }
+          return false;
+        }
+      }
+      if (event.ctrlKey && !event.altKey && currentSettings().zoomKeys) {
+        const step =
+          event.code === 'Equal' || event.code === 'NumpadAdd'
+            ? 1
+            : event.code === 'Minus' || event.code === 'NumpadSubtract'
+              ? -1
+              : event.code === 'Digit0' || event.code === 'Numpad0'
+                ? 'reset'
+                : null;
+        if (step !== null) {
+          if (event.type === 'keydown') {
+            event.preventDefault();
+            workspace.zoomFont(step);
+          }
+          return false;
+        }
+      }
       if (
         event.ctrlKey &&
         event.shiftKey &&
@@ -266,8 +305,16 @@ export default function TerminalView({
         return false;
       return true;
     });
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey || !currentSettings().zoomKeys || event.deltaY === 0)
+        return;
+      event.preventDefault();
+      workspace.zoomFont(event.deltaY < 0 ? 1 : -1);
+    };
+    container.addEventListener('wheel', wheel, { passive: false });
     fitTerminal();
     return () => {
+      container.removeEventListener('wheel', wheel);
       disposed = true;
       bindRef.current = null;
       input.dispose();

@@ -1108,8 +1108,15 @@ function LogsDialog({
 }
 
 export default function ProjectsPage() {
-  const { projects, stacks, sessions, resources, busyProjects, info } =
-    useWorkspace();
+  const {
+    projects,
+    stacks,
+    sessions,
+    resources,
+    busyProjects,
+    info,
+    settings,
+  } = useWorkspace();
   const [dialog, setDialog] = useState<Project | 'new' | null>(null);
   const [remove, setRemove] = useState<Project | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -1171,59 +1178,61 @@ export default function ProjectsPage() {
           </button>
         </header>
 
-        <section
-          className="system-strip"
-          aria-label={t('projects.system.label')}
-        >
-          <div className="sys-cell">
-            <span className="sys-label">
-              <Cpu size={14} />
-              {t('status.cpu')}
-            </span>
-            <span className="sys-value">
-              {measured ? resources.cpu.toFixed(1) : '—'}
-              <small>%</small>
-            </span>
-            <StripeMeter
-              value={measured ? resources.cpu : 0}
-              segments={44}
-              label={t('projects.system.cpuUsage')}
-            />
-          </div>
-          <div className="sys-cell">
-            <span className="sys-label">
-              <MemoryStick size={14} />
-              {t('projects.system.memory')}
-            </span>
-            <span className="sys-value">
-              {measured ? formatMemory(resources.usedMemory) : '—'}
-              <small>
-                {t('projects.system.of', {
-                  total: measured ? formatMemory(resources.totalMemory) : '—',
-                })}
-              </small>
-            </span>
-            <StripeMeter
-              value={measured ? memoryPercent : 0}
-              segments={44}
-              label={t('projects.system.memoryUsage')}
-            />
-          </div>
-          <div className="sys-cell">
-            <span className="sys-label">
-              <HardDrive size={14} />
-              {t('projects.system.processes')}
-            </span>
-            <span className="sys-value">
-              {measured ? resources.processCount : '—'}
-            </span>
-            <span className="sys-foot">
-              {measured
-                ? t('projects.system.sampled')
-                : t('projects.system.waiting')}
-            </span>
-          </div>
-        </section>
+        {settings.showProjectsUsage ? (
+          <section
+            className="system-strip"
+            aria-label={t('projects.system.label')}
+          >
+            <div className="sys-cell">
+              <span className="sys-label">
+                <Cpu size={14} />
+                {t('status.cpu')}
+              </span>
+              <span className="sys-value">
+                {measured ? resources.cpu.toFixed(1) : '—'}
+                <small>%</small>
+              </span>
+              <StripeMeter
+                value={measured ? resources.cpu : 0}
+                segments={44}
+                label={t('projects.system.cpuUsage')}
+              />
+            </div>
+            <div className="sys-cell">
+              <span className="sys-label">
+                <MemoryStick size={14} />
+                {t('projects.system.memory')}
+              </span>
+              <span className="sys-value">
+                {measured ? formatMemory(resources.usedMemory) : '—'}
+                <small>
+                  {t('projects.system.of', {
+                    total: measured ? formatMemory(resources.totalMemory) : '—',
+                  })}
+                </small>
+              </span>
+              <StripeMeter
+                value={measured ? memoryPercent : 0}
+                segments={44}
+                label={t('projects.system.memoryUsage')}
+              />
+            </div>
+            <div className="sys-cell">
+              <span className="sys-label">
+                <HardDrive size={14} />
+                {t('projects.system.processes')}
+              </span>
+              <span className="sys-value">
+                {measured ? resources.processCount : '—'}
+              </span>
+              <span className="sys-foot">
+                {measured
+                  ? t('projects.system.sampled')
+                  : t('projects.system.waiting')}
+              </span>
+            </div>
+          </section>
+        ) : null}
 
         <StacksSection />
 
@@ -1375,24 +1384,28 @@ export default function ProjectsPage() {
                             : t('projects.facts.never')}
                       </dd>
                     </div>
-                    <div>
-                      <dt>{t('status.cpu')}</dt>
-                      <dd>
-                        {isRunning
-                          ? metric
-                            ? `${metric.cpu.toFixed(1)}%`
-                            : t('projects.facts.sampling')
-                          : '—'}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{t('projects.system.memory')}</dt>
-                      <dd>
-                        {isRunning && metric
-                          ? formatMemory(metric.memory)
-                          : '—'}
-                      </dd>
-                    </div>
+                    {settings.showProjectsUsage ? (
+                      <>
+                        <div>
+                          <dt>{t('status.cpu')}</dt>
+                          <dd>
+                            {isRunning
+                              ? metric
+                                ? `${metric.cpu.toFixed(1)}%`
+                                : t('projects.facts.sampling')
+                              : '—'}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>{t('projects.system.memory')}</dt>
+                          <dd>
+                            {isRunning && metric
+                              ? formatMemory(metric.memory)
+                              : '—'}
+                          </dd>
+                        </div>
+                      </>
+                    ) : null}
                     {isRunning ? (
                       <div>
                         <dt>{t('projects.system.processes')}</dt>
@@ -1412,7 +1425,7 @@ export default function ProjectsPage() {
                       </div>
                     ) : null}
                   </dl>
-                  {isRunning && metric ? (
+                  {settings.showProjectsUsage && isRunning && metric ? (
                     <UsageSparkline
                       projectId={project.id}
                       sampledAt={resources.sampledAt}

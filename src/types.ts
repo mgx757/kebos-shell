@@ -251,6 +251,14 @@ export interface Settings {
   commandStatus: boolean;
   /** Colour the default prompt of new PowerShell and cmd sessions. */
   colouredPrompt: boolean;
+  /** The prompt's colour, `#rrggbb`. */
+  promptColour: string;
+  /** Ctrl+C copies a selection, Ctrl+V pastes. */
+  ctrlCopyPaste: boolean;
+  /** Ctrl + / − / 0 and Ctrl+wheel zoom the terminal font. */
+  zoomKeys: boolean;
+  showTerminalUsage: boolean;
+  showProjectsUsage: boolean;
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
@@ -274,6 +282,11 @@ export const defaultSettings: Settings = {
   gpuRendering: false,
   commandStatus: true,
   colouredPrompt: true,
+  promptColour: '#ffb000',
+  ctrlCopyPaste: true,
+  zoomKeys: true,
+  showTerminalUsage: true,
+  showProjectsUsage: true,
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */

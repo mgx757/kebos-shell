@@ -117,7 +117,9 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
                           <i />
                           {session.status === 'running'
                             ? pane >= 0
-                              ? t('sessions.runningInPanel', { panel: pane + 1 })
+                              ? t('sessions.runningInPanel', {
+                                  panel: pane + 1,
+                                })
                               : t('status.running')
                             : t('sessions.exited', {
                                 code: session.exitCode ?? '—',
@@ -153,9 +155,7 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
           <div className="empty-state">
             <BrandMark size={72} striped tile={false} />
             <h2>{t('sessions.emptyTitle')}</h2>
-            <p>
-              {t('sessions.emptyBody')}
-            </p>
+            <p>{t('sessions.emptyBody')}</p>
             <button
               disabled={!desktop}
               className="button button-primary"
@@ -166,9 +166,7 @@ export default function SessionsPage({ onNew }: { onNew: () => void }) {
             </button>
           </div>
         )}
-        <p className="page-note">
-          {t('sessions.note')}
-        </p>
+        <p className="page-note">{t('sessions.note')}</p>
       </div>
     </div>
   );

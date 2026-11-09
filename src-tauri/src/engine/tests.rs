@@ -755,8 +755,44 @@ fn the_prompt_is_coloured_only_when_asked() {
         shells::shell_command(shell, None, &options, &launch_for(&detected)).unwrap()
     };
     for shell in [Shell::Powershell, Shell::Pwsh] {
-        assert!(with(&shell, true).args.join(" ").contains("[93m"));
-        assert!(!with(&shell, false).args.join(" ").contains("[93m"));
+        assert!(with(&shell, true)
+            .args
+            .join(" ")
+            .contains("OLUZA_PROMPT_COLOUR"));
+        assert!(!with(&shell, false)
+            .args
+            .join(" ")
+            .contains("OLUZA_PROMPT_COLOUR"));
+    }
+    // The colour reaches PowerShell as a validated variable and cmd as truecolour.
+    let coloured = |colour: &str, shell: &Shell| {
+        let options = LaunchOptions {
+            coloured_prompt: true,
+            prompt_colour: colour.into(),
+            ..LaunchOptions::default()
+        };
+        shells::shell_command(shell, None, &options, &launch_for(&every_shell())).unwrap()
+    };
+    let ps = coloured("#10ab20", &Shell::Powershell);
+    assert!(ps
+        .env
+        .contains(&("OLUZA_PROMPT_COLOUR".into(), "#10ab20".into())));
+    let bad = coloured("#10ab2;calc", &Shell::Powershell);
+    assert!(!bad
+        .env
+        .iter()
+        .any(|(name, _)| name == "OLUZA_PROMPT_COLOUR"));
+    if std::env::var_os("PROMPT").is_none() {
+        let cmd = coloured("#10ab20", &Shell::Cmd);
+        assert!(cmd
+            .env
+            .iter()
+            .any(|(n, v)| n == "PROMPT" && v.contains("$E[38;2;16;171;32m$P")));
+        let bad = coloured("#zzzzzz", &Shell::Cmd);
+        assert!(bad
+            .env
+            .iter()
+            .any(|(n, v)| n == "PROMPT" && v.contains("$E[93m$P")));
     }
     let prompt = |coloured| {
         with(&Shell::Cmd, coloured)

@@ -88,8 +88,14 @@ fn get_language() -> i18n::Lang {
 }
 
 #[tauri::command]
-async fn save_settings(state: AppHandleState<'_>, settings: Settings) -> AppResult<Settings> {
-    blocking("save_settings", state, move |s| s.save_settings(settings)).await
+async fn save_settings(
+    state: AppHandleState<'_>,
+    control: State<'_, Arc<monitor::MonitorControl>>,
+    settings: Settings,
+) -> AppResult<Settings> {
+    let saved = blocking("save_settings", state, move |s| s.save_settings(settings)).await?;
+    control.set_system_wanted(saved.show_terminal_usage || saved.show_projects_usage);
+    Ok(saved)
 }
 
 /// Looks for installed shells again (the new session menu does this when it opens).
@@ -545,6 +551,8 @@ pub fn run() {
                     let _ = handle.emit_to("main", "resources", snapshot);
                 }
             })?;
+            let settings = state.get_settings();
+            monitor.set_system_wanted(settings.show_terminal_usage || settings.show_projects_usage);
             let handle = app.handle().clone();
             monitor::start_system(&state.engine, &monitor, move |usage| {
                 let _ = handle.emit_to("main", "system-usage", usage);

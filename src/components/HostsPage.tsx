@@ -220,9 +220,7 @@ function HostDialog({
           ltr: true,
         })}
         {field('port', t('hosts.form.port'), port, setPort, { ltr: true })}
-        <div
-          className={`form-field ${shown('identity') ? 'has-error' : ''}`}
-        >
+        <div className={`form-field ${shown('identity') ? 'has-error' : ''}`}>
           <label htmlFor="host-identity">{t('hosts.form.identity')}</label>
           <div className="input-row">
             <input

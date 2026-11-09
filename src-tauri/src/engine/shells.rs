@@ -83,10 +83,40 @@ const POWER_SHELL_PROMPT: &str = "$global:oluzaPrompt = $function:prompt; functi
 /// (amber), the rest as is. It only replaces a prompt whose text is still the
 /// default, so a prompt from the user's profile is left alone. Without colours it
 /// reads exactly as the default does. Runs before the wrappers above and below.
-const POWER_SHELL_COLOURED_PROMPT: &str = r"if ([string]$function:prompt -match 'PS \$\(\$executionContext\.SessionState\.Path\.CurrentLocation\)') { function global:prompt { $e = [char]27; $e + '[90mPS' + $e + '[0m ' + $e + '[93m' + [string]$executionContext.SessionState.Path.CurrentLocation + $e + '[0m' + ('>' * ($nestedPromptLevel + 1)) + ' ' } }; ";
+const POWER_SHELL_COLOURED_PROMPT: &str = r"if ([string]$function:prompt -match 'PS \$\(\$executionContext\.SessionState\.Path\.CurrentLocation\)') { $c = '93'; if ($env:OLUZA_PROMPT_COLOUR -match '^#[0-9a-fA-F]{6}$') { $h = $env:OLUZA_PROMPT_COLOUR; $c = '38;2;' + [Convert]::ToInt32($h.Substring(1,2),16) + ';' + [Convert]::ToInt32($h.Substring(3,2),16) + ';' + [Convert]::ToInt32($h.Substring(5,2),16) }; function global:prompt { $e = [char]27; $e + '[90mPS' + $e + '[0m ' + $e + '[' + $c + 'm' + [string]$executionContext.SessionState.Path.CurrentLocation + $e + '[0m' + ('>' * ($nestedPromptLevel + 1)) + ' ' } }; ";
 /// cmd's default prompt, and the same with the folder in bright yellow.
 const CMD_DEFAULT_PROMPT: &str = "$P$G";
 const CMD_COLOURED_PROMPT: &str = "$E[93m$P$E[0m$G";
+
+/// `r;g;b` of a validated `#rrggbb`, or `None` for anything else, so only hex
+/// digits ever reach a shell.
+fn rgb_of(colour: &str) -> Option<String> {
+    if colour.len() != 7 || !colour.starts_with('#') {
+        return None;
+    }
+    let part = |range: std::ops::Range<usize>| {
+        colour
+            .get(range)
+            .filter(|text| text.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|text| u8::from_str_radix(text, 16).ok())
+    };
+    Some(format!("{};{};{}", part(1..3)?, part(3..5)?, part(5..7)?))
+}
+
+/// PowerShell and its prompt colour, passed as a variable the prompt script
+/// validates again.
+fn with_prompt_colour(
+    mut shell: ShellCommand,
+    command: Option<&str>,
+    options: &LaunchOptions,
+) -> ShellCommand {
+    if command.is_none() && options.coloured_prompt && rgb_of(&options.prompt_colour).is_some() {
+        shell
+            .env
+            .push(("OLUZA_PROMPT_COLOUR".into(), options.prompt_colour.clone()));
+    }
+    shell
+}
 /// In front of cmd.exe's prompt. `$P` is the folder.
 const CMD_PROMPT: &str = r"$E]9;9;$P$E\";
 /// Git Bash reports POSIX paths, which only it can translate.
@@ -177,7 +207,11 @@ pub(super) fn shell_command(
         label: label.clone(),
     };
     Ok(match (shell, detected) {
-        (Shell::Pwsh, Some(program)) => plain(program, power_shell_args(command, options)),
+        (Shell::Pwsh, Some(program)) => with_prompt_colour(
+            plain(program, power_shell_args(command, options)),
+            command,
+            options,
+        ),
         (Shell::GitBash, Some(program)) => {
             let rc = options.integration.as_ref().filter(|_| command.is_none());
             let mut args: Vec<String> = match rc {
@@ -228,9 +262,13 @@ pub(super) fn shell_command(
             wsl.env.push(("WSLENV".into(), shared));
             wsl
         }
-        (Shell::Powershell, _) => plain(
-            system_executable(r"WindowsPowerShell\v1.0\powershell.exe"),
-            power_shell_args(command, options),
+        (Shell::Powershell, _) => with_prompt_colour(
+            plain(
+                system_executable(r"WindowsPowerShell\v1.0\powershell.exe"),
+                power_shell_args(command, options),
+            ),
+            command,
+            options,
         ),
         (Shell::Cmd, _) => {
             let mut args: Vec<String> = vec!["/d".into()];
@@ -241,7 +279,10 @@ pub(super) fn shell_command(
             if command.is_none() {
                 let prompt = std::env::var("PROMPT").unwrap_or_else(|_| CMD_DEFAULT_PROMPT.into());
                 let prompt = if options.coloured_prompt && prompt == CMD_DEFAULT_PROMPT {
-                    CMD_COLOURED_PROMPT.into()
+                    match rgb_of(&options.prompt_colour) {
+                        Some(rgb) => format!("$E[38;2;{rgb}m$P$E[0m$G"),
+                        None => CMD_COLOURED_PROMPT.into(),
+                    }
                 } else {
                     prompt
                 };

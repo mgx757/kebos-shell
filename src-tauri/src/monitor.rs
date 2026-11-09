@@ -15,7 +15,10 @@ use crate::{
 use parking_lot::{Condvar, Mutex};
 use std::{
     collections::HashMap,
-    sync::{atomic::Ordering, Arc},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -38,6 +41,8 @@ fn cpu_percent(cpu_time: Duration, wall: Duration, cpus: usize) -> f32 {
 pub struct MonitorControl {
     active: Mutex<bool>,
     changed: Condvar,
+    /// Whether anything shows the global figures; when not, their sampler sleeps.
+    system_wanted: AtomicBool,
 }
 
 impl MonitorControl {
@@ -45,7 +50,29 @@ impl MonitorControl {
         Self {
             active: Mutex::new(true),
             changed: Condvar::new(),
+            system_wanted: AtomicBool::new(true),
         }
+    }
+
+    /// Wakes or parks the global CPU, memory and GPU sampler.
+    pub fn set_system_wanted(&self, wanted: bool) {
+        let _guard = self.active.lock();
+        if self.system_wanted.swap(wanted, Ordering::Relaxed) != wanted {
+            self.changed.notify_all();
+        }
+    }
+
+    fn system_wanted(&self) -> bool {
+        self.system_wanted.load(Ordering::Relaxed)
+    }
+
+    /// Blocks while nothing wants the global figures, waking now and then so a
+    /// shutdown is noticed.
+    fn wait_until_system_wanted(&self) {
+        let mut active = self.active.lock();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        self.changed
+            .wait_while_until(&mut active, |_| !self.system_wanted(), deadline);
     }
 
     /// Becoming visible takes a sample right away.
@@ -138,6 +165,10 @@ pub fn start_system(
                 break;
             }
             drop(engine);
+            if !control.system_wanted() {
+                control.wait_until_system_wanted();
+                continue;
+            }
             if control.is_active() {
                 if let Err(error) = threads::catch("the system usage sampler", || {
                     let mut usage = system_usage(&mut system);

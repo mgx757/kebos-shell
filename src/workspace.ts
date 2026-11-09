@@ -183,6 +183,7 @@ const latestSessions = new Map<string, Session>();
 let initialized = false;
 let toastTimeout: ReturnType<typeof setTimeout> | undefined;
 /** Saves run one at a time, so the last change made is the one that sticks. */
+let zoomTarget: number | null = null;
 let settingsChain: Promise<unknown> = Promise.resolve();
 let scanned = false;
 /** When the last 1 s system sample arrived. */
@@ -699,6 +700,21 @@ export const workspace = {
   /** Saves one change; rejects with the back end's message if it is refused. */
   setUpdate(found: UpdateInfo | null) {
     update({ update: found });
+  },
+  /** Ctrl + / Ctrl − / Ctrl 0: the global terminal font, within its limits. */
+  zoomFont(step: number | 'reset') {
+    const base = zoomTarget ?? state.settings.fontSize;
+    const next =
+      step === 'reset'
+        ? defaultSettings.fontSize
+        : Math.min(24, Math.max(10, base + step));
+    if (next === base) return;
+    zoomTarget = next;
+    void this.saveSettings({ fontSize: next })
+      .catch(() => {})
+      .finally(() => {
+        if (zoomTarget === next) zoomTarget = null;
+      });
   },
   saveSettings(patch: Partial<Settings>) {
     const saved = settingsChain.then(async () => {

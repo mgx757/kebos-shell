@@ -229,6 +229,7 @@ impl AppState {
             load_profile: settings.load_powershell_profile,
             integration: self.integration_for(&settings),
             coloured_prompt: settings.coloured_prompt,
+            prompt_colour: settings.prompt_colour.clone(),
             ..LaunchOptions::default()
         };
         let mut restored = RestoredLayout {
@@ -320,6 +321,7 @@ impl AppState {
             load_profile: settings.load_powershell_profile,
             integration: self.integration_for(&settings),
             coloured_prompt: settings.coloured_prompt,
+            prompt_colour: settings.prompt_colour.clone(),
             ..LaunchOptions::default()
         };
         if security::check_permission(permission)? == Permission::Administrator {

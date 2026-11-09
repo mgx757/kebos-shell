@@ -386,6 +386,31 @@ export const en = {
       experimental: 'Experimental',
       commandStatus: 'Show command status on tabs',
       colouredPrompt: 'Coloured prompt',
+      promptColour: 'Prompt colour',
+      promptColourNote:
+        'The folder in the default PowerShell and cmd prompt. Applies to new sessions.',
+      promptCustom: 'Custom colour, #rrggbb',
+      promptPreview: 'Prompt preview',
+      promptContrast:
+        'Low contrast: {ratio}:1 against the terminal background (4.5:1 recommended).',
+      promptColours: {
+        amber: 'Amber',
+        green: 'Green',
+        cyan: 'Cyan',
+        blue: 'Blue',
+        magenta: 'Magenta',
+        white: 'White',
+      },
+      copyPaste: 'Copy and paste with Ctrl+C / Ctrl+V',
+      copyPasteNote:
+        'Ctrl+C copies selected text and interrupts otherwise. Off sends both keys to the shell. Ctrl+Shift+C and Ctrl+Shift+V always work.',
+      zoomKeys: 'Zoom the terminal font with Ctrl + / Ctrl − / Ctrl 0',
+      zoomKeysNote:
+        'Includes Ctrl and the mouse wheel. Off sends the keys to the shell.',
+      terminalUsage: 'Show system usage on the Terminal page',
+      terminalUsageNote: 'CPU, RAM and GPU in the status bar.',
+      projectsUsage: 'Show usage on the Projects page',
+      projectsUsageNote: 'System figures, per-project figures and sparklines.',
       colouredPromptNote:
         'Show the folder in amber in PowerShell and cmd, unless your profile sets its own prompt. Applies to new sessions.',
       commandStatusNote:

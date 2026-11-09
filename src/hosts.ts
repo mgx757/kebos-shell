@@ -27,7 +27,8 @@ export function validJump(jump: string) {
   const rest = at >= 0 ? jump.slice(at + 1) : jump;
   if (user !== null && !validUser(user)) return false;
   const colon = rest.lastIndexOf(':');
-  const hasPort = colon > 0 && !rest.endsWith(']') && !rest.slice(colon).includes(']');
+  const hasPort =
+    colon > 0 && !rest.endsWith(']') && !rest.slice(colon).includes(']');
   const host = hasPort ? rest.slice(0, colon) : rest;
   return validHost(host) && (!hasPort || validPort(rest.slice(colon + 1)));
 }

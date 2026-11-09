@@ -31,7 +31,9 @@ use std::{
 /// `colouredPrompt`; older files load with it on, and their `rail` is ignored.
 /// Version 12 made English the default language; a saved `system` becomes `en`.
 /// Version 13 added `kecode`, which is gone again: files drop it on load.
-pub const SCHEMA_VERSION: u32 = 13;
+/// Version 14 added `promptColour`, `ctrlCopyPaste`, `zoomKeys` and the two usage
+/// switches; older files load with amber and everything on.
+pub const SCHEMA_VERSION: u32 = 14;
 
 const FONT_SIZE: std::ops::RangeInclusive<u32> = 10..=24;
 const SCROLLBACK: std::ops::RangeInclusive<u32> = 1_000..=100_000;
@@ -131,6 +133,25 @@ pub struct Settings {
     /// Colour the default prompt of new PowerShell and cmd sessions.
     #[serde(default = "turned_on")]
     pub coloured_prompt: bool,
+    /// The colour of that prompt, `#rrggbb`.
+    #[serde(default = "amber")]
+    pub prompt_colour: String,
+    /// Ctrl+C copies a selection and Ctrl+V pastes.
+    #[serde(default = "turned_on")]
+    pub ctrl_copy_paste: bool,
+    /// Ctrl +, Ctrl − and Ctrl 0 (and Ctrl+wheel) zoom the terminal font.
+    #[serde(default = "turned_on")]
+    pub zoom_keys: bool,
+    /// CPU, RAM and GPU in the Terminal page's status bar.
+    #[serde(default = "turned_on")]
+    pub show_terminal_usage: bool,
+    /// Per-project figures and sparklines on the Projects page.
+    #[serde(default = "turned_on")]
+    pub show_projects_usage: bool,
+}
+
+fn amber() -> String {
+    "#ffb000".into()
 }
 
 fn default_scheme() -> String {
@@ -160,6 +181,11 @@ impl Default for Settings {
             gpu_rendering: false,
             command_status: true,
             coloured_prompt: true,
+            prompt_colour: amber(),
+            ctrl_copy_paste: true,
+            zoom_keys: true,
+            show_terminal_usage: true,
+            show_projects_usage: true,
         }
     }
 }
@@ -183,6 +209,9 @@ fn validate_values(settings: &Settings) -> AppResult<()> {
     }
     if let Some(scheme) = &settings.custom_scheme {
         validate_scheme(scheme)?;
+    }
+    if !is_hex_colour(&settings.prompt_colour) {
+        return Err(AppError::invalid("The prompt colour must be #rrggbb."));
     }
     let chosen = settings.terminal_scheme.as_str();
     if chosen == "custom" {
@@ -359,7 +388,12 @@ mod tests {
                 "customScheme": null,
                 "gpuRendering": false,
                 "commandStatus": true,
-                "colouredPrompt": true
+                "colouredPrompt": true,
+                "promptColour": "#ffb000",
+                "ctrlCopyPaste": true,
+                "zoomKeys": true,
+                "showTerminalUsage": true,
+                "showProjectsUsage": true
             })
         );
         assert!(!file.exists());
@@ -389,6 +423,11 @@ mod tests {
                 gpu_rendering: false,
                 command_status: false,
                 coloured_prompt: false,
+                prompt_colour: "#12abef".into(),
+                ctrl_copy_paste: false,
+                zoom_keys: false,
+                show_terminal_usage: false,
+                show_projects_usage: true,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -484,7 +523,7 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 13"));
+            .contains("\"schemaVersion\": 14"));
         assert!(store.settings.notifications);
         fs::remove_dir_all(root).unwrap();
     }
@@ -502,7 +541,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
         store.save(store.settings.clone()).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 13"));
+        assert!(saved.contains("\"schemaVersion\": 14"));
         assert!(saved.contains("\"automaticUpdates\": true"));
         fs::remove_dir_all(root).unwrap();
     }
@@ -525,10 +564,42 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 13"));
+        assert!(saved.contains("\"schemaVersion\": 14"));
         assert!(saved.contains("\"language\": \"en\""));
         assert_eq!(SettingsStore::open(file).settings.language, Language::En);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_13_file_loads_with_the_new_keyboard_and_prompt_settings_on() {
+        let root = folder();
+        let path = root.join("settings.json");
+        fs::write(
+            &path,
+            r#"{"schemaVersion":13,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true}}"#,
+        )
+        .unwrap();
+        let mut store = SettingsStore::open(path.clone());
+        assert!(store.load_error.is_none());
+        let s = store.settings.clone();
+        assert_eq!(s.prompt_colour, "#ffb000");
+        assert!(s.ctrl_copy_paste && s.zoom_keys);
+        assert!(s.show_terminal_usage && s.show_projects_usage);
+        store.save(s).unwrap();
+        assert!(fs::read_to_string(&path)
+            .unwrap()
+            .contains("\"schemaVersion\": 14"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_prompt_colour_must_be_hex() {
+        let with = |colour: &str| Settings {
+            prompt_colour: colour.into(),
+            ..Settings::default()
+        };
+        assert!(validate(&with("red;rm")).is_err());
+        assert!(validate(&with("#12abEF")).is_ok());
     }
 
     #[test]
@@ -546,7 +617,7 @@ mod tests {
         store.save(store.settings.clone()).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
         assert!(!saved.contains("kecode"));
-        assert!(saved.contains("\"schemaVersion\": 13"));
+        assert!(saved.contains("\"schemaVersion\": 14"));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -593,7 +664,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 13"));
+        assert!(saved.contains("\"schemaVersion\": 14"));
         let reopened = SettingsStore::open(file).settings;
         assert_eq!(reopened.theme, Theme::Light);
         assert_eq!(reopened.language, Language::Ar);
@@ -618,7 +689,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 13"));
+        assert!(saved.contains("\"schemaVersion\": 14"));
         assert!(SettingsStore::open(file).settings.gpu_rendering);
         fs::remove_dir_all(root).unwrap();
     }
@@ -656,7 +727,7 @@ mod tests {
             .unwrap();
         assert!(fs::read_to_string(&file)
             .unwrap()
-            .contains("\"schemaVersion\": 13"));
+            .contains("\"schemaVersion\": 14"));
         assert!(!SettingsStore::open(file).settings.command_status);
         fs::remove_dir_all(root).unwrap();
     }
@@ -682,7 +753,7 @@ mod tests {
             })
             .unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 13"));
+        assert!(saved.contains("\"schemaVersion\": 14"));
         assert!(!saved.contains("rail"));
         assert!(!SettingsStore::open(file).settings.coloured_prompt);
         fs::remove_dir_all(root).unwrap();

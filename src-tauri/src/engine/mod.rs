@@ -105,6 +105,8 @@ pub struct LaunchOptions {
     pub integration: Option<Arc<Integration>>,
     /// Colour the default prompt of PowerShell and cmd (see `shells.rs`).
     pub coloured_prompt: bool,
+    /// Its colour as `#rrggbb`; anything else falls back to bright yellow.
+    pub prompt_colour: String,
     /// For an SSH session: the `ssh.exe` to run and its checked arguments.
     pub ssh: Option<SshLaunch>,
 }

@@ -68,7 +68,9 @@ export function errorMessage(
   const converted = toAppError(error);
   if (converted instanceof AppError) {
     const known = ERROR_CODES.includes(converted.code);
-    return (known ? localize?.(converted.code) : undefined) ?? converted.message;
+    return (
+      (known ? localize?.(converted.code) : undefined) ?? converted.message
+    );
   }
   if (error instanceof Error) return error.message;
   if (typeof error === 'string') return error;

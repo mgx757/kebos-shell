@@ -540,51 +540,55 @@ export default function App() {
           </span>
         </div>
         <div className="status-group">
-          <span className="status-item" title={t('status.systemCpu')}>
-            {t('status.cpu')}
-            <StripeMeter
-              value={measured ? state.resources.cpu : 0}
-              label={t('status.systemCpu')}
-            />
-            <b>{measured ? `${state.resources.cpu.toFixed(0)}%` : '—'}</b>
-          </span>
-          {state.gpu && (
-            <span
-              className="status-item"
-              title={[
-                state.gpu.name,
-                `${t('status.gpuMemory')}: ${formatMemory(state.gpu.usedMemory)} / ${formatMemory(state.gpu.totalMemory)}`,
-                ...(state.gpu.otherAdapters.length
-                  ? [
-                      t('status.gpuOthers', {
-                        names: state.gpu.otherAdapters.join(', '),
-                      }),
-                    ]
-                  : []),
-              ].join('\n')}
-            >
-              {t('status.gpu')}
-              <StripeMeter
-                value={state.gpu.utilization}
-                label={t('status.systemGpu')}
-              />
-              <b className="status-wide" dir="ltr">
-                {`${state.gpu.utilization.toFixed(0)}% · ${formatMemory(state.gpu.usedMemory)}`}
-              </b>
-            </span>
-          )}
-          <span className="status-item" title={t('status.systemMemory')}>
-            {t('status.ram')}
-            <StripeMeter
-              value={measured ? memoryPercent : 0}
-              label={t('status.systemMemory')}
-            />
-            <b className="status-wide" dir="ltr">
-              {measured
-                ? `${formatMemory(state.resources.usedMemory)} · ${memoryPercent.toFixed(0)}%`
-                : '—'}
-            </b>
-          </span>
+          {state.settings.showTerminalUsage ? (
+            <>
+              <span className="status-item" title={t('status.systemCpu')}>
+                {t('status.cpu')}
+                <StripeMeter
+                  value={measured ? state.resources.cpu : 0}
+                  label={t('status.systemCpu')}
+                />
+                <b>{measured ? `${state.resources.cpu.toFixed(0)}%` : '—'}</b>
+              </span>
+              {state.gpu && (
+                <span
+                  className="status-item"
+                  title={[
+                    state.gpu.name,
+                    `${t('status.gpuMemory')}: ${formatMemory(state.gpu.usedMemory)} / ${formatMemory(state.gpu.totalMemory)}`,
+                    ...(state.gpu.otherAdapters.length
+                      ? [
+                          t('status.gpuOthers', {
+                            names: state.gpu.otherAdapters.join(', '),
+                          }),
+                        ]
+                      : []),
+                  ].join('\n')}
+                >
+                  {t('status.gpu')}
+                  <StripeMeter
+                    value={state.gpu.utilization}
+                    label={t('status.systemGpu')}
+                  />
+                  <b className="status-wide" dir="ltr">
+                    {`${state.gpu.utilization.toFixed(0)}% · ${formatMemory(state.gpu.usedMemory)}`}
+                  </b>
+                </span>
+              )}
+              <span className="status-item" title={t('status.systemMemory')}>
+                {t('status.ram')}
+                <StripeMeter
+                  value={measured ? memoryPercent : 0}
+                  label={t('status.systemMemory')}
+                />
+                <b className="status-wide" dir="ltr">
+                  {measured
+                    ? `${formatMemory(state.resources.usedMemory)} · ${memoryPercent.toFixed(0)}%`
+                    : '—'}
+                </b>
+              </span>
+            </>
+          ) : null}
           <span className={`status-item ${state.info?.elevated ? 'warn' : ''}`}>
             <ShieldCheck size={12} />
             {state.info?.elevated

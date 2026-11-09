@@ -18,6 +18,7 @@ import { t } from '../i18n';
 import {
   activeScheme,
   builtInSchemeIds,
+  contrastRatio,
   parseWindowsTerminalScheme,
 } from '../theme';
 
@@ -65,6 +66,92 @@ function NumberSetting({
         if (draft !== '' && !(next >= min && next <= max)) onSave(next);
       }}
     />
+  );
+}
+
+const promptNames = {
+  amber: 'settings.terminal.promptColours.amber',
+  green: 'settings.terminal.promptColours.green',
+  cyan: 'settings.terminal.promptColours.cyan',
+  blue: 'settings.terminal.promptColours.blue',
+  magenta: 'settings.terminal.promptColours.magenta',
+  white: 'settings.terminal.promptColours.white',
+} as const;
+const promptPresets: { id: keyof typeof promptNames; colour: string }[] = [
+  { id: 'amber', colour: '#ffb000' },
+  { id: 'green', colour: '#4ade80' },
+  { id: 'cyan', colour: '#22d3ee' },
+  { id: 'blue', colour: '#60a5fa' },
+  { id: 'magenta', colour: '#e879f9' },
+  { id: 'white', colour: '#ffffff' },
+];
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+/** The prompt's colour: presets, a custom #rrggbb, a live preview and a contrast warning. */
+function PromptColour({ save }: { save: (patch: Partial<Settings>) => void }) {
+  const { settings } = useWorkspace();
+  const [custom, setCustom] = useState(settings.promptColour);
+  const scheme = activeScheme(settings);
+  const ratio = contrastRatio(settings.promptColour, scheme.background);
+  const choose = (colour: string) => {
+    setCustom(colour);
+    save({ promptColour: colour.toLowerCase() });
+  };
+  return (
+    <div className="settings-row prompt-colour">
+      <div>
+        <h3>{t('settings.terminal.promptColour')}</h3>
+        <p>{t('settings.terminal.promptColourNote')}</p>
+      </div>
+      <div
+        className="prompt-swatches"
+        role="group"
+        aria-label={t('settings.terminal.promptColour')}
+      >
+        {promptPresets.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            className={`prompt-swatch ${settings.promptColour === p.colour ? 'selected' : ''}`}
+            style={{ background: p.colour }}
+            aria-label={t(promptNames[p.id])}
+            aria-pressed={settings.promptColour === p.colour}
+            title={t(promptNames[p.id])}
+            onClick={() => choose(p.colour)}
+          />
+        ))}
+        <input
+          dir="ltr"
+          className="prompt-hex"
+          value={custom}
+          maxLength={7}
+          spellCheck={false}
+          aria-label={t('settings.terminal.promptCustom')}
+          aria-invalid={!HEX.test(custom)}
+          onChange={(event) => {
+            setCustom(event.target.value);
+            if (HEX.test(event.target.value)) choose(event.target.value);
+          }}
+        />
+      </div>
+      <div
+        className="prompt-preview"
+        dir="ltr"
+        style={{ background: scheme.background, color: scheme.foreground }}
+        aria-label={t('settings.terminal.promptPreview')}
+      >
+        <span style={{ color: scheme.ansi[8] }}>PS</span>{' '}
+        <span style={{ color: settings.promptColour }}>
+          C:\Users\you\project
+        </span>
+        &gt;{' '}
+      </div>
+      {ratio < 4.5 ? (
+        <div className="inline-error" role="status">
+          {t('settings.terminal.promptContrast', { ratio: ratio.toFixed(1) })}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -267,6 +354,51 @@ function TerminalSettings() {
             label={t('settings.terminal.colouredPrompt')}
             checked={settings.colouredPrompt}
             onChange={(colouredPrompt) => save({ colouredPrompt })}
+          />
+        </div>
+        {settings.colouredPrompt ? <PromptColour save={save} /> : null}
+        <div className="settings-row settings-control">
+          <div>
+            <h3>{t('settings.terminal.copyPaste')}</h3>
+            <p>{t('settings.terminal.copyPasteNote')}</p>
+          </div>
+          <Switch
+            label={t('settings.terminal.copyPaste')}
+            checked={settings.ctrlCopyPaste}
+            onChange={(ctrlCopyPaste) => save({ ctrlCopyPaste })}
+          />
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>{t('settings.terminal.zoomKeys')}</h3>
+            <p>{t('settings.terminal.zoomKeysNote')}</p>
+          </div>
+          <Switch
+            label={t('settings.terminal.zoomKeys')}
+            checked={settings.zoomKeys}
+            onChange={(zoomKeys) => save({ zoomKeys })}
+          />
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>{t('settings.terminal.terminalUsage')}</h3>
+            <p>{t('settings.terminal.terminalUsageNote')}</p>
+          </div>
+          <Switch
+            label={t('settings.terminal.terminalUsage')}
+            checked={settings.showTerminalUsage}
+            onChange={(showTerminalUsage) => save({ showTerminalUsage })}
+          />
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>{t('settings.terminal.projectsUsage')}</h3>
+            <p>{t('settings.terminal.projectsUsageNote')}</p>
+          </div>
+          <Switch
+            label={t('settings.terminal.projectsUsage')}
+            checked={settings.showProjectsUsage}
+            onChange={(showProjectsUsage) => save({ showProjectsUsage })}
           />
         </div>
         <div className="settings-row settings-control">

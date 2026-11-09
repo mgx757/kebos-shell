@@ -405,6 +405,31 @@ export const ar: Messages = {
       experimental: 'تجريبي',
       commandStatus: 'إظهار حالة الأوامر على التبويبات',
       colouredPrompt: 'موجّه ملوّن',
+      promptColour: 'لون الموجّه',
+      promptColourNote:
+        'لون المجلد في موجّه PowerShell وcmd الافتراضي. يُطبّق على الجلسات الجديدة.',
+      promptCustom: 'لون مخصّص، #rrggbb',
+      promptPreview: 'معاينة الموجّه',
+      promptContrast:
+        'تباين منخفض: {ratio}:1 مقابل خلفية الطرفية (يُوصى بـ 4.5:1).',
+      promptColours: {
+        amber: 'كهرماني',
+        green: 'أخضر',
+        cyan: 'سماوي',
+        blue: 'أزرق',
+        magenta: 'أرجواني',
+        white: 'أبيض',
+      },
+      copyPaste: 'النسخ واللصق بـ Ctrl+C / Ctrl+V',
+      copyPasteNote:
+        'ينسخ Ctrl+C النص المحدد ويقاطع التنفيذ إن لم يكن هناك تحديد. عند الإيقاف يُرسل المفتاحان إلى الصدفة. يعمل Ctrl+Shift+C وCtrl+Shift+V دائمًا.',
+      zoomKeys: 'تكبير خط الطرفية بـ Ctrl + / Ctrl − / Ctrl 0',
+      zoomKeysNote:
+        'يشمل Ctrl مع عجلة الفأرة. عند الإيقاف تُرسل المفاتيح إلى الصدفة.',
+      terminalUsage: 'إظهار استخدام النظام في صفحة الطرفية',
+      terminalUsageNote: 'المعالج والذاكرة وبطاقة الرسوميات في شريط الحالة.',
+      projectsUsage: 'إظهار الاستخدام في صفحة المشاريع',
+      projectsUsageNote: 'أرقام النظام وأرقام كل مشروع والرسوم المصغّرة.',
       colouredPromptNote:
         'عرض المجلد باللون الكهرماني في PowerShell وcmd ما لم يضبط ملفك الشخصي موجّهًا خاصًا. يُطبّق على الجلسات الجديدة.',
       commandStatusNote:

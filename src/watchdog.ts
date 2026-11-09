@@ -103,6 +103,8 @@ if (typeof window !== 'undefined') {
         : String(value ?? 'unknown');
     lastError = text.slice(0, 300);
   };
-  window.addEventListener('error', (event) => keep(event.error ?? event.message));
+  window.addEventListener('error', (event) =>
+    keep(event.error ?? event.message),
+  );
   window.addEventListener('unhandledrejection', (event) => keep(event.reason));
 }

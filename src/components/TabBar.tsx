@@ -47,7 +47,9 @@ function GroupChip({
       onClick={() => workspace.showGroup(group)}
     >
       {group + 1}
-      {mark ? <i className={`chip-dot chip-dot-${mark}`} aria-hidden="true" /> : null}
+      {mark ? (
+        <i className={`chip-dot chip-dot-${mark}`} aria-hidden="true" />
+      ) : null}
     </button>
   );
 }
