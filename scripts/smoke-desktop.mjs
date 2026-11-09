@@ -118,15 +118,62 @@ async function getText(page, id) {
   }, id);
 }
 async function closeGracefully(page) {
-  await page.getByRole('button', { name: 'Close window', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Close your workspace?' });
+  const ar = appEnv.OLUZA_SHELL_LANG === 'ar';
+  await page
+    .getByRole('button', {
+      name: ar ? 'إغلاق النافذة' : 'Close window',
+      exact: true,
+    })
+    .click();
+  const dialog = page.getByRole('dialog', {
+    name: ar ? 'إغلاق مساحة العمل؟' : 'Close your workspace?',
+  });
   if (await dialog.isVisible())
     await dialog
-      .getByRole('button', { name: 'Close workspace', exact: true })
+      .getByRole('button', {
+        name: ar ? 'إغلاق مساحة العمل' : 'Close workspace',
+        exact: true,
+      })
       .click();
   await waitFor(() => app.exitCode !== null, 'app exit', 15000);
   await browser.close().catch(() => {});
   browser = null;
+}
+// After a restart the saved output sits above the new prompt: search all
+// sessions finds it, and scrolling up shows it with its divider.
+async function restoredOutputCheck(page, tag, marker, divider) {
+  await page.waitForSelector('.terminal-slot:not(.slot-hidden) .xterm-screen');
+  await page
+    .locator('.terminal-slot:not(.slot-hidden) .xterm-helper-textarea')
+    .first()
+    .focus();
+  await page.keyboard.press('Control+Shift+F');
+  const box = page.locator('.search-all input').first();
+  await box.fill(divider);
+  await waitFor(
+    async () => /\d/.test(await page.locator('.search-all').innerText()),
+    `${tag}: search all finds the restored-output divider`,
+  );
+  await box.fill(marker);
+  await waitFor(
+    async () => /\d/.test(await page.locator('.search-all').innerText()),
+    `${tag}: search all finds the restored marker`,
+  );
+  await page.keyboard.press('Escape');
+  const rows = page
+    .locator('.terminal-slot:not(.slot-hidden) .xterm-rows')
+    .first();
+  await waitFor(async () => {
+    await page
+      .locator('.terminal-slot:not(.slot-hidden) .xterm-screen')
+      .first()
+      .hover();
+    await page.mouse.wheel(0, -400);
+    return (await rows.innerText()).includes(divider);
+  }, `${tag}: scrolling up shows the restored output and its divider`);
+  checks.push(
+    `${tag}: restored output is searchable and sits above the new prompt`,
+  );
 }
 try {
   let page = await launch();
@@ -877,6 +924,12 @@ try {
     async () => (await tabOrder())[0] === 'Named one',
     'dragging moves the tab',
   );
+  for (const session of (await ipc(page, 'bootstrap')).sessions)
+    await ipc(page, 'write_terminal', {
+      id: session.id,
+      data: "Write-Output 'OLUZA_KEPT_MARK'\r",
+    });
+  await new Promise((r) => setTimeout(r, 1500));
   await closeGracefully(page);
   page = await launch();
   await page.getByRole('tab', { name: /^Named one/ }).waitFor();
@@ -894,6 +947,12 @@ try {
     'the split layout came back',
   );
   await page.screenshot({ path: path.join(result, 'restored-split.png') });
+  await restoredOutputCheck(
+    page,
+    'en',
+    'OLUZA_KEPT_MARK',
+    'Restored output from',
+  );
   checks.push(
     'Rename, reorder by keyboard and drag, cwd tracking; two named sessions come back in a split after a restart',
   );
@@ -1115,7 +1174,9 @@ try {
     await page.keyboard.press('Enter');
     // The floating buttons in the terminal's corner: Copy and Clear work
     // without errors, and Save output is there; the old panel bar is gone.
-    const tools = page.locator('.terminal-slot:not(.slot-hidden) .terminal-tools');
+    const tools = page.locator(
+      '.terminal-slot:not(.slot-hidden) .terminal-tools',
+    );
     await tools.waitFor();
     assert.equal(
       await page.locator('.terminal-slot:not(.slot-hidden) .panel-bar').count(),
@@ -1129,8 +1190,12 @@ try {
     await page.waitForSelector(
       '.terminal-slot:not(.slot-hidden) .xterm-screen',
     );
-    await page.screenshot({ path: path.join(result, `terminal-tools-${tag}.png`) });
-    checks.push(`${tag}: the floating Copy, Clear and Save output buttons work`);
+    await page.screenshot({
+      path: path.join(result, `terminal-tools-${tag}.png`),
+    });
+    checks.push(
+      `${tag}: the floating Copy, Clear and Save output buttons work`,
+    );
     await page
       .getByRole('navigation', { name: text.nav, exact: true })
       .getByRole('button', { name: text.hosts, exact: true })
@@ -1279,6 +1344,18 @@ try {
     .evaluate((el) => getComputedStyle(el).direction);
   assert.equal(pathDir, 'ltr');
   await page.screenshot({ path: path.join(result, 'arabic-terminal.png') });
+  // Output kept across a restart, in Arabic too.
+  for (const session of (await ipc(page, 'bootstrap')).sessions.filter(
+    (x) => x.status === 'running' && !x.pinned,
+  ))
+    await ipc(page, 'write_terminal', {
+      id: session.id,
+      data: "Write-Output 'OLUZA_KEPT_MARK'\r",
+    });
+  await new Promise((r) => setTimeout(r, 1500));
+  await closeGracefully(page);
+  page = await launch();
+  await restoredOutputCheck(page, 'ar', 'OLUZA_KEPT_MARK', 'إخراج مستعاد من');
   await hostsPass(page, 'ar', {
     nav: 'التنقل الرئيسي',
     newMenu: 'قائمة الجلسة الجديدة',

@@ -116,6 +116,9 @@ export default function TerminalView({
       scrollback: currentSettings().scrollback,
       // Search counts its matches through decorations, a proposed API.
       allowProposedApi: true,
+      // ConPTY starts every shell with ESC[2J; this keeps the restored output
+      // above the new prompt, in scrollback, instead of erasing it.
+      scrollOnEraseInDisplay: true,
       disableStdin: readOnly,
       theme: xtermTheme(activeScheme(currentSettings())),
     });
