@@ -266,6 +266,10 @@ export interface Settings {
   showProjectsUsage: boolean;
   /** The notice that pinned sessions keep running was dismissed for good. */
   pinnedNoticeDismissed: boolean;
+  /** A chime when a program in a tab asks for approval. */
+  attentionSound: boolean;
+  /** A chime when a program in a tab says it finished. */
+  doneSound: boolean;
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
@@ -295,6 +299,8 @@ export const defaultSettings: Settings = {
   showTerminalUsage: true,
   showProjectsUsage: true,
   pinnedNoticeDismissed: false,
+  attentionSound: true,
+  doneSound: true,
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */
@@ -305,6 +311,25 @@ export type CommandState =
   | { state: 'success'; code: number | null }
   | { state: 'failed'; code: number };
 export type CommandStateEvent = CommandState & { id: string };
+/** A program in a tab asked for the user (`session-attention`): `attention`
+ * for an approval, `done` when it finished, `cleared` once the user typed in
+ * the focused tab. `text` is empty for a bare bell. */
+export interface AttentionEvent {
+  id: string;
+  kind: 'attention' | 'done' | 'cleared';
+  text: string;
+  name: string;
+}
+/** Whether Claude Code and Codex are set up to send those requests. */
+export interface AgentToolStatus {
+  configured: boolean;
+  found: boolean;
+  file: string;
+}
+export interface AgentStatus {
+  claude: AgentToolStatus;
+  codex: AgentToolStatus;
+}
 /** One shell the back end looked for. */
 export interface ShellEntry {
   id: Shell;

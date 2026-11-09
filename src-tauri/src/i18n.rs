@@ -115,6 +115,8 @@ pub enum Text<'a> {
     },
     /// The line between a session's old output and its restart in the host.
     PinnedRestart,
+    /// A notification for a bell with no text.
+    AttentionBell,
 }
 
 /// `text` in the current language.
@@ -142,6 +144,7 @@ fn english(text: Text) -> String {
         }
         Text::RestartFailed { error } => format!("could not restart: {error}"),
         Text::PinnedRestart => "Pinned: session restarted in background mode".into(),
+        Text::AttentionBell => "A program in this tab needs your attention.".into(),
     }
 }
 
@@ -158,6 +161,7 @@ fn arabic(text: Text) -> String {
         }
         Text::RestartFailed { error } => format!("تعذّرت إعادة التشغيل: {error}"),
         Text::PinnedRestart => "مثبّتة: أُعيد تشغيل الجلسة في وضع الخلفية".into(),
+        Text::AttentionBell => "برنامج في هذا التبويب يحتاج انتباهك.".into(),
     }
 }
 
@@ -189,6 +193,7 @@ mod tests {
                 of: 5,
             },
             Text::RestartFailed { error: "boom" },
+            Text::AttentionBell,
         ];
         for text in all {
             let (en, ar) = (in_lang(Lang::En, text), in_lang(Lang::Ar, text));

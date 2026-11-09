@@ -22,7 +22,8 @@ export default function SessionTab({
   selected: boolean;
   inView: boolean;
 }) {
-  const { renaming: target, hosts } = useWorkspace();
+  const { renaming: target, hosts, attention } = useWorkspace();
+  const asked = attention[session.id];
   const tint = isSsh(session.shell)
     ? hosts.find((h) => h.id === hostIdOf(session.shell))?.groupColor
     : undefined;
@@ -97,6 +98,16 @@ export default function SessionTab({
       ) : null}
       <ShellIcon small shell={session.shell} tint={tint} />
       <CommandMark session={session} />
+      {asked !== undefined ? (
+        <span
+          className="tab-attention"
+          role="img"
+          aria-label={t('attention.mark', { text: asked })}
+          title={asked}
+        >
+          !
+        </span>
+      ) : null}
       {renaming ? (
         <RenameInput session={session} className="tab-rename" />
       ) : (

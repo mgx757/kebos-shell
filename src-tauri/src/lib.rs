@@ -9,6 +9,7 @@
 
 #[cfg(windows)]
 mod admin;
+mod agents;
 mod alerts;
 mod app;
 mod detect;
@@ -239,6 +240,26 @@ async fn close_session(state: AppHandleState<'_>, id: String) -> AppResult<()> {
 #[tauri::command]
 async fn write_terminal(state: AppHandleState<'_>, id: String, data: String) -> AppResult<()> {
     error::reported("write_terminal", state.write_terminal(&id, &data))
+}
+
+/// Whether Claude Code and Codex are set up to send attention requests.
+#[tauri::command]
+async fn agent_status() -> agents::AgentStatus {
+    tauri::async_runtime::spawn_blocking(agents::status)
+        .await
+        .unwrap_or_else(|_| agents::status())
+}
+
+/// Runs `claude config set` once the user has confirmed.
+#[tauri::command]
+async fn configure_claude(state: AppHandleState<'_>) -> AppResult<agents::AgentStatus> {
+    blocking("configure_claude", state, |_| agents::configure_claude()).await
+}
+
+/// Edits Codex's config.toml once the user has confirmed.
+#[tauri::command]
+async fn configure_codex(state: AppHandleState<'_>) -> AppResult<agents::AgentStatus> {
+    blocking("configure_codex", state, |_| agents::configure_codex()).await
 }
 
 /// The focused tab of the focused window, for the "waiting for you" mark.
@@ -578,6 +599,10 @@ pub fn run() {
                     EngineEvent::Disconnected(event) => {
                         let _ = handle.emit_to("main", "session-disconnected", event);
                     }
+                    EngineEvent::Attention(event) => {
+                        toast::attention(&handle, &event);
+                        let _ = handle.emit_to("main", "session-attention", event);
+                    }
                     EngineEvent::Output(_) => {}
                 }),
             )
@@ -645,6 +670,9 @@ pub fn run() {
             close_session,
             write_terminal,
             set_focused_session,
+            agent_status,
+            configure_claude,
+            configure_codex,
             resize_terminal,
             get_output,
             attach_output,

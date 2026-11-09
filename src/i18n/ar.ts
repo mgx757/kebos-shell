@@ -148,6 +148,38 @@ export const ar: Messages = {
     finished: 'انتهى الأمر',
     failed: 'فشل الأمر برمز الخروج {code}',
   },
+  attention: {
+    mark: 'يحتاج انتباهك: {text}',
+    bell: 'برنامج في هذا التبويب يحتاج انتباهك.',
+  },
+  agents: {
+    title: 'إشعارات الوكلاء',
+    attentionSound: 'صوت لطلبات الانتباه',
+    attentionSoundNote:
+      'نغمة عندما يطلب برنامج في تبويب موافقتك. يظهر على التبويب ! أحمر.',
+    doneSound: 'صوت عند انتهاء برنامج',
+    doneSoundNote: 'نغمة عندما يُبلغ برنامج في تبويب أنه انتهى أو ينتظرك.',
+    cardTitle: 'إعداد Claude Code وCodex',
+    cardNote:
+      'لا يرسلان هذه الإشارات إلا بعد إعدادهما. يعرض كل زر ما سيغيّره بالضبط ويسأل أولًا.',
+    claude: 'Claude Code',
+    codex: 'Codex',
+    claudeNote:
+      'يضبط قناة الإشعارات على iterm2_with_bell عبر واجهة الأوامر الخاصة به.',
+    codexNote: 'يفعّل الإشعارات تحت [tui] في config.toml.',
+    configured: 'مُعدّ',
+    notConfigured: 'غير مُعدّ',
+    notFound: 'غير موجود',
+    setUp: 'إعداد {name}',
+    confirmTitle: 'إعداد {name}؟',
+    confirm: 'نفّذ هذا التغيير',
+    claudeChange: 'سيشغّل OLUZA Shell هذا الأمر:',
+    codexChange:
+      'سيضبط OLUZA Shell هذا في الملف أدناه، مع إبقاء كل سطر وتعليق آخر:',
+    codexBackup: 'تُحفظ أولًا نسخة من الملف الحالي باسم {file}.',
+    claudeManual: 'تعذّر إعداد Claude Code من هنا. شغّل هذا الأمر في طرفية:',
+    done: 'أُعدّت الإشعارات. أعد تشغيل البرنامج ليبدأ العمل بها.',
+  },
   rename: {
     label: 'إعادة تسمية {name}',
     menu: 'إعادة تسمية',

@@ -14,6 +14,7 @@ import type { Settings, Shell } from '../types';
 import { shellChoices } from '../types';
 import { useWorkspace, workspace } from '../workspace';
 import { Badge, Switch } from './ui';
+import AgentSettings from './AgentSettings';
 import { t } from '../i18n';
 import {
   activeScheme,
@@ -637,6 +638,8 @@ export default function SettingsPage() {
         <AppearanceSettings />
 
         <TerminalSettings />
+
+        <AgentSettings />
 
         <section className="settings-block">
           <h2 className="block-title">{t('settings.permissions.title')}</h2>

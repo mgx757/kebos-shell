@@ -33,6 +33,7 @@ sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 tokio = { version = "1", features = ["rt", "net", "io-util", "sync", "time", "macros"] }
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
 semver = "1"
+toml_edit = "0.25"
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.8"

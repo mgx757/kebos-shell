@@ -223,6 +223,20 @@ impl CommandTracker {
         }
     }
 
+    /// The session is the focused tab of the focused window.
+    pub(super) fn focused(&self) -> bool {
+        self.focused
+    }
+
+    /// A program said it finished or waits for the user: a running command in a
+    /// tab the user isn't looking at shows "waiting".
+    pub(super) fn notified(&mut self) -> Option<CommandState> {
+        if self.focused {
+            return None;
+        }
+        self.show(Shown::Waiting)
+    }
+
     /// When [`Self::tick`] is next due, if a timer is needed and none is running
     /// yet. The caller then starts one.
     pub(super) fn arm(&mut self) -> Option<Instant> {

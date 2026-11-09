@@ -19,10 +19,12 @@ import type {
   CommandState,
   CommandStateEvent,
   DisconnectEvent,
+  AttentionEvent,
   Host,
   HostInput,
   ImportedHost,
 } from './types';
+import { playChime } from './chime';
 import {
   SPLIT_EQUAL,
   SPLIT_MAX,
@@ -77,6 +79,8 @@ interface WorkspaceState {
   updateRequested: boolean;
   /** The command mark each session shows; a session with none is idle. */
   commandStates: Record<string, CommandState>;
+  /** Sessions whose program asked for approval: the "!" mark and its text. */
+  attention: Record<string, string>;
   hosts: Host[];
   /** The last error line of each SSH session that dropped (`session-disconnected`). */
   disconnects: Record<string, string>;
@@ -131,6 +135,24 @@ function setCommandState({ id, ...mark }: CommandStateEvent) {
   }
 }
 
+/** A program asked for the user: the "!" mark (until the user types in the
+ * focused tab) and a chime. "Done" shows as the waiting dot, from the back end. */
+function setAttention({ id, kind, text }: AttentionEvent) {
+  const { [id]: _previous, ...rest } = state.attention;
+  if (kind === 'cleared') {
+    if (id in state.attention) update({ attention: rest });
+    return;
+  }
+  if (kind === 'attention')
+    update({ attention: { ...rest, [id]: text || t('attention.bell') } });
+  if (
+    kind === 'attention'
+      ? state.settings.attentionSound
+      : state.settings.doneSound
+  )
+    playChime();
+}
+
 function announceUpdate(found: UpdateInfo) {
   // The back end looks every hour, so the same version arrives again and again.
   const known = state.update?.version === found.version;
@@ -178,6 +200,7 @@ let state: WorkspaceState = {
   dismissedUpdate: null,
   updateRequested: false,
   commandStates: {},
+  attention: {},
   hosts: [],
   disconnects: {},
   sshMissing: false,
@@ -272,7 +295,9 @@ function replaceTab(oldId: string, fresh: Session) {
   const swap = (id: string | null) => (id === oldId ? next.id : id);
   const { [oldId]: _gone, ...disconnects } = state.disconnects;
   const { [oldId]: _mark, ...commandStates } = state.commandStates;
+  const { [oldId]: _asked, ...attention } = state.attention;
   update({
+    attention,
     sessions: state.sessions.map((s) => (s.id === oldId ? next : s)),
     panes: state.panes.map(swap),
     searching: swap(state.searching),
@@ -435,6 +460,11 @@ export const workspace = {
         setCommandState,
         ({ id, message }: DisconnectEvent) =>
           update({ disconnects: { ...state.disconnects, [id]: message } }),
+        setAttention,
+        (id) => {
+          if (state.sessions.some((s) => s.id === id && !s.projectId))
+            workspace.selectSession(id);
+        },
       );
       void api.pendingUpdate().then((found) => {
         if (found) announceUpdate(found);

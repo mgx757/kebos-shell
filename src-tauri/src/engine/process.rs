@@ -1,9 +1,11 @@
 use super::{
+    attention::{AttentionKind, AttentionParser},
     command::CommandTracker,
     cwd::CwdParser,
     output::{OutputBuffer, OutputStream},
     shells::{linux_sweep, shell_command, Launch},
-    CommandEvent, DisconnectEvent, Engine, EngineEvent, EventSink, ExitEvent, LaunchOptions,
+    AttentionEvent, CommandEvent, DisconnectEvent, Engine, EngineEvent, EventSink, ExitEvent,
+    LaunchOptions,
 };
 use crate::{
     error::{AppError, AppResult, ErrorCode},
@@ -70,6 +72,7 @@ pub(super) struct Process {
     swept: AtomicBool,
     cwd: Mutex<CwdState>,
     command: Mutex<CommandTracker>,
+    attention: Mutex<AttentionState>,
     log: Option<RunLog>,
     /// How long the shell ran before it joined its job, for diagnostics and benches.
     pub(super) outside_job: Option<Duration>,
@@ -93,6 +96,13 @@ struct CwdState {
     applied: Option<std::time::Instant>,
     /// Waiting for the interval to pass. The newest report wins.
     waiting: Option<String>,
+}
+
+#[derive(Default)]
+struct AttentionState {
+    parser: AttentionParser,
+    /// The tab shows a "!" until the user focuses it and types.
+    raised: bool,
 }
 
 /// Where a session's shell runs.
@@ -206,6 +216,7 @@ impl Process {
             swept: AtomicBool::new(false),
             cwd: Mutex::default(),
             command: Mutex::default(),
+            attention: Mutex::default(),
             log,
             outside_job: pty.outside_job,
             start: pty.start,
@@ -231,6 +242,7 @@ impl Process {
             swept: AtomicBool::new(false),
             cwd: Mutex::default(),
             command: Mutex::default(),
+            attention: Mutex::default(),
             log: None,
             outside_job: None,
             start: StartPath::Uncontained,
@@ -337,11 +349,57 @@ impl Process {
     }
 
     /// Input reached the shell; Enter can start a command in a shell without marks.
+    /// Typing in the focused tab clears its "!".
     pub(super) fn input_sent(&self, sink: &EventSink, data: &str) {
-        let state = self.command.lock().input(data, Instant::now());
+        let (state, focused) = {
+            let mut command = self.command.lock();
+            (command.input(data, Instant::now()), command.focused())
+        };
         if let Some(state) = state {
             self.send_command_state(sink, state);
         }
+        // Focus reports (`ESC [ I`, `ESC [ O`) arrive when the tab is focused,
+        // before the user has typed anything.
+        let typed = !matches!(data, "\x1b[I" | "\x1b[O");
+        if focused && typed && std::mem::take(&mut self.attention.lock().raised) {
+            self.send_attention(sink, AttentionKind::Cleared, String::new());
+        }
+    }
+
+    fn send_attention(&self, sink: &EventSink, kind: AttentionKind, text: String) {
+        let name = self.info.lock().name.clone();
+        sink(EngineEvent::Attention(AttentionEvent {
+            id: self.id.clone(),
+            kind,
+            text,
+            name,
+        }));
+    }
+
+    /// Raises a request a program printed: a "!" for an approval, the "waiting"
+    /// dot for anything else.
+    fn report_attention(&self, sink: &EventSink, bytes: &[u8]) {
+        let request = {
+            let mut attention = self.attention.lock();
+            let request = attention.parser.feed(bytes, Instant::now());
+            if request
+                .as_ref()
+                .is_some_and(|r| r.kind == AttentionKind::Attention)
+            {
+                attention.raised = true;
+            }
+            request
+        };
+        let Some(request) = request else {
+            return;
+        };
+        if request.kind == AttentionKind::Done {
+            let state = self.command.lock().notified();
+            if let Some(state) = state {
+                self.send_command_state(sink, state);
+            }
+        }
+        self.send_attention(sink, request.kind, request.text);
     }
 
     /// The session became, or stopped being, the focused tab.
@@ -397,6 +455,7 @@ impl Process {
         if let Some(due) = due {
             self.start_command_timer(sink, due);
         }
+        self.report_attention(sink, bytes);
         let mut output = self.output.lock();
         let chunk = output.push(bytes);
         self.stream.push(chunk.seq, bytes);

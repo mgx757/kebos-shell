@@ -1175,6 +1175,29 @@ try {
     checks.push(
       `${tag}: a quiet busy command in another tab shows the waiting dot`,
     );
+    // A program asking for approval (OSC 9) puts a "!" on its tab while the
+    // user is on another page.
+    await page.getByRole('button', { name: text.newMenu, exact: true }).click();
+    await page.getByRole('button', { name: text.create, exact: true }).click();
+    await page
+      .locator('.terminal-slot:not(.slot-hidden) .xterm-helper-textarea')
+      .focus();
+    await page.keyboard.type(
+      'Start-Sleep 3; Write-Host -NoNewline "$([char]27)]9;Claude needs your permission to use Bash$([char]7)"; Start-Sleep 60',
+    );
+    await page.keyboard.press('Enter');
+    await page
+      .getByRole('navigation', { name: text.nav, exact: true })
+      .getByRole('button', { name: text.hosts, exact: true })
+      .click();
+    await page
+      .locator(
+        '.tab-attention[title="Claude needs your permission to use Bash"]',
+      )
+      .first()
+      .waitFor({ timeout: 20000 });
+    await page.screenshot({ path: path.join(result, `attention-${tag}.png`) });
+    checks.push(`${tag}: a permission request in an unfocused tab shows "!"`);
   }
   await hostsPass(page, 'en', {
     nav: 'Main navigation',

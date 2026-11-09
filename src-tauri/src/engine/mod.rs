@@ -1,6 +1,7 @@
 //! Terminal sessions: the process map and the public API used by the commands.
 //! `process` owns a session's pseudo console, child and stop logic, `output` its
 //! in-memory history, and `shells` the shell command lines.
+mod attention;
 #[cfg(test)]
 #[cfg(windows)]
 mod bench;
@@ -18,6 +19,7 @@ use crate::error::{AppError, AppResult, ErrorCode};
 use crate::logs::LogStore;
 #[cfg(test)]
 use crate::models::OutputSnapshot;
+pub use attention::AttentionKind;
 pub use command::CommandState;
 pub use integration::Integration;
 pub use output::FrameSink;
@@ -65,6 +67,19 @@ pub enum EngineEvent {
     Command(CommandEvent),
     /// An SSH session ended with exit code 255 (`session-disconnected`).
     Disconnected(DisconnectEvent),
+    /// A program asked for the user, or the "!" it raised was cleared
+    /// (`session-attention`).
+    Attention(AttentionEvent),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AttentionEvent {
+    pub id: String,
+    pub kind: AttentionKind,
+    /// The notification text, sanitised; empty for a bare BEL or a clear.
+    pub text: String,
+    /// The session's name, for the Windows notification.
+    pub name: String,
 }
 
 /// `ssh.exe` exits with 255 when the connection failed or dropped.

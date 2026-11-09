@@ -30,6 +30,8 @@ import type {
   ConfigImport,
   ImportedHost,
   DisconnectEvent,
+  AttentionEvent,
+  AgentStatus,
 } from './types';
 import { errorMessage as plainMessage, toAppError } from './errors';
 import { currentLanguage, t, type Language } from './i18n';
@@ -136,6 +138,9 @@ export const api = {
   lastUpdateCheck: () => call<number | null>('last_update_check'),
   downloadUpdate: () => call<void>('download_update'),
   installUpdate: () => call<void>('install_update'),
+  agentStatus: () => call<AgentStatus>('agent_status'),
+  configureClaude: () => call<AgentStatus>('configure_claude'),
+  configureCodex: () => call<AgentStatus>('configure_codex'),
 };
 
 /** One output frame: the sequence number of its newest chunk and raw bytes. */
@@ -192,6 +197,8 @@ export async function connectEvents(
   onStack: (status: StackStatus) => void,
   onCommand: (event: CommandStateEvent) => void,
   onDisconnected: (event: DisconnectEvent) => void,
+  onAttention: (event: AttentionEvent) => void,
+  onFocusSession: (id: string) => void,
 ) {
   const subscriptions = await Promise.allSettled([
     listen<Session>('session-changed', ({ payload }) => onSession(payload)),
@@ -208,6 +215,10 @@ export async function connectEvents(
     listen<DisconnectEvent>('session-disconnected', ({ payload }) =>
       onDisconnected(payload),
     ),
+    listen<AttentionEvent>('session-attention', ({ payload }) =>
+      onAttention(payload),
+    ),
+    listen<string>('focus-session', ({ payload }) => onFocusSession(payload)),
   ]);
   // The back end samples projects every 2 s and global CPU and memory every
   // 1 s while the window is visible, and every 10 s while it is hidden.

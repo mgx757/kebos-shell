@@ -136,6 +136,40 @@ export const en = {
     finished: 'Command finished',
     failed: 'Command failed with exit code {code}',
   },
+  attention: {
+    mark: 'Needs your attention: {text}',
+    bell: 'A program in this tab needs your attention.',
+  },
+  agents: {
+    title: 'Agent notifications',
+    attentionSound: 'Sound for attention requests',
+    attentionSoundNote:
+      'A chime when a program in a tab asks for your approval. The tab shows a red !.',
+    doneSound: 'Sound when a program finishes',
+    doneSoundNote:
+      'A chime when a program in a tab says it is done or waiting for you.',
+    cardTitle: 'Set up Claude Code and Codex',
+    cardNote:
+      'They send these signals only when configured to. Each button shows exactly what it will change and asks first.',
+    claude: 'Claude Code',
+    codex: 'Codex',
+    claudeNote:
+      'Sets its notification channel to iterm2_with_bell, through its own CLI.',
+    codexNote: 'Turns on notifications under [tui] in config.toml.',
+    configured: 'Configured',
+    notConfigured: 'Not configured',
+    notFound: 'Not found',
+    setUp: 'Set up {name}',
+    confirmTitle: 'Set up {name}?',
+    confirm: 'Make this change',
+    claudeChange: 'OLUZA Shell will run this command:',
+    codexChange:
+      'OLUZA Shell will set this in the file below, keeping every other line and comment:',
+    codexBackup: 'A copy of the current file is saved first as {file}.',
+    claudeManual:
+      'Claude Code could not be set up from here. Run this command in a terminal:',
+    done: 'Notifications are set up. Restart the program for them to take effect.',
+  },
   rename: {
     label: 'Rename {name}',
     menu: 'Rename',

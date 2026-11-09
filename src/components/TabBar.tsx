@@ -19,6 +19,7 @@ function GroupChip({
   pinned = false,
   count,
   mark = null,
+  asked = null,
 }: {
   group: number;
   shown: boolean;
@@ -27,6 +28,8 @@ function GroupChip({
   count?: number;
   /** The command state to show as a dot on a collapsed group's chip. */
   mark?: string | null;
+  /** The text of a member's approval request: a "!" on the chip. */
+  asked?: string | null;
 }) {
   return (
     <button
@@ -41,11 +44,17 @@ function GroupChip({
         (count === undefined
           ? t('tab.group', { n: group + 1 })
           : t('tab.groupSessions', { n: group + 1, count })) +
-        (mark === 'waiting' ? ` · ${t('command.waiting')}` : '')
+        (mark === 'waiting' ? ` · ${t('command.waiting')}` : '') +
+        (asked !== null ? ` · ${asked}` : '')
       }
       tabIndex={pinned ? -1 : 0}
       onClick={() => workspace.showGroup(group)}
     >
+      {asked !== null ? (
+        <span className="chip-attention" aria-hidden="true">
+          !
+        </span>
+      ) : null}
       {group + 1}
       {mark ? (
         <i className={`chip-dot chip-dot-${mark}`} aria-hidden="true" />
@@ -78,7 +87,10 @@ export default function TabBar({
   const [fade, setFade] = useState({ left: false, right: false });
   const [chipHidden, setChipHidden] = useState(false);
   const grouped = layout > 1;
-  const { commandStates, settings } = useWorkspace();
+  const { commandStates, settings, attention } = useWorkspace();
+  const groupAsked = (members: Session[]): string | null =>
+    members.map((s) => attention[s.id]).find((text) => text !== undefined) ??
+    null;
   // A collapsed group's waiting, busy, ✓ or ✕ command shows as a dot on its
   // chip; waiting outranks a failure, which outranks busy, then success.
   const groupMark = (members: Session[]): string | null => {
@@ -169,7 +181,11 @@ export default function TabBar({
               >
                 {index === group ? (
                   <>
-                    <GroupChip group={index} shown />
+                    <GroupChip
+                      group={index}
+                      shown
+                      asked={groupAsked(members)}
+                    />
                     {members.map(tab)}
                   </>
                 ) : (
@@ -178,6 +194,7 @@ export default function TabBar({
                     shown={false}
                     count={members.length}
                     mark={groupMark(members)}
+                    asked={groupAsked(members)}
                   />
                 )}
               </div>

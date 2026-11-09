@@ -1420,6 +1420,79 @@ fn command_states_are_reported(shell: Shell, commands: &[(&str, &[CommandState])
 
 const RUN: CommandState = CommandState::Running;
 
+/// OSC 9, OSC 777 and a BEL during a command get through the pseudo console
+/// and become attention requests; one session each, as each is rate-limited.
+#[test]
+fn powershell_attention_requests_pass_through_the_console() {
+    use super::AttentionKind;
+    let events = Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let seen = events.clone();
+    let engine = Engine::new(Arc::new(move |event| {
+        if let EngineEvent::Attention(event) = event {
+            seen.lock().push((event.id, event.kind, event.text));
+        }
+    }));
+    if !installed(&engine, &Shell::Powershell) {
+        return;
+    }
+    let folder = std::env::temp_dir().join(format!("oluza-integration {}", uuid::Uuid::new_v4()));
+    let options = LaunchOptions {
+        integration: Some(Arc::new(Integration::install(&folder).unwrap())),
+        ..LaunchOptions::default()
+    };
+    let root = std::env::temp_dir().to_string_lossy().into_owned();
+    let cases = [
+        (
+            "Write-Host -NoNewline \"$([char]27)]9;Claude needs your permission to use Bash$([char]7)\"\r",
+            AttentionKind::Attention,
+            "Claude needs your permission to use Bash",
+        ),
+        (
+            "Write-Host -NoNewline \"$([char]27)]777;notify;Codex;Turn complete$([char]7)\"\r",
+            AttentionKind::Done,
+            "Codex: Turn complete",
+        ),
+        (
+            "Write-Host -NoNewline \"$([char]7)\"; Start-Sleep 1\r",
+            AttentionKind::Attention,
+            "",
+        ),
+    ];
+    let sessions: Vec<_> = cases
+        .iter()
+        .map(|_| {
+            engine
+                .spawn_with(Shell::Powershell, &root, None, None, None, &options)
+                .unwrap()
+        })
+        .collect();
+    for (session, (command, _, _)) in sessions.iter().zip(&cases) {
+        wait_output(&engine, &session.id, "\x1b]133;B", 30);
+        engine.write(&session.id, command).unwrap();
+    }
+    let expected: Vec<_> = sessions
+        .iter()
+        .zip(&cases)
+        .map(|(s, (_, kind, text))| (s.id.clone(), *kind, text.to_string()))
+        .collect();
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let seen = events.lock().clone();
+        if expected.iter().all(|e| seen.contains(e)) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "events were {seen:?}, wanted {expected:?}"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    // The prompt's own redraws never ring.
+    assert_eq!(events.lock().len(), expected.len());
+    engine.shutdown();
+    remove_integration(&folder);
+}
+
 fn power_shell_command_states(shell: Shell) {
     command_states_are_reported(
         shell,
