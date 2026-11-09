@@ -3,7 +3,15 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import { Check, FolderOpen, LoaderCircle, Plug, RotateCcw } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Eraser,
+  FolderOpen,
+  LoaderCircle,
+  Plug,
+  RotateCcw,
+} from 'lucide-react';
 import '@xterm/xterm/css/xterm.css';
 import { api, attachOutput, errorMessage } from '../api';
 import type { OutputAttachment } from '../api';
@@ -19,6 +27,7 @@ import {
 /** Acknowledge written output about this often (flow control, see api.ts). */
 const ACK_EVERY_BYTES = 256 * 1024;
 import SearchBar from './SearchBar';
+import { IconButton } from './ui';
 import { t } from '../i18n';
 import { activeScheme, xtermTheme } from '../theme';
 import { enableWebgl } from '../renderer';
@@ -106,6 +115,7 @@ export default function TerminalView({
       disableStdin: readOnly,
       theme: xtermTheme(activeScheme(currentSettings())),
     });
+    container.style.backgroundColor = term.options.theme?.background ?? '';
     const fit = new FitAddon();
     term.loadAddon(fit);
     const searchAddon = new SearchAddon();
@@ -284,10 +294,13 @@ export default function TerminalView({
   // A new colour scheme applies to every open terminal at once.
   useEffect(() => {
     const term = terminalRef.current;
-    if (term)
-      term.options.theme = xtermTheme(
-        activeScheme({ terminalScheme, customScheme }),
-      );
+    if (term) {
+      const theme = xtermTheme(activeScheme({ terminalScheme, customScheme }));
+      term.options.theme = theme;
+      // The inner padding shows the terminal's own background.
+      if (containerRef.current)
+        containerRef.current.style.backgroundColor = theme.background ?? '';
+    }
   }, [terminalScheme, customScheme]);
 
   useEffect(() => {
@@ -334,6 +347,31 @@ export default function TerminalView({
           : t('terminal.panelLabel', { panel: pane + 1 })
       }
     >
+      {!readOnly ? (
+        <header className="panel-bar">
+          <span className={`live-state ${running ? 'is-running' : ''}`}>
+            <i />
+            {neverConnected
+              ? t('hosts.bar.notConnected')
+              : dropped
+                ? t('hosts.bar.disconnected')
+                : running
+                  ? t('terminal.connected')
+                  : t('terminal.exited', { code: session.exitCode ?? '—' })}
+          </span>
+          <div className="panel-tools">
+            <IconButton label={t('terminal.copy')} onClick={() => void copy()}>
+              <Copy size={14} />
+            </IconButton>
+            <IconButton
+              label={t('terminal.clear')}
+              onClick={() => terminalRef.current?.clear()}
+            >
+              <Eraser size={14} />
+            </IconButton>
+          </div>
+        </header>
+      ) : null}
       <div className="terminal-well">
         <div className="terminal-content" dir="ltr" ref={containerRef} />
         {stalled ? (
