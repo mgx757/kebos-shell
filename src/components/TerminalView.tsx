@@ -29,6 +29,7 @@ import {
 /** Acknowledge written output about this often (flow control, see api.ts). */
 const ACK_EVERY_BYTES = 256 * 1024;
 import { RenameInput, SessionMenu } from './RenameInput';
+import { kecodeFolder } from '../kecode';
 import SearchBar from './SearchBar';
 import { IconButton, ShellIcon } from './ui';
 import CommandMark from './CommandMark';
@@ -425,6 +426,12 @@ export default function TerminalView({
               at={menu}
               onClose={() => setMenu(null)}
               onRename={() => workspace.startRename(id, 'panel')}
+              onOpenInKecode={
+                kecodeFolder(session)
+                  ? () =>
+                      void workspace.openInKecode(kecodeFolder(session) ?? '')
+                  : undefined
+              }
             />
           ) : null}
         </header>
@@ -434,7 +441,8 @@ export default function TerminalView({
         {stalled ? (
           <div className="terminal-stalled" role="alert">
             <span>
-              <strong>{t('terminal.stalled')}</strong> {t('terminal.stalledNote')}
+              <strong>{t('terminal.stalled')}</strong>{' '}
+              {t('terminal.stalledNote')}
             </span>
             <button
               type="button"

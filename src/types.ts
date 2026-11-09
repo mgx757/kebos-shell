@@ -18,7 +18,13 @@ export type SessionStatus = 'starting' | 'running' | 'exited';
 export type Containment = 'job' | 'best-effort' | 'wsl-best-effort';
 export type RestartState = 'idle' | 'waiting' | 'gave-up';
 export type Page =
-  'terminal' | 'sessions' | 'hosts' | 'projects' | 'settings' | 'about';
+  | 'terminal'
+  | 'sessions'
+  | 'hosts'
+  | 'kecode'
+  | 'projects'
+  | 'settings'
+  | 'about';
 export type Layout = 1 | 2 | 4;
 
 export interface Session {

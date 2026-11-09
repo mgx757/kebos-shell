@@ -6,6 +6,7 @@ import type { Layout } from '../types';
 
 import { shellChoices } from '../types';
 import { groupCount } from '../groups';
+import { kecodeFolder } from '../kecode';
 
 import { workspace, useWorkspace } from '../workspace';
 import { Modal } from './ui';
@@ -79,6 +80,15 @@ function useCommands(): Command[] {
       group: t('palette.groups.session'),
       run: () => workspace.navigate('hosts'),
     });
+
+    const folder = current ? kecodeFolder(current) : null;
+    if (folder)
+      commands.push({
+        id: 'open-in-kecode',
+        label: t('palette.openInKecode'),
+        group: t('palette.groups.session'),
+        run: () => void workspace.openInKecode(folder),
+      });
 
     if (current)
       commands.push({

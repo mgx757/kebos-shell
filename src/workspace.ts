@@ -1,5 +1,12 @@
 import { useSyncExternalStore } from 'react';
-import { AppError, api, connectEvents, desktop, errorMessage } from './api';
+import {
+  AppError,
+  api,
+  connectEvents,
+  desktop,
+  errorMessage,
+  listenKecode,
+} from './api';
 import type {
   AppInfo,
   Layout,
@@ -21,7 +28,10 @@ import type {
   Host,
   HostInput,
   ImportedHost,
+  KecodeStatus,
 } from './types';
+import type { KecodeAttention } from './kecode';
+import { parseKecodeAttention } from './kecode';
 import {
   SPLIT_EQUAL,
   SPLIT_MAX,
@@ -83,6 +93,16 @@ interface WorkspaceState {
   sshMissing: boolean;
   /** SSH tabs being reconnected. */
   reconnecting: string[];
+  kecode: KecodeStatus | null;
+  /** The address the kecode page shows (with `?cwd=` after Open in kecode). */
+  kecodeUrl: string | null;
+  kecodeAttention: KecodeAttention;
+  /** Approvals came in while the kecode page was out of sight. */
+  kecodeWaiting: boolean;
+  /** Counts the Open in kecode requests, so the frame reloads each time. */
+  kecodeOpens: number;
+  /** The kecode page was opened, so its frame stays loaded out of sight. */
+  kecodeLoaded: boolean;
 }
 
 /**
@@ -177,6 +197,12 @@ let state: WorkspaceState = {
   disconnects: {},
   sshMissing: false,
   reconnecting: [],
+  kecode: null,
+  kecodeUrl: null,
+  kecodeAttention: { pending: 0, working: false },
+  kecodeWaiting: false,
+  kecodeOpens: 0,
+  kecodeLoaded: false,
 };
 const listeners = new Set<() => void>();
 const latestSessions = new Map<string, Session>();
@@ -225,6 +251,21 @@ function update(patch: Partial<WorkspaceState>) {
   listeners.forEach((fn) => fn());
   reportArrangement();
   reportFocus();
+}
+/** The origin kecode's page is served from, which is the only one trusted. */
+function kecodeOrigin(): string | null {
+  const url = state.kecode?.url ?? state.settings.kecode.url;
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+function onKecodeMessage(event: MessageEvent) {
+  const origin = kecodeOrigin();
+  if (!origin || event.origin !== origin) return;
+  const attention = parseKecodeAttention(event.data);
+  if (attention) workspace.setKecodeAttention(attention);
 }
 function message(error: unknown) {
   return errorMessage(error);
@@ -432,6 +473,15 @@ export const workspace = {
       }
       reporting = true;
       reportArrangement();
+      void listenKecode(
+        (status) => update({ kecode: status }),
+        (url) => workspace.showKecode(url),
+      ).catch(() => {});
+      void api
+        .kecodeStatus()
+        .then((status) => update({ kecode: status }))
+        .catch(() => {});
+      window.addEventListener('message', onKecodeMessage);
       window.addEventListener('focus', reportFocus);
       window.addEventListener('blur', reportFocus);
       reportFocus();
@@ -462,7 +512,44 @@ export const workspace = {
     update({ searching: null });
   },
   navigate(page: Page) {
-    update({ page });
+    update(
+      page === 'kecode'
+        ? { page, kecodeWaiting: false, kecodeLoaded: true }
+        : { page },
+    );
+  },
+  setKecodeStatus(status: KecodeStatus) {
+    update({ kecode: status });
+  },
+  /** A `kecode:attention` message from the kecode frame (origin already checked). */
+  setKecodeAttention(next: KecodeAttention) {
+    const was = state.kecodeAttention.pending;
+    update({
+      kecodeAttention: next,
+      kecodeWaiting:
+        state.page === 'kecode'
+          ? false
+          : state.kecodeWaiting || (was === 0 && next.pending > 0),
+    });
+  },
+  showKecode(url: string | null) {
+    update({
+      page: 'kecode',
+      kecodeUrl: url ?? state.kecodeUrl,
+      kecodeOpens: state.kecodeOpens + 1,
+      kecodeLoaded: true,
+      kecodeWaiting: false,
+    });
+  },
+  /** Opens `path` in kecode: the back end starts it if needed, then the
+   * window shows the kecode page through the `kecode-open` event. */
+  async openInKecode(path: string) {
+    workspace.notify(t('kecode.opening'));
+    try {
+      await api.openInKecode(path);
+    } catch (error) {
+      workspace.notify(message(error), true);
+    }
   },
   focusPane(focusedPane: number) {
     if (focusedPane !== state.focusedPane) update({ focusedPane });

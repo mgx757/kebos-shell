@@ -17,6 +17,7 @@ import {
   Square,
   Trash2,
   X,
+  Bot,
 } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { api, desktop, errorMessage } from '../api';
@@ -39,6 +40,7 @@ import type {
   Shell,
 } from '../types';
 import { workspace, useWorkspace } from '../workspace';
+import { isAbsoluteLocal } from '../kecode';
 import { Badge, IconButton, Modal, ShellIcon, StripeMeter, Switch } from './ui';
 import TerminalView from './TerminalView';
 import StacksSection from './StacksSection';
@@ -425,7 +427,9 @@ function ProjectDialog({
   }
   return (
     <Modal
-      title={project ? t('projects.form.editTitle') : t('projects.form.addTitle')}
+      title={
+        project ? t('projects.form.editTitle') : t('projects.form.addTitle')
+      }
       subtitle={t('projects.form.subtitle')}
       onClose={() => {
         if (!saving) onClose();
@@ -612,7 +616,9 @@ function ProjectDialog({
             <small>{t('projects.form.alertCpuNote')}</small>
           </div>
           <div className="form-field">
-            <label htmlFor="alert-memory">{t('projects.form.alertMemory')}</label>
+            <label htmlFor="alert-memory">
+              {t('projects.form.alertMemory')}
+            </label>
             <input
               id="alert-memory"
               type="number"
@@ -905,7 +911,7 @@ function RestartNotice({ session }: { session: Session }) {
   return null;
 }
 
-function LogsDialog({
+export function LogsDialog({
   project,
   session,
   onClose,
@@ -1167,7 +1173,10 @@ export default function ProjectsPage() {
           </button>
         </header>
 
-        <section className="system-strip" aria-label={t('projects.system.label')}>
+        <section
+          className="system-strip"
+          aria-label={t('projects.system.label')}
+        >
           <div className="sys-cell">
             <span className="sys-label">
               <Cpu size={14} />
@@ -1339,7 +1348,10 @@ export default function ProjectsPage() {
                             workspace.notify(t('projects.commandCopied')),
                           )
                           .catch(() =>
-                            workspace.notify(t('terminal.clipboardDenied'), true),
+                            workspace.notify(
+                              t('terminal.clipboardDenied'),
+                              true,
+                            ),
                           );
                       }}
                     >
@@ -1473,6 +1485,16 @@ export default function ProjectsPage() {
                     >
                       <FileText size={14} />
                       {t('projects.logs')}
+                    </button>
+                    <button
+                      className="button button-quiet"
+                      disabled={!desktop || !isAbsoluteLocal(project.directory)}
+                      onClick={() =>
+                        void workspace.openInKecode(project.directory)
+                      }
+                    >
+                      <Bot size={14} />
+                      {t('projects.openInKecode')}
                     </button>
                     <span className="spacer" />
                     <IconButton

@@ -192,7 +192,10 @@ impl AppState {
             Some(kecode::COMMAND),
             Some(SERVICE_ID.into()),
             Some(SERVICE_NAME.into()),
-            &LaunchOptions::default(),
+            &LaunchOptions {
+                env: kecode::launch_env(cfg!(debug_assertions)),
+                ..LaunchOptions::default()
+            },
         )?;
         for previous in old {
             let _ = self.engine.close(&previous.id);

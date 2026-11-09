@@ -5,6 +5,7 @@ import type { Session } from '../types';
 import { hostIdOf, isSsh } from '../types';
 import { useWorkspace, workspace } from '../workspace';
 import { RenameInput, SessionMenu } from './RenameInput';
+import { kecodeFolder } from '../kecode';
 import { ShellIcon } from './ui';
 import CommandMark from './CommandMark';
 import { t } from '../i18n';
@@ -113,6 +114,11 @@ export default function SessionTab({
           at={menu}
           onClose={() => setMenu(null)}
           onRename={() => workspace.startRename(session.id, 'tab')}
+          onOpenInKecode={
+            kecodeFolder(session)
+              ? () => void workspace.openInKecode(kecodeFolder(session) ?? '')
+              : undefined
+          }
         />
       ) : null}
     </div>

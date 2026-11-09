@@ -29,6 +29,23 @@ pub const SERVER_PORT: u16 = 4317;
 /// `node` itself, not `pnpm`: under pnpm the server hangs on its first read
 /// of stdin (kecode's `scripts/dev.mjs` explains it).
 pub const COMMAND: &str = "node scripts/dev.mjs";
+/// The app's own dev origin (`devUrl` in tauri.conf.json), which a debug build
+/// lets kecode frame and message.
+pub const DEV_PARENT_ORIGIN: &str = "http://127.0.0.1:1420";
+
+/// What kecode gets added to its environment: in a debug build only, the dev
+/// origin as `KECODE_EXTRA_PARENT_ORIGIN`.
+pub fn launch_env(debug: bool) -> Vec<(String, String)> {
+    if debug {
+        vec![(
+            "KECODE_EXTRA_PARENT_ORIGIN".into(),
+            DEV_PARENT_ORIGIN.into(),
+        )]
+    } else {
+        Vec::new()
+    }
+}
+
 /// How long Open in kecode waits for a service it started.
 pub const READY_TIMEOUT: Duration = Duration::from_secs(60);
 /// The folder kecode is developed in, looked at first.
@@ -322,6 +339,18 @@ pub fn last_line(output: &[u8]) -> Option<String> {
 pub(crate) mod tests {
     use super::*;
     use crate::models::{Containment, Permission, Shell};
+
+    #[test]
+    fn only_a_debug_build_adds_the_dev_origin() {
+        assert!(launch_env(false).is_empty());
+        assert_eq!(
+            launch_env(true),
+            vec![(
+                "KECODE_EXTRA_PARENT_ORIGIN".to_string(),
+                "http://127.0.0.1:1420".to_string()
+            )]
+        );
+    }
 
     fn folder() -> PathBuf {
         let root = std::env::temp_dir().join(format!("oluza-kecode-{}", uuid::Uuid::new_v4()));

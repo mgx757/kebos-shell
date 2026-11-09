@@ -22,6 +22,7 @@ import {
   Copy,
   Square,
   SquareTerminal,
+  Bot,
   X,
 } from 'lucide-react';
 import { api, desktop, errorMessage } from './api';
@@ -34,6 +35,7 @@ import ProjectsPage from './components/ProjectsPage';
 import AboutPage from './components/AboutPage';
 import SessionsPage from './components/SessionsPage';
 import HostsPage from './components/HostsPage';
+import KecodePage, { KecodeRailMark } from './components/KecodePage';
 import SplitDividers from './components/SplitDividers';
 import TabBar from './components/TabBar';
 import SettingsPage from './components/SettingsPage';
@@ -214,6 +216,7 @@ export default function App() {
     { page: 'terminal', label: t('rail.terminal'), icon: SquareTerminal },
     { page: 'sessions', label: t('rail.sessions'), icon: Rows3 },
     { page: 'hosts', label: t('rail.hosts'), icon: Server },
+    { page: 'kecode', label: t('rail.kecode'), icon: Bot },
     { page: 'projects', label: t('rail.projects'), icon: FolderKanban },
   ];
   return (
@@ -313,6 +316,13 @@ export default function App() {
                     <item.icon size={20} strokeWidth={1.75} />
                     {item.page === 'sessions' && sessions.length ? (
                       <em className="rail-count">{sessions.length}</em>
+                    ) : null}
+                    {item.page === 'kecode' ? (
+                      <KecodeRailMark
+                        pending={state.kecodeAttention.pending}
+                        working={state.kecodeAttention.working}
+                        waiting={state.kecodeWaiting}
+                      />
                     ) : null}
                     {item.page === 'projects' &&
                     state.sessions.some(
@@ -527,6 +537,9 @@ export default function App() {
               ) : null}
               {state.page === 'projects' ? <ProjectsPage /> : null}
               {state.page === 'hosts' ? <HostsPage /> : null}
+              {state.kecodeLoaded || state.page === 'kecode' ? (
+                <KecodePage shown={state.page === 'kecode'} />
+              ) : null}
               {state.page === 'settings' ? <SettingsPage /> : null}
               {state.page === 'about' ? <AboutPage /> : null}
             </>
