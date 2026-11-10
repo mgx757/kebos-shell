@@ -2,7 +2,7 @@
 //! put on a command line, the argument list for Windows' own `ssh.exe`, and a
 //! read-only importer for `~/.ssh/config`. No SSH protocol is implemented here.
 use crate::{
-    error::{AppError, AppResult, ErrorCode},
+    error::{AppError, AppResult},
     logs::valid_project_id,
     security::has_traversal,
     storage::write_atomic,
@@ -193,8 +193,8 @@ pub fn arguments(host: &Host) -> AppResult<Vec<String>> {
     Ok(args)
 }
 
-/// `ssh.exe`: the one in Windows' OpenSSH folder, then the first on `PATH`.
-/// Debug builds let `OLUZA_SHELL_SSH_PATH` replace both, for tests.
+/// The OpenSSH client, as the platform finds it (`platform::SshLocator`).
+/// Debug builds let `OLUZA_SHELL_SSH_PATH` replace it, for tests.
 pub fn find_ssh() -> AppResult<PathBuf> {
     #[cfg(debug_assertions)]
     if let Some(path) = std::env::var_os("OLUZA_SHELL_SSH_PATH") {
@@ -203,24 +203,7 @@ pub fn find_ssh() -> AppResult<PathBuf> {
             return Ok(path);
         }
     }
-    let system = std::env::var_os("SystemRoot")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
-        .join(r"System32\OpenSSH\ssh.exe");
-    if system.is_file() {
-        return Ok(system);
-    }
-    std::env::var_os("PATH")
-        .into_iter()
-        .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
-        .map(|dir| dir.join("ssh.exe"))
-        .find(|candidate| candidate.is_file())
-        .ok_or_else(|| {
-            AppError::new(
-                ErrorCode::SshNotInstalled,
-                "The OpenSSH Client is not installed.",
-            )
-        })
+    crate::platform::ssh().find()
 }
 
 // ---- Storage ----------------------------------------------------------------

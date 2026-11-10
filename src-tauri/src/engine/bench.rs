@@ -1,7 +1,7 @@
 //! Benchmarks, run with `npm run bench:core` (`cargo test -- --ignored`). Each one
 //! prints a single `BENCH_RESULT {json}` line that `scripts/bench-core.mjs` collects.
 use super::*;
-use crate::job::{created_at, process_alive, process_table};
+use crate::platform::{created_at, process_alive, process_table};
 use std::{collections::HashSet, thread, time::Instant};
 
 const DONE: &[u8] = b"OLUZA_BENCH_DONE";
@@ -179,7 +179,7 @@ pub(crate) fn settle_and_clean(before: &HashSet<u32>, parent: u32) -> usize {
     }
     for (pid, _) in &left {
         if process_alive(*pid) {
-            super::process::taskkill(*pid);
+            crate::platform::kill_tree(*pid);
         }
     }
     left.len()

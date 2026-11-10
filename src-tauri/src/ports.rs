@@ -117,7 +117,7 @@ pub fn in_use_warning(ports: &[u16], own: &[u32]) -> Option<Vec<PortHolder>> {
 
 #[cfg(windows)]
 fn process_names() -> HashMap<u32, String> {
-    crate::job::process_table()
+    crate::platform::process_table()
         .into_iter()
         .map(|p| (p.pid, p.name))
         .collect()

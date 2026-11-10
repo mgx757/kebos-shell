@@ -1,10 +1,9 @@
-use super::process::taskkill;
 use super::shells::{self, Launch};
 use super::*;
 use crate::{
     error::ErrorCode,
     models::{Containment, SessionStatus},
-    shell_detect::{Detected, Probe},
+    shell_detect::Detected,
 };
 use std::{sync::mpsc, thread};
 
@@ -132,10 +131,10 @@ fn grandchild_pid(engine: &Engine, id: &str) -> u32 {
 
 fn wait_dead(pid: u32, seconds: u64) -> bool {
     let deadline = std::time::Instant::now() + Duration::from_secs(seconds);
-    while crate::job::process_alive(pid) && std::time::Instant::now() < deadline {
+    while crate::platform::process_alive(pid) && std::time::Instant::now() < deadline {
         thread::sleep(Duration::from_millis(50));
     }
-    !crate::job::process_alive(pid)
+    !crate::platform::process_alive(pid)
 }
 
 fn project_engine(command: &str) -> (Arc<Engine>, SessionInfo) {
@@ -258,7 +257,7 @@ fn normal_sessions_are_contained_in_a_job() {
 fn stop_ends_a_detached_grandchild() {
     let (engine, session) = project_engine(GRANDCHILD_COMMAND);
     let grandchild = grandchild_pid(&engine, &session.id);
-    assert!(crate::job::process_alive(grandchild));
+    assert!(crate::platform::process_alive(grandchild));
     engine.stop(&session.id).unwrap();
     assert!(
         wait_dead(grandchild, 5),
@@ -313,7 +312,7 @@ fn killing_the_app_process_ends_shell_and_grandchild() {
     thread::sleep(Duration::from_millis(300));
     let text = std::fs::read_to_string(&file).expect("helper never reported PIDs");
     let pids: Vec<u32> = text.split(' ').map(|p| p.parse().unwrap()).collect();
-    assert!(pids.iter().all(|&p| crate::job::process_alive(p)));
+    assert!(pids.iter().all(|&p| crate::platform::process_alive(p)));
     let hosts = console_hosts_of(helper.id());
     helper.kill().unwrap(); // TerminateProcess: no Drop, no shutdown(), no cleanup code
     helper.wait().unwrap();
@@ -328,11 +327,11 @@ fn killing_the_app_process_ends_shell_and_grandchild() {
     thread::sleep(Duration::from_secs(1));
     let left: Vec<_> = hosts
         .iter()
-        .filter(|&&p| crate::job::process_alive(p))
+        .filter(|&&p| crate::platform::process_alive(p))
         .collect();
     println!("console hosts that outlived the killed app: {left:?} of {hosts:?}");
     for pid in &left {
-        taskkill(**pid);
+        crate::platform::kill_tree(**pid);
     }
     let _ = std::fs::remove_file(file);
     // On the kernel32 pseudo console the host goes away with the app.
@@ -687,7 +686,7 @@ fn launch_for<'a>(detected: &'a Detected) -> Launch<'a> {
 /// A machine with every shell, for the tests that only look at command lines.
 fn every_shell() -> Detected {
     struct Everything;
-    impl Probe for Everything {
+    impl crate::platform::ShellCatalog for Everything {
         fn env(&self, name: &str) -> Option<std::ffi::OsString> {
             (name == "ProgramFiles").then(|| r"C:\PF".into())
         }
@@ -714,7 +713,7 @@ fn command_for(
     shell: &Shell,
     command: Option<&str>,
     load_profile: bool,
-) -> crate::pty::ShellCommand {
+) -> crate::platform::ShellCommand {
     let detected = every_shell();
     shells::shell_command(
         shell,
@@ -838,7 +837,7 @@ fn the_integration_is_loaded_by_path_in_interactive_sessions_only() {
     let with = |shell: &Shell, command: Option<&str>| {
         shells::shell_command(shell, command, &options, &launch_for(&detected)).unwrap()
     };
-    let env = |command: &crate::pty::ShellCommand, name: &str| {
+    let env = |command: &crate::platform::ShellCommand, name: &str| {
         command
             .env
             .iter()
@@ -887,7 +886,9 @@ fn git_bash_starts_where_it_was_asked_to_and_quotes_its_command() {
         .contains(&("CHERE_INVOKING".into(), "1".into())));
     let text = r#"echo "a b" $HOME 'c' && ls \"#;
     let project = command_for(&Shell::GitBash, Some(text), false);
-    let parsed = crate::pty::parse_command_line_for_test(&crate::pty::command_line(&project));
+    let parsed = crate::platform::windows::pty::parse_command_line(
+        &crate::platform::windows::command_line::command_line(&project),
+    );
     assert_eq!(&parsed[1..], ["--login", "-c", text]);
 }
 
@@ -899,7 +900,7 @@ fn wsl_names_its_distribution_and_quotes_for_posix_after_the_separator() {
     assert_eq!(interactive.args, ["-d", "Ubuntu", "--cd", r"C:\work dir"]);
     assert_eq!(interactive.verbatim, None);
     assert_eq!(
-        crate::pty::command_line(&interactive)
+        crate::platform::windows::command_line::command_line(&interactive)
             .rsplit_once(".exe ")
             .unwrap()
             .1,
@@ -1041,7 +1042,7 @@ fn linux_processes(distribution: &str) -> String {
         os::windows::process::CommandExt,
         process::{Command, Stdio},
     };
-    let mut child = Command::new(shells::system_executable("wsl.exe"))
+    let mut child = Command::new(crate::platform::system_program("wsl.exe"))
         .args(["-d", distribution, "--exec", "sh", "-s"])
         .creation_flags(0x08000000)
         .stdin(Stdio::piped())

@@ -1,4 +1,5 @@
 use super::*;
+use crate::error::ErrorCode;
 use crate::proptest_support::config;
 use proptest::prelude::*;
 

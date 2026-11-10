@@ -48,7 +48,7 @@ const SESSION_LIMIT: usize = 32;
 
 /// The pseudo-console layer sessions run on, as written to the diagnostics log.
 pub fn backend_name() -> &'static str {
-    crate::pty::active().name()
+    crate::platform::pty().name()
 }
 
 pub fn now() -> u64 {
@@ -312,20 +312,12 @@ impl Engine {
     /// PIDs and cumulative CPU time of everything in a session's Job Object, or
     /// `None` when the session is not contained (or its job can't be queried).
     pub fn tree_usage(&self, id: &str) -> Option<TreeUsage> {
-        #[cfg(windows)]
-        {
-            let process = self.processes.lock().get(id).cloned()?;
-            let job = process.job.as_ref()?;
-            Some(TreeUsage {
-                pids: job.process_ids().ok()?,
-                cpu_time: job.cpu_time().ok()?,
-            })
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = id;
-            None
-        }
+        let process = self.processes.lock().get(id).cloned()?;
+        let group = process.group.as_ref()?;
+        Some(TreeUsage {
+            pids: group.process_ids().ok()?,
+            cpu_time: group.cpu_time().ok()?,
+        })
     }
 
     #[cfg(test)]
@@ -775,7 +767,7 @@ impl Engine {
 
     /// How a session's shell got into its job.
     #[cfg(test)]
-    pub fn start_path(&self, id: &str) -> Option<crate::pty::StartPath> {
+    pub fn start_path(&self, id: &str) -> Option<crate::platform::StartPath> {
         Some(self.process(id).ok()?.start)
     }
 
@@ -931,12 +923,9 @@ impl Engine {
             tracing::info!(session = id, "session closed");
         }
         // An exited shell can leave detached children in its job; closing ends them too.
-        #[cfg(windows)]
-        if let Some(job) = removed.as_ref().and_then(|p| p.job.as_ref()) {
-            let _ = job.terminate();
+        if let Some(group) = removed.as_ref().and_then(|p| p.group.as_ref()) {
+            let _ = group.terminate();
         }
-        #[cfg(not(windows))]
-        drop(removed);
         Ok(())
     }
 

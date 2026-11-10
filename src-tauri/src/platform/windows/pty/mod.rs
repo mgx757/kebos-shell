@@ -11,12 +11,15 @@
 //!   is a member of the job from its first instruction. If that attribute is
 //!   refused, the shell is created suspended, assigned, then resumed.
 use super::{
-    checked_command_line, environment_block, PtyBackend, PtyChild, PtyConsole, ShellCommand, Size,
-    Spawned, StartPath, SHELL_ENVIRONMENT,
+    command_line::{checked_command_line, environment_block},
+    job::Job,
 };
 use crate::{
     error::{AppError, AppResult},
-    job::Job,
+    platform::{
+        PtyChild, PtyConsole, PtySpawner, ShellCommand, Size, Spawned, StartPath, Woke,
+        SHELL_ENVIRONMENT,
+    },
 };
 use std::{
     ffi::{c_void, OsStr},
@@ -46,6 +49,9 @@ use windows_sys::Win32::{
         },
     },
 };
+
+#[cfg(test)]
+mod tests;
 
 pub struct WinPty;
 
@@ -350,7 +356,7 @@ impl PtyChild for WinChild {
         Some(self.pid)
     }
 
-    fn wait_handle(&self) -> io::Result<OwnedHandle> {
+    fn exit_handle(&self) -> io::Result<OwnedHandle> {
         self.process.try_clone()
     }
 
@@ -379,7 +385,7 @@ impl PtyChild for WinChild {
     }
 }
 
-impl PtyBackend for WinPty {
+impl PtySpawner for WinPty {
     fn name(&self) -> &'static str {
         "winpty (kernel32 pseudo console)"
     }
@@ -432,7 +438,7 @@ impl PtyBackend for WinPty {
             reader: Box::new(File::from(output_read)),
             writer: Box::new(File::from(input_write)),
             outside_job: job.is_some().then_some(Duration::ZERO),
-            job,
+            group: job.map(|job| Box::new(job) as Box<dyn crate::platform::ProcessGroup>),
             start,
         })
     }
@@ -518,13 +524,6 @@ impl WakeEvent {
         // SAFETY: a live event handle owned by `self`.
         unsafe { SetEvent(raw(&self.0)) };
     }
-}
-
-/// Why [`wait_exit_or_wake`] returned.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Woke {
-    Exited,
-    Woken,
 }
 
 /// Blocks, without a timeout, until `process` exits or `wake` is set.

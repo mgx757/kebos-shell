@@ -11,7 +11,7 @@ use crate::{
     error::{AppError, AppResult, ErrorCode},
     logs::RunLog,
     models::{OutputEvent, SessionInfo, SessionStatus, Shell},
-    pty::{self, PtyChild, PtyConsole, Size, Spawned, StartPath},
+    platform::{self, ProcessGroup, PtyChild, PtyConsole, Size, Spawned, StartPath},
     threads,
 };
 use parking_lot::{Condvar, Mutex};
@@ -37,10 +37,8 @@ pub(super) fn wait_for_pty_closes(timeout: Duration) {
 }
 
 /// One pseudo console close in progress. Dropping it, even during a panic, ends it.
-#[cfg(windows)]
 struct PendingClose;
 
-#[cfg(windows)]
 impl PendingClose {
     fn start() -> Self {
         *PTY_CLOSES.0.lock() += 1;
@@ -48,7 +46,6 @@ impl PendingClose {
     }
 }
 
-#[cfg(windows)]
 impl Drop for PendingClose {
     fn drop(&mut self) {
         *PTY_CLOSES.0.lock() -= 1;
@@ -79,11 +76,9 @@ pub(super) struct Process {
     /// How the shell got into its job.
     pub(super) start: StartPath,
     /// Set when the session is dropped, so its waiter thread stops waiting.
-    #[cfg(windows)]
-    wake: Option<Arc<pty::WakeEvent>>,
+    wake: Option<Arc<platform::WakeEvent>>,
     /// Declared last so it is dropped last: closing it kills whatever is left.
-    #[cfg(windows)]
-    pub(super) job: Option<crate::job::Job>,
+    pub(super) group: Option<Box<dyn ProcessGroup>>,
 }
 
 /// `SessionInfo::cwd` changes at most this often, however busy the prompt.
@@ -131,7 +126,7 @@ pub(super) fn open(
     launch: &Launch,
 ) -> AppResult<Spawned> {
     let directory = launch.directory;
-    pty::active().spawn(
+    platform::pty().spawn(
         &shell_command(shell, command, options, launch)?,
         directory,
         Size {
@@ -142,18 +137,9 @@ pub(super) fn open(
 }
 
 pub(super) fn contained(pty: &Spawned) -> bool {
-    #[cfg(windows)]
-    {
-        pty.job.is_some()
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = pty;
-        false
-    }
+    pty.group.is_some()
 }
 
-#[cfg(windows)]
 impl Drop for Process {
     /// End the process tree, then close the pseudo console on its own thread.
     /// `ClosePseudoConsole` blocks until the console's output is drained, and the
@@ -165,8 +151,8 @@ impl Drop for Process {
         if let Some(wake) = &self.wake {
             wake.set();
         }
-        if let Some(job) = &self.job {
-            let _ = job.terminate();
+        if let Some(group) = &self.group {
+            let _ = group.terminate();
         }
         let Backend::Local(local) = &mut self.backend else {
             return;
@@ -220,10 +206,8 @@ impl Process {
             log,
             outside_job: pty.outside_job,
             start: pty.start,
-            #[cfg(windows)]
-            wake: pty::WakeEvent::new().ok().map(Arc::new),
-            #[cfg(windows)]
-            job: pty.job,
+            wake: platform::WakeEvent::new().ok().map(Arc::new),
+            group: pty.group,
         };
         (process, pty.reader)
     }
@@ -247,7 +231,7 @@ impl Process {
             outside_job: None,
             start: StartPath::Uncontained,
             wake: None,
-            job: None,
+            group: None,
         }
     }
 
@@ -264,15 +248,10 @@ impl Process {
         if !matches!(self.backend, Backend::Local(_)) || !self.command.lock().idle_at_prompt() {
             return false;
         }
-        #[cfg(windows)]
-        {
-            self.job
-                .as_ref()
-                .and_then(|job| job.process_ids().ok())
-                .is_some_and(|pids| pids.len() <= 1)
-        }
-        #[cfg(not(windows))]
-        false
+        self.group
+            .as_ref()
+            .and_then(|group| group.process_ids().ok())
+            .is_some_and(|pids| pids.len() <= 1)
     }
 
     /// A remote shell ended (`None`: its host is gone and the code unknown).
@@ -495,9 +474,8 @@ impl Process {
             sink,
             &format!("internal error in the {what}; this session was ended"),
         );
-        #[cfg(windows)]
-        if let Some(job) = &self.job {
-            let _ = job.terminate();
+        if let Some(group) = &self.group {
+            let _ = group.terminate();
         }
         let mut info = self.info.lock();
         info.status = SessionStatus::Exited;
@@ -593,7 +571,6 @@ impl Process {
         if !matches!(self.backend, Backend::Local(_)) || self.swept.swap(true, Ordering::SeqCst) {
             return;
         }
-        #[cfg(windows)]
         match run_in_distribution(&name, &linux_sweep(&self.id)) {
             Ok(true) => tracing::info!(session = self.id, "linux processes ended"),
             Ok(false) => tracing::warn!(session = self.id, "linux sweep did not finish"),
@@ -603,23 +580,20 @@ impl Process {
                 "linux sweep could not start"
             ),
         }
-        #[cfg(not(windows))]
-        let _ = name;
     }
 
     fn stop_tree(self: &Arc<Self>, local: &Local, sink: &EventSink) -> AppResult<()> {
-        #[cfg(windows)]
         {
-            if let Some(job) = &self.job {
+            if let Some(job) = &self.group {
                 if job.terminate().is_ok() && wait_for_exit(local, STOP_TIMEOUT) {
-                    let remaining = leftover_pids(job);
+                    let remaining = leftover_pids(job.as_ref());
                     if remaining.is_empty() {
                         tracing::info!(session = self.id, path = "job", "session stopped");
                         self.note(sink, "stopped: job object ended the whole process tree");
                         return Ok(());
                     }
                     for pid in &remaining {
-                        taskkill(*pid);
+                        platform::kill_tree(*pid);
                     }
                     tracing::info!(
                         session = self.id,
@@ -657,8 +631,6 @@ impl Process {
                 );
             }
         }
-        #[cfg(not(windows))]
-        let _ = sink;
         let mut child = local.child.lock();
         if child
             .try_wait()
@@ -668,9 +640,8 @@ impl Process {
             return Ok(());
         }
         // Fallback only: taskkill /T stops current descendants of the owned live child.
-        #[cfg(windows)]
         if let Some(pid) = child.pid() {
-            if taskkill(pid) {
+            if platform::kill_tree(pid) {
                 return Ok(());
             }
         }
@@ -767,20 +738,22 @@ pub(super) fn spawn_waiter(
 /// Blocks on the process handle until the shell exits or the session is dropped.
 /// Returns false when there is nothing left to report. On an error the caller
 /// falls back to polling.
-#[cfg(windows)]
 fn block_until_exit(waiting: &Weak<Process>) -> bool {
     let prepared = waiting.upgrade().and_then(|process| {
         let Backend::Local(local) = &process.backend else {
             return None;
         };
-        let handle = local.child.lock().wait_handle().ok()?;
+        let handle = local.child.lock().exit_handle().ok()?;
         Some((handle, process.wake.clone()?))
         // The strong reference ends here, so the wait never keeps a session alive.
     });
     let Some((handle, wake)) = prepared else {
         return true;
     };
-    !matches!(pty::wait_exit_or_wake(&handle, &wake), Ok(pty::Woke::Woken))
+    !matches!(
+        platform::wait_exit_or_wake(&handle, &wake),
+        Ok(platform::Woke::Woken)
+    )
 }
 
 /// Waiter threads currently running, so tests can see that closing ends them.
@@ -801,7 +774,6 @@ fn wait_for_child(waiting: &Weak<Process>, engine: &Weak<Engine>, sink: &EventSi
     }
     #[cfg(test)]
     let _live = Live;
-    #[cfg(windows)]
     if !block_until_exit(waiting) {
         return;
     }
@@ -860,10 +832,8 @@ fn wait_for_child(waiting: &Weak<Process>, engine: &Weak<Engine>, sink: &EventSi
     }
 }
 
-#[cfg(windows)]
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
-#[cfg(windows)]
 fn wait_for_exit(local: &Local, timeout: Duration) -> bool {
     let deadline = std::time::Instant::now() + timeout;
     loop {
@@ -878,8 +848,7 @@ fn wait_for_exit(local: &Local, timeout: Duration) -> bool {
 }
 
 /// Members still in the job after the shell exited (processes need a moment to leave).
-#[cfg(windows)]
-fn leftover_pids(job: &crate::job::Job) -> Vec<u32> {
+fn leftover_pids(job: &dyn ProcessGroup) -> Vec<u32> {
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
     loop {
         let ids = job.process_ids().unwrap_or_default();
@@ -891,15 +860,10 @@ fn leftover_pids(job: &crate::job::Job) -> Vec<u32> {
 }
 
 /// Runs `script` with `sh` in a distribution. Returns whether it finished in time.
-#[cfg(windows)]
 fn run_in_distribution(name: &str, script: &str) -> io::Result<bool> {
-    use std::{
-        os::windows::process::CommandExt,
-        process::{Command, Stdio},
-    };
-    let mut child = Command::new(super::shells::system_executable("wsl.exe"))
+    use std::process::Stdio;
+    let mut child = platform::background_command(platform::system_program("wsl.exe"))
         .args(["-d", name, "--exec", "sh", "-s"])
-        .creation_flags(0x08000000)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -918,18 +882,4 @@ fn run_in_distribution(name: &str, script: &str) -> io::Result<bool> {
     let _ = child.kill();
     let _ = child.wait();
     Ok(false)
-}
-
-#[cfg(windows)]
-pub(super) fn taskkill(pid: u32) -> bool {
-    use std::os::windows::process::CommandExt;
-    matches!(
-        std::process::Command::new(super::shells::system_executable("taskkill.exe"))
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .creation_flags(0x08000000)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status(),
-        Ok(s) if s.success()
-    )
 }

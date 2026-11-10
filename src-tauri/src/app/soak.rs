@@ -3,7 +3,7 @@
 //! records this process's handles, threads and private bytes about once a minute,
 //! and fails if any of them keeps growing after the warm-up.
 use super::*;
-use crate::{job::process_table, models::RestartState, monitor};
+use crate::{models::RestartState, monitor, platform::process_table};
 use std::{
     fs::{self, File},
     io::Write as _,

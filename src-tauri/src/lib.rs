@@ -21,17 +21,16 @@ mod gpu;
 #[cfg(windows)]
 mod history;
 mod i18n;
-mod job;
 mod logs;
 mod models;
 mod monitor;
 mod output_export;
 #[cfg(windows)]
 mod pinned;
+mod platform;
 mod ports;
 #[cfg(test)]
 mod proptest_support;
-mod pty;
 mod restart;
 mod scrollback;
 mod secrets;

@@ -1,8 +1,11 @@
 use super::*;
 use crate::{
     engine::{Engine, EngineEvent},
-    job::{process_table, Job},
     models::{SessionStatus, Shell},
+    platform::windows::{
+        command_line::command_line,
+        job::{process_table, Job},
+    },
 };
 use parking_lot::Mutex;
 use proptest::{collection::vec, prelude::*};
@@ -39,7 +42,7 @@ fn quoted_arguments_read_back_unchanged_through_command_line_to_argv() {
         env: vec![],
         label: "Tool".into(),
     };
-    let parsed = win::parse_command_line(&command_line(&command));
+    let parsed = parse_command_line(&command_line(&command));
     assert_eq!(parsed[0], r"C:\Program Files\Some Tool\tool.exe");
     assert_eq!(&parsed[1..], AWKWARD);
 }
@@ -110,7 +113,7 @@ fn the_job_list_makes_a_process_a_member_before_its_first_instruction() {
         .unwrap()
         .join(r"System32\cmd.exe");
     // Created suspended: its main thread has not run a single instruction.
-    assert!(win::job_member_before_first_instruction(&job, &program).unwrap());
+    assert!(job_member_before_first_instruction(&job, &program).unwrap());
 }
 
 /// Collects a session's output as text.
@@ -236,11 +239,11 @@ fn a_child_started_on_the_first_line_is_in_the_job() {
 
 #[test]
 fn the_suspended_fallback_also_starts_inside_the_job() {
-    win::FORCE_SUSPENDED.store(true, std::sync::atomic::Ordering::SeqCst);
+    FORCE_SUSPENDED.store(true, std::sync::atomic::Ordering::SeqCst);
     let (engine, output) = recording_engine();
     let root = std::env::temp_dir().to_string_lossy().into_owned();
     let session = engine.spawn(Shell::Cmd, &root, None, None, None);
-    win::FORCE_SUSPENDED.store(false, std::sync::atomic::Ordering::SeqCst);
+    FORCE_SUSPENDED.store(false, std::sync::atomic::Ordering::SeqCst);
     let session = session.unwrap();
     assert_eq!(engine.start_path(&session.id), Some(StartPath::Suspended));
     let tree = engine.tree_usage(&session.id).unwrap();
@@ -286,7 +289,7 @@ fn a_conpty_dll_on_path_is_never_used() {
     let session = session.unwrap();
     engine.write(&session.id, "echo FAKE_CONPTY_OK\r").unwrap();
     wait_for_text(&output, "FAKE_CONPTY_OK\r\n", 15);
-    assert!(!win::module_loaded("conpty.dll"), "conpty.dll was loaded");
+    assert!(!module_loaded("conpty.dll"), "conpty.dll was loaded");
     assert!(!hosts.iter().any(|h| h == "openconsole.exe"), "{hosts:?}");
     assert!(hosts.iter().any(|h| h == "conhost.exe"), "{hosts:?}");
     engine.shutdown();
@@ -349,14 +352,14 @@ proptest! {
         let line = checked_command_line(&with_args(PROGRAM, args.clone())).unwrap();
         let mut expected = vec![PROGRAM.to_string()];
         expected.extend(args);
-        prop_assert_eq!(win::parse_command_line(&line), expected);
+        prop_assert_eq!(parse_command_line(&line), expected);
     }
 
     /// Backslashes and quotes are where the rules are, so they get a run of their own.
     #[test]
     fn quotes_and_backslashes_read_back_unchanged(args in vec("[\\\\\" a]{0,16}", 1..4)) {
         let line = checked_command_line(&with_args(PROGRAM, args.clone())).unwrap();
-        prop_assert_eq!(&win::parse_command_line(&line)[1..], &args[..]);
+        prop_assert_eq!(&parse_command_line(&line)[1..], &args[..]);
     }
 
     #[test]

@@ -2,18 +2,10 @@ use super::LaunchOptions;
 use crate::{
     error::{AppError, AppResult, ErrorCode},
     models::Shell,
-    pty::ShellCommand,
+    platform::{system_program, ShellCommand},
     shell_detect::Detected,
 };
 use std::path::{Path, PathBuf};
-
-pub(super) fn system_executable(executable: &str) -> PathBuf {
-    std::env::var_os("SystemRoot")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
-        .join("System32")
-        .join(executable)
-}
 
 /// One string that a POSIX shell reads back unchanged.
 fn posix_quoted(text: &str) -> String {
@@ -172,7 +164,7 @@ fn power_shell_args(command: Option<&str>, options: &LaunchOptions) -> Vec<Strin
 }
 
 /// The program and arguments for a shell, or `shell_unavailable` if it is not on
-/// this machine. How they become a command line is up to `pty::command_line`.
+/// this machine. How they become a command line is up to the platform's `PtySpawner`.
 pub(super) fn shell_command(
     shell: &Shell,
     command: Option<&str>,
@@ -242,7 +234,7 @@ pub(super) fn shell_command(
                 "--cd".into(),
                 launch.directory.to_string_lossy().into_owned(),
             ];
-            let mut wsl = plain(system_executable("wsl.exe"), args);
+            let mut wsl = plain(system_program("wsl.exe"), args);
             // wsl.exe hands the raw text after `--` to a login shell, which would
             // expand anything in double quotes before bash saw it.
             wsl.verbatim = command.map(|command| format!("-- bash -lc {}", posix_quoted(command)));
@@ -264,7 +256,7 @@ pub(super) fn shell_command(
         }
         (Shell::Powershell, _) => with_prompt_colour(
             plain(
-                system_executable(r"WindowsPowerShell\v1.0\powershell.exe"),
+                system_program(r"WindowsPowerShell\v1.0\powershell.exe"),
                 power_shell_args(command, options),
             ),
             command,
@@ -275,7 +267,7 @@ pub(super) fn shell_command(
             if let Some(command) = command {
                 args.extend(["/s".into(), "/c".into(), command.into()]);
             }
-            let mut cmd = plain(system_executable("cmd.exe"), args);
+            let mut cmd = plain(system_program("cmd.exe"), args);
             if command.is_none() {
                 let prompt = std::env::var("PROMPT").unwrap_or_else(|_| CMD_DEFAULT_PROMPT.into());
                 let prompt = if options.coloured_prompt && prompt == CMD_DEFAULT_PROMPT {

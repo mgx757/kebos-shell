@@ -423,7 +423,7 @@ impl Sampler {
 
 #[cfg(windows)]
 fn process_count() -> usize {
-    crate::job::system_process_count().unwrap_or_default()
+    crate::platform::system_process_count().unwrap_or_default()
 }
 
 #[cfg(not(windows))]
@@ -457,8 +457,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_cheap_process_count_matches_a_full_snapshot() {
-        let cheap = crate::job::system_process_count().unwrap();
-        let full = crate::job::process_table().len();
+        let cheap = crate::platform::system_process_count().unwrap();
+        let full = crate::platform::process_table().len();
         assert!(cheap > 10, "{cheap}");
         // Processes start and stop between the two calls; allow some drift.
         assert!(cheap.abs_diff(full) <= full / 10 + 5, "{cheap} vs {full}");
@@ -480,12 +480,12 @@ mod tests {
     fn bench_system_usage_1s() {
         let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
         let mut system = System::new();
-        let (wall, cpu) = (Instant::now(), crate::job::current_thread_cpu());
+        let (wall, cpu) = (Instant::now(), crate::platform::current_thread_cpu());
         for _ in 0..20 {
             system_usage(&mut system);
             thread::sleep(SYSTEM_INTERVAL);
         }
-        let used = crate::job::current_thread_cpu() - cpu;
+        let used = crate::platform::current_thread_cpu() - cpu;
         let percent = used.as_secs_f64() / wall.elapsed().as_secs_f64() * 100.0 / cpus as f64;
         println!(
             "BENCH_RESULT {}",
@@ -518,12 +518,12 @@ mod tests {
         thread::sleep(Duration::from_secs(3));
         let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
         let measure = |ticks: u32, every: Duration, work: &mut dyn FnMut()| {
-            let (wall, cpu) = (Instant::now(), crate::job::current_thread_cpu());
+            let (wall, cpu) = (Instant::now(), crate::platform::current_thread_cpu());
             for _ in 0..ticks {
                 work();
                 thread::sleep(every);
             }
-            let used = crate::job::current_thread_cpu() - cpu;
+            let used = crate::platform::current_thread_cpu() - cpu;
             used.as_secs_f64() / wall.elapsed().as_secs_f64() * 100.0 / cpus as f64
         };
         // The monitor's own loop: a tick every PORT_INTERVAL runs a full sample
@@ -683,7 +683,7 @@ mod tests {
         assert!(sampler.system.process(pid).is_some());
         engine.close(&session.id).unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
-        while crate::job::process_alive(pid.as_u32()) {
+        while crate::platform::process_alive(pid.as_u32()) {
             assert!(Instant::now() < deadline, "the session never ended");
             thread::sleep(Duration::from_millis(20));
         }
