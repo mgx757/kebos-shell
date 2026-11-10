@@ -5,6 +5,7 @@ mod dpapi;
 pub mod elevation;
 mod gpu;
 pub mod job;
+mod memory;
 mod notify;
 pub mod pipe;
 mod ports;
@@ -14,8 +15,8 @@ mod shells;
 pub mod tray;
 
 use super::{
-    DataProtector, Elevation, GpuSampler, Notifier, PortScanner, ProcessEntry, ProcessGroup,
-    PtySpawner, SecretStore, ShellCatalog, SshLocator, SystemStats,
+    DataProtector, Elevation, GpuSampler, MemoryProbe, Notifier, PortScanner, ProcessEntry,
+    ProcessGroup, PtySpawner, SecretStore, ShellCatalog, SshLocator, SystemStats,
 };
 use crate::error::{AppError, AppResult, ErrorCode};
 use std::{
@@ -76,6 +77,12 @@ pub fn notifier() -> &'static dyn Notifier {
 pub fn elevation() -> &'static dyn Elevation {
     &elevation::Uac
 }
+
+pub fn memory() -> &'static dyn MemoryProbe {
+    &memory::WindowsMemory
+}
+
+pub use memory::set_webview_memory_low;
 
 pub fn open_url(url: &str) -> AppResult<()> {
     if elevation::open_url(url) {

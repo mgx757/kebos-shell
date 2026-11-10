@@ -12,6 +12,7 @@ import {
   ChevronDown,
   CircleQuestionMark,
   FolderKanban,
+  HeartPulse,
   Server,
   LoaderCircle,
   Minus,
@@ -32,6 +33,7 @@ import CommandPalette from './components/CommandPalette';
 import NewSessionMenu from './components/NewSessionMenu';
 import ProjectsPage from './components/ProjectsPage';
 import AboutPage from './components/AboutPage';
+import HealthPage from './components/HealthPage';
 import SessionsPage from './components/SessionsPage';
 import HostsPage from './components/HostsPage';
 import SplitDividers from './components/SplitDividers';
@@ -350,6 +352,16 @@ export default function App() {
                 <span aria-hidden="true">{t('rail.about')}</span>
               </button>
               <button
+                title={railOpen ? undefined : t('rail.healthLabel')}
+                aria-label={t('rail.healthLabel')}
+                aria-current={state.page === 'health' ? 'page' : undefined}
+                className={`rail-item ${state.page === 'health' ? 'active' : ''}`}
+                onClick={() => workspace.navigate('health')}
+              >
+                <HeartPulse size={20} strokeWidth={1.75} />
+                <span aria-hidden="true">{t('rail.health')}</span>
+              </button>
+              <button
                 title={railOpen ? undefined : t('rail.settingsLabel')}
                 aria-label={t('rail.settingsLabel')}
                 aria-current={state.page === 'settings' ? 'page' : undefined}
@@ -531,6 +543,7 @@ export default function App() {
               ) : null}
               {state.page === 'projects' ? <ProjectsPage /> : null}
               {state.page === 'hosts' ? <HostsPage /> : null}
+              {state.page === 'health' ? <HealthPage /> : null}
               {state.page === 'settings' ? <SettingsPage /> : null}
               {state.page === 'about' ? <AboutPage /> : null}
             </>

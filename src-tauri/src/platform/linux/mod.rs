@@ -2,8 +2,9 @@
 //! the operating system returns `unsupported_platform`, so the crate compiles
 //! for Linux. The mapping each stub will get is in `docs/architecture/platform.md`.
 use super::{
-    DataProtector, Elevation, GpuSampler, Notifier, PortScanner, ProcessEntry, PtySpawner,
-    SecretStore, ShellCatalog, ShellCommand, Size, Spawned, SshLocator, SystemStats, Woke,
+    DataProtector, Elevation, GpuSampler, MemoryProbe, Notifier, PortScanner, ProcessEntry,
+    PtySpawner, SecretStore, ShellCatalog, ShellCommand, Size, Spawned, SshLocator, SystemStats,
+    Woke,
 };
 use crate::error::{AppError, AppResult};
 use std::{
@@ -155,6 +156,24 @@ impl Notifier for Unsupported {
     fn fatal_message(&self, _text: &str) {}
 }
 
+impl MemoryProbe for Unsupported {
+    fn own(&self) -> Option<(super::ProcessMemory, u32)> {
+        None
+    }
+
+    fn process(&self, _pid: u32) -> Option<super::ProcessMemory> {
+        None
+    }
+
+    fn command_line(&self, _pid: u32) -> Option<String> {
+        None
+    }
+
+    fn trim_own_working_set(&self) -> bool {
+        false
+    }
+}
+
 impl Elevation for Unsupported {
     fn is_elevated(&self) -> bool {
         false
@@ -199,6 +218,14 @@ pub fn notifier() -> &'static dyn Notifier {
 
 pub fn elevation() -> &'static dyn Elevation {
     &Unsupported
+}
+
+pub fn memory() -> &'static dyn MemoryProbe {
+    &Unsupported
+}
+
+pub fn set_webview_memory_low(_window: &tauri::WebviewWindow, _low: bool) -> io::Result<()> {
+    Err(unsupported())
 }
 
 /// Not a real path; nothing runs it here.

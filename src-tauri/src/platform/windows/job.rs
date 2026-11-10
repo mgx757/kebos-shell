@@ -240,9 +240,7 @@ pub fn process_table() -> Vec<ProcessEntry> {
     while more {
         table.push(ProcessEntry {
             pid: entry.th32ProcessID,
-            #[cfg(test)]
             parent: entry.th32ParentProcessID,
-            #[cfg(test)]
             threads: entry.cntThreads,
             name: {
                 let name = &entry.szExeFile;

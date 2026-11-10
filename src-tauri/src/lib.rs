@@ -18,6 +18,7 @@ mod engine;
 mod envfile;
 mod error;
 mod gpu;
+mod health;
 #[cfg(windows)]
 mod history;
 mod i18n;
@@ -329,8 +330,73 @@ async fn ack_output(state: AppHandleState<'_>, id: String, seq: u64) -> AppResul
 
 /// The window became visible (sample every 2 s) or hidden (every 10 s).
 #[tauri::command]
-fn set_monitor_active(control: State<'_, Arc<monitor::MonitorControl>>, active: bool) {
+fn set_monitor_active(
+    app: tauri::AppHandle,
+    control: State<'_, Arc<monitor::MonitorControl>>,
+    trim: State<'_, Arc<health::Trim>>,
+    state: AppHandleState<'_>,
+    active: bool,
+) {
     control.set_active(active);
+    trim.visibility(
+        &app,
+        active,
+        state.get_settings().reduce_memory_while_minimized,
+    );
+}
+
+/// The Health page: the latest figures, seven days of history and the leak watch.
+#[tauri::command]
+fn get_health(health: State<'_, Arc<health::Health>>) -> health::Report {
+    health.report()
+}
+
+/// The figures before and after "Free memory".
+#[derive(serde::Serialize)]
+struct Freed {
+    before: health::Now,
+    after: health::Now,
+}
+
+/// Asks WebView2 to use less memory for ten seconds and trims the app's working
+/// set, then reads the figures again once WebView2 has had time to act.
+#[tauri::command]
+async fn free_memory(
+    app: tauri::AppHandle,
+    state: AppHandleState<'_>,
+    health: State<'_, Arc<health::Health>>,
+    trim: State<'_, Arc<health::Trim>>,
+) -> AppResult<Freed> {
+    let (engine, reader) = (state.engine.clone(), health.inner().clone());
+    let before = tauri::async_runtime::spawn_blocking(move || reader.sample(&engine))
+        .await
+        .map_err(|e| AppError::io(e.to_string()))?;
+    trim.free(&app);
+    platform::memory().trim_own_working_set();
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let (engine, reader) = (state.engine.clone(), health.inner().clone());
+    let after = tauri::async_runtime::spawn_blocking(move || reader.sample(&engine))
+        .await
+        .map_err(|e| AppError::io(e.to_string()))?;
+    Ok(Freed { before, after })
+}
+
+/// Writes the history as CSV to the file chosen in the save dialog.
+#[tauri::command]
+async fn export_health_csv(health: State<'_, Arc<health::Health>>, path: String) -> AppResult<()> {
+    let contents = health.csv();
+    tauri::async_runtime::spawn_blocking(move || output_export::save_csv(&path, &contents))
+        .await
+        .map_err(|e| AppError::io(e.to_string()))
+        .and_then(|result| result)
+}
+
+#[tauri::command]
+fn clear_health_history(health: State<'_, Arc<health::Health>>) -> AppResult<health::Report> {
+    health
+        .clear()
+        .map_err(|e| AppError::io(format!("Cannot clear the history: {e}")))?;
+    Ok(health.report())
 }
 
 /// Up to 300 samples (10 minutes), oldest first; empty unless the project runs.
@@ -662,6 +728,16 @@ pub fn run() {
                     None => return,
                 }
             })?;
+            let health = health::Health::open(&data);
+            let handle = app.handle().clone();
+            health::start(&state.engine, health.clone(), move |now, growing| {
+                if growing {
+                    toast::memory_growing(&handle);
+                }
+                let _ = handle.emit_to("main", "health", now);
+            })?;
+            app.manage(health);
+            app.manage(Arc::new(health::Trim::default()));
             let updater_state = state.clone();
             app.manage(state);
             app.manage(monitor);
@@ -710,6 +786,10 @@ pub fn run() {
             detach_output,
             ack_output,
             set_monitor_active,
+            get_health,
+            free_memory,
+            export_health_csv,
+            clear_health_history,
             get_project_history,
             detect_project_commands,
             list_env_files,

@@ -39,7 +39,10 @@ toml_edit = "0.25"
 tauri-winrt-notification = "0.8"
 # DXGI supplies adapter names, LUIDs, and dedicated memory for PDH instances.
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dxgi"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_NetworkManagement_IpHelper", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_System_Threading", "Win32_System_Time", "Win32_System_Pipes", "Win32_System_RemoteDesktop", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_Diagnostics_ToolHelp", "Win32_System_SystemInformation", "Win32_System_Console", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Performance", "Win32_System_Registry", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_NetworkManagement_IpHelper", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_System_Threading", "Win32_System_Time", "Win32_System_Pipes", "Win32_System_RemoteDesktop", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_Diagnostics_ToolHelp", "Win32_System_SystemInformation", "Win32_System_Console", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Performance", "Win32_System_Registry", "Win32_Storage_FileSystem", "Wdk_System_Threading"] }
+# WebView2's memory target for the Health page; the versions Tauri already uses.
+webview2-com = "0.39"
+windows-core = "0.62"
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }

@@ -1,6 +1,9 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
+  FreedMemory,
+  HealthNow,
+  HealthReport,
   CommandSuggestion,
   ImportedVar,
   AttachedOutput,
@@ -102,6 +105,10 @@ export const api = {
   clearSavedOutput: () => call<void>('clear_saved_output'),
   saveOutput: (path: string, contents: string) =>
     call<void>('save_output', { path, contents }),
+  getHealth: () => call<HealthReport>('get_health'),
+  freeMemory: () => call<FreedMemory>('free_memory'),
+  exportHealthCsv: (path: string) => call<void>('export_health_csv', { path }),
+  clearHealthHistory: () => call<HealthReport>('clear_health_history'),
   write: (id: string, data: string) =>
     call<void>('write_terminal', { id, data }),
   setFocusedSession: (id: string | null) =>
@@ -202,6 +209,7 @@ export async function connectEvents(
   onDisconnected: (event: DisconnectEvent) => void,
   onAttention: (event: AttentionEvent) => void,
   onFocusSession: (id: string) => void,
+  onOpenHealth: () => void,
 ) {
   const subscriptions = await Promise.allSettled([
     listen<Session>('session-changed', ({ payload }) => onSession(payload)),
@@ -222,6 +230,7 @@ export async function connectEvents(
       onAttention(payload),
     ),
     listen<string>('focus-session', ({ payload }) => onFocusSession(payload)),
+    listen<null>('open-health', () => onOpenHealth()),
   ]);
   // The back end samples projects every 2 s and global CPU and memory every
   // 1 s while the window is visible, and every 10 s while it is hidden.
@@ -246,4 +255,11 @@ export async function connectEvents(
       if (s.status === 'fulfilled') s.value();
     });
   };
+}
+
+/** New Health figures, once a minute. Returns the unsubscribe function. */
+export function onHealth(handler: (now: HealthNow) => void) {
+  if (!desktop) return () => {};
+  const stop = listen<HealthNow>('health', ({ payload }) => handler(payload));
+  return () => void stop.then((unlisten) => unlisten());
 }

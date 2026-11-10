@@ -3568,3 +3568,173 @@ kbd,
 .settings-actions {
   margin-top: 12px;
 }
+
+/* Health page */
+.health-leak {
+  display: grid;
+  gap: 2px;
+  margin-block-end: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--amber-line);
+  border-radius: var(--r-md);
+  background: var(--amber-wash);
+}
+.health-leak span {
+  color: var(--paper-2);
+  font-size: 13px;
+}
+.health-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+.health-figure {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--series);
+  border-radius: var(--r-md);
+  background: var(--ink-3);
+}
+.health-figure span {
+  color: var(--paper-2);
+  font-size: 13px;
+}
+.health-figure strong {
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.health-figure small {
+  color: var(--paper-3);
+  font-size: 12px;
+}
+.health-app {
+  --series: var(--amber);
+}
+.health-interface {
+  --series: var(--paper-2);
+}
+.health-tabs {
+  --series: var(--go);
+}
+.health-counts {
+  display: flex;
+  gap: 24px;
+  margin: 12px 0 0;
+}
+.health-counts div {
+  display: flex;
+  gap: 8px;
+}
+.health-counts dt {
+  color: var(--paper-3);
+}
+.health-counts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.health-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-start: 14px;
+}
+.health-freed {
+  margin: 10px 0 0;
+  padding-inline-start: 18px;
+  color: var(--paper-2);
+  font-size: 13px;
+}
+.health-empty {
+  color: var(--paper-3);
+}
+.health-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.health-chart {
+  display: grid;
+  gap: 6px;
+}
+.health-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  min-height: 21px;
+  color: var(--paper-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.health-readout i {
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  margin-inline-end: 6px;
+  vertical-align: middle;
+  border-radius: 2px;
+  background: var(--series);
+}
+.health-plot {
+  position: relative;
+  height: 180px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--ink-3);
+}
+.health-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.health-axis-top {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-start: 6px;
+  color: var(--paper-3);
+  font-size: 11px;
+  pointer-events: none;
+}
+.health-axis-x {
+  display: flex;
+  justify-content: space-between;
+  color: var(--paper-3);
+  font-size: 11px;
+}
+.health-grid {
+  stroke: var(--line);
+  vector-effect: non-scaling-stroke;
+}
+.health-line {
+  fill: none;
+  stroke: var(--series);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.health-guide {
+  stroke: var(--paper-3);
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+.health-table tbody tr {
+  cursor: pointer;
+}
+.health-table tbody tr:hover {
+  background: var(--tint-3);
+}
+.health-tab-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.health-tab-link:hover {
+  text-decoration: underline;
+}

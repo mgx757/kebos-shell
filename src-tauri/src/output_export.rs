@@ -11,6 +11,25 @@ use std::{fs, path::Path};
 const MAX_BYTES: usize = 256 * 1024 * 1024;
 
 pub fn save_output(path: &str, contents: &str) -> AppResult<()> {
+    save_text(
+        path,
+        contents,
+        &["txt", "log"],
+        "Output can be saved as a .txt or .log file in a folder on a drive.",
+    )
+}
+
+/// The Health page's history, as a `.csv` file.
+pub fn save_csv(path: &str, contents: &str) -> AppResult<()> {
+    save_text(
+        path,
+        contents,
+        &["csv"],
+        "The history can be saved as a .csv file in a folder on a drive.",
+    )
+}
+
+fn save_text(path: &str, contents: &str, extensions: &[&str], refusal: &str) -> AppResult<()> {
     let target = Path::new(path);
     let extension = target
         .extension()
@@ -19,11 +38,9 @@ pub fn save_output(path: &str, contents: &str) -> AppResult<()> {
     if !target.is_absolute()
         || has_traversal(path)
         || path.starts_with(r"\\")
-        || !matches!(extension.as_deref(), Some("txt" | "log"))
+        || !extension.is_some_and(|e| extensions.contains(&e.as_str()))
     {
-        return Err(AppError::invalid(
-            "Output can be saved as a .txt or .log file in a folder on a drive.",
-        ));
+        return Err(AppError::invalid(refusal));
     }
     if contents.len() > MAX_BYTES {
         return Err(AppError::invalid("The output is too large to save."));
@@ -57,6 +74,15 @@ mod tests {
         ] {
             assert!(save_output(bad, "x").is_err(), "{bad}");
         }
+        let csv = root.join("health.csv");
+        save_csv(
+            &csv.to_string_lossy(),
+            "time
+",
+        )
+        .unwrap();
+        assert!(save_csv(&txt.to_string_lossy(), "x").is_err());
+        assert!(save_output(&csv.to_string_lossy(), "x").is_err());
         fs::remove_dir_all(root).unwrap();
     }
 }

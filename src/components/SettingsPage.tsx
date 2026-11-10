@@ -348,6 +348,19 @@ function TerminalSettings() {
         </div>
         <div className="settings-row settings-control">
           <div>
+            <h3>{t('settings.terminal.reduceMemory')}</h3>
+            <p>{t('settings.terminal.reduceMemoryNote')}</p>
+          </div>
+          <Switch
+            label={t('settings.terminal.reduceMemory')}
+            checked={settings.reduceMemoryWhileMinimized}
+            onChange={(reduceMemoryWhileMinimized) =>
+              save({ reduceMemoryWhileMinimized })
+            }
+          />
+        </div>
+        <div className="settings-row settings-control">
+          <div>
             <h3>{t('settings.terminal.toolDistributions')}</h3>
             <p>{t('settings.terminal.toolDistributionsNote')}</p>
           </div>

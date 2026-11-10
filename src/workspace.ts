@@ -498,6 +498,7 @@ export const workspace = {
           if (state.sessions.some((s) => s.id === id && !s.projectId))
             workspace.selectSession(id);
         },
+        () => update({ page: 'health' }),
       );
       void api.pendingUpdate().then((found) => {
         if (found) announceUpdate(found);

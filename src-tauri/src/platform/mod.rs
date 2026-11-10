@@ -140,9 +140,7 @@ pub trait PortScanner: Send + Sync {
 /// One row of a process table snapshot.
 pub struct ProcessEntry {
     pub pid: u32,
-    #[cfg(test)]
     pub parent: u32,
-    #[cfg(test)]
     pub threads: u32,
     pub name: String,
 }
@@ -173,6 +171,27 @@ pub trait SecretStore: Send + Sync {
     fn read(&self, target: &str) -> io::Result<Option<Vec<u8>>>;
     /// Whether a value was deleted.
     fn delete(&self, target: &str) -> bool;
+}
+
+/// What a process holds in memory.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ProcessMemory {
+    /// Memory only this process can use (commit charge).
+    pub private_bytes: u64,
+    /// Physical memory it holds right now.
+    pub working_set: u64,
+}
+
+/// Per-process memory for the Health page.
+pub trait MemoryProbe: Send + Sync {
+    /// This process's memory and open handle count.
+    fn own(&self) -> Option<(ProcessMemory, u32)>;
+    /// Another process's memory, if it may be read.
+    fn process(&self, pid: u32) -> Option<ProcessMemory>;
+    /// Another process's command line, if it may be read.
+    fn command_line(&self, pid: u32) -> Option<String>;
+    /// Moves this process's pages out of physical memory; whether it worked.
+    fn trim_own_working_set(&self) -> bool;
 }
 
 /// Encryption of data at rest, bound to the current user.
@@ -229,6 +248,16 @@ pub fn notifier() -> &'static dyn Notifier {
 
 pub fn elevation() -> &'static dyn Elevation {
     imp::elevation()
+}
+
+pub fn memory() -> &'static dyn MemoryProbe {
+    imp::memory()
+}
+
+/// Asks the window's web view to use less memory (`low`), or as much as it
+/// likes again.
+pub fn set_webview_memory_low(window: &tauri::WebviewWindow, low: bool) -> io::Result<()> {
+    imp::set_webview_memory_low(window, low)
 }
 
 /// Every process on the machine.

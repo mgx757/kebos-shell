@@ -40,7 +40,8 @@ use std::{
 /// Version 17 added `keepOutput`; older files load with it on.
 /// Version 18 added `keybindings`, only the shortcuts the user changed; older
 /// files load with none, so every action keeps its default keys.
-pub const SCHEMA_VERSION: u32 = 18;
+/// Version 19 added `reduceMemoryWhileMinimized`; older files load with it on.
+pub const SCHEMA_VERSION: u32 = 19;
 
 /// Most changed shortcuts a file may hold, and the longest id or key text.
 const MAX_KEYBINDINGS: usize = 64;
@@ -174,6 +175,9 @@ pub struct Settings {
     /// Changed shortcuts only: action id → keys such as `Ctrl+Shift+K`.
     #[serde(default)]
     pub keybindings: BTreeMap<String, String>,
+    /// WebView2 is asked to use less memory after two minutes minimized or hidden.
+    #[serde(default = "turned_on")]
+    pub reduce_memory_while_minimized: bool,
 }
 
 fn amber() -> String {
@@ -217,6 +221,7 @@ impl Default for Settings {
             done_sound: true,
             keep_output: true,
             keybindings: BTreeMap::new(),
+            reduce_memory_while_minimized: true,
         }
     }
 }
@@ -444,7 +449,8 @@ mod tests {
                 "attentionSound": true,
                 "doneSound": true,
                 "keepOutput": true,
-                "keybindings": {}
+                "keybindings": {},
+                "reduceMemoryWhileMinimized": true
             })
         );
         assert!(!file.exists());
@@ -484,6 +490,7 @@ mod tests {
                 done_sound: true,
                 keep_output: false,
                 keybindings: BTreeMap::from([("search.all".to_string(), "Ctrl+Alt+K".to_string())]),
+                reduce_memory_while_minimized: false,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -724,6 +731,31 @@ mod tests {
     }
 
     #[test]
+    fn a_version_18_file_loads_with_memory_reduced_while_minimized() {
+        let root = folder();
+        let path = root.join("settings.json");
+        let old = r#"{"schemaVersion":18,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"keybindings":{"palette":"Ctrl+Alt+P"}}}"#;
+        fs::write(&path, old).unwrap();
+        let mut store = SettingsStore::open(path.clone());
+        assert!(store.load_error.is_none());
+        let s = store.settings.clone();
+        assert!(s.reduce_memory_while_minimized);
+        assert_eq!(s.keybindings["palette"], "Ctrl+Alt+P");
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        let mut changed = s;
+        changed.reduce_memory_while_minimized = false;
+        store.save(changed).unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("\"schemaVersion\": 19"));
+        assert!(
+            !SettingsStore::open(path)
+                .settings
+                .reduce_memory_while_minimized
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn a_version_17_file_loads_with_no_changed_shortcuts() {
         let root = folder();
         let path = root.join("settings.json");
@@ -740,7 +772,7 @@ mod tests {
             .insert("palette".into(), "Ctrl+Alt+P".into());
         store.save(changed).unwrap();
         let saved = fs::read_to_string(&path).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 18"));
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         let reopened = SettingsStore::open(path).settings;
         assert_eq!(reopened.keybindings["palette"], "Ctrl+Alt+P");
         fs::remove_dir_all(root).unwrap();

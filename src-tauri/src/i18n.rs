@@ -114,6 +114,8 @@ pub enum Text<'a> {
     RestoredOutput {
         at: &'a str,
     },
+    /// The leak watch found the app's memory growing steadily.
+    MemoryGrowing,
 }
 
 /// `text` in the current language.
@@ -143,6 +145,9 @@ fn english(text: Text) -> String {
         Text::PinnedRestart => "Pinned: session restarted in background mode".into(),
         Text::AttentionBell => "A program in this tab needs your attention.".into(),
         Text::RestoredOutput { at } => format!("Restored output from {at}, session restarted"),
+        Text::MemoryGrowing => {
+            "OLUZA Shell's memory has been growing steadily. Export the data and report it.".into()
+        }
     }
 }
 
@@ -162,6 +167,9 @@ fn arabic(text: Text) -> String {
         Text::AttentionBell => "برنامج في هذا التبويب يحتاج انتباهك.".into(),
         // Written into the terminal, and xterm can't shape Arabic.
         Text::RestoredOutput { .. } => english(text),
+        Text::MemoryGrowing => {
+            "ذاكرة OLUZA Shell تزداد باستمرار. صدّر البيانات وأبلغ عن المشكلة.".into()
+        }
     }
 }
 
@@ -194,6 +202,7 @@ mod tests {
             },
             Text::RestartFailed { error: "boom" },
             Text::AttentionBell,
+            Text::MemoryGrowing,
         ];
         for text in all {
             let (en, ar) = (in_lang(Lang::En, text), in_lang(Lang::Ar, text));

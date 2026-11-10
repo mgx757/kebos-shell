@@ -20,6 +20,22 @@ pub fn show(app: &AppHandle, alert: Alert) {
     });
 }
 
+/// The leak watch found memory growing: a notification that opens the Health
+/// page, if notifications are on.
+pub fn memory_growing(app: &AppHandle) {
+    let enabled = app
+        .try_state::<Arc<AppState>>()
+        .is_some_and(|state| state.get_settings().notifications);
+    if !enabled {
+        return;
+    }
+    let handle = app.clone();
+    send(app, "OLUZA Shell", &tr(Text::MemoryGrowing), move || {
+        focus_main(&handle);
+        let _ = handle.emit_to("main", "open-health", ());
+    });
+}
+
 /// A program asked for the user while the window isn't focused: a notification
 /// that opens its tab, if notifications are on.
 pub fn attention(app: &AppHandle, event: &AttentionEvent) {

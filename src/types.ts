@@ -18,7 +18,13 @@ export type SessionStatus = 'starting' | 'running' | 'exited';
 export type Containment = 'job' | 'best-effort' | 'wsl-best-effort';
 export type RestartState = 'idle' | 'waiting' | 'gave-up';
 export type Page =
-  'terminal' | 'sessions' | 'hosts' | 'projects' | 'settings' | 'about';
+  | 'terminal'
+  | 'sessions'
+  | 'hosts'
+  | 'projects'
+  | 'health'
+  | 'settings'
+  | 'about';
 export type Layout = 1 | 2 | 4;
 
 export interface Session {
@@ -274,6 +280,8 @@ export interface Settings {
   keepOutput: boolean;
   /** Shortcuts the user changed: action id → keys. Defaults are not stored. */
   keybindings: Record<string, string>;
+  /** WebView2 uses less memory after two minutes minimized or hidden. */
+  reduceMemoryWhileMinimized: boolean;
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
@@ -307,6 +315,7 @@ export const defaultSettings: Settings = {
   doneSound: true,
   keepOutput: true,
   keybindings: {},
+  reduceMemoryWhileMinimized: true,
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */
@@ -473,3 +482,60 @@ export const formatMemory = (bytes: number) => {
     ? t('units.gb', { value: (bytes / 1024 ** 3).toFixed(1) })
     : t('units.mb', { value: (bytes / 1024 ** 2).toFixed(0) });
 };
+
+// The Health page, mirroring src-tauri/src/health.rs. Memory is in bytes.
+export interface HealthInterface {
+  total: number;
+  browser: number;
+  renderer: number;
+  gpu: number;
+  utility: number;
+  other: number;
+  processes: number;
+}
+export interface TabMemory {
+  id: string;
+  name: string;
+  privateBytes: number;
+  processes: number;
+  topProcess: string | null;
+}
+export interface HealthNow {
+  /** Unix seconds. */
+  at: number;
+  app: number;
+  appWorkingSet: number;
+  handles: number;
+  threads: number;
+  interface: HealthInterface;
+  tabsTotal: number;
+  /** Largest first. */
+  tabs: TabMemory[];
+}
+/** Five minutes: the average and the peak of each total. */
+export interface HealthPoint {
+  /** Unix seconds at the start of the five minutes. */
+  at: number;
+  app: number;
+  appPeak: number;
+  interface: number;
+  interfacePeak: number;
+  tabs: number;
+  tabsPeak: number;
+  handles: number;
+  threads: number;
+}
+export interface HealthLeak {
+  appPerHour: number | null;
+  interfacePerHour: number | null;
+  growing: boolean;
+}
+export interface HealthReport {
+  now: HealthNow | null;
+  history: HealthPoint[];
+  leak: HealthLeak;
+}
+export interface FreedMemory {
+  before: HealthNow;
+  after: HealthNow;
+}
