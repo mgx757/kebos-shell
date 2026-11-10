@@ -32,6 +32,6 @@ Windows SmartScreen may warn the first time you run the installer, because the a
 
 `OLUZA.Shell_1.9.0_x64-setup.exe`
 
-`1a03cd26ffc412494a8be0db806e43ef1743c6567e974873bbc0949cd20e3160`
+`247e5f6de1989b6a6438407bc293e3c3b71574068bbb6b2efeeef221c6482b96`
 
-المثبّت `OLUZA.Shell_1.9.0_x64-setup.exe` ← SHA-256: `1a03cd26ffc412494a8be0db806e43ef1743c6567e974873bbc0949cd20e3160`
+المثبّت `OLUZA.Shell_1.9.0_x64-setup.exe` ← SHA-256: `247e5f6de1989b6a6438407bc293e3c3b71574068bbb6b2efeeef221c6482b96`

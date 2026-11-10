@@ -476,11 +476,16 @@ export const shellChoices = (
     ? shown
     : [...shown, { id: keep, label: shellLabel(keep), available: false }];
 };
+// The LTR isolate keeps "262 MB" in that order inside Arabic text.
+const ltr = (text: string) => `⁦${text}⁩`;
+
 export const formatMemory = (bytes: number) => {
-  if (!Number.isFinite(bytes) || bytes <= 0) return t('units.mb', { value: 0 });
-  return bytes >= 1024 ** 3
-    ? t('units.gb', { value: (bytes / 1024 ** 3).toFixed(1) })
-    : t('units.mb', { value: (bytes / 1024 ** 2).toFixed(0) });
+  if (!Number.isFinite(bytes) || bytes <= 0) return ltr(t('units.mb', { value: 0 }));
+  return ltr(
+    bytes >= 1024 ** 3
+      ? t('units.gb', { value: (bytes / 1024 ** 3).toFixed(1) })
+      : t('units.mb', { value: (bytes / 1024 ** 2).toFixed(0) }),
+  );
 };
 
 // The Health page, mirroring src-tauri/src/health.rs. Memory is in bytes.
