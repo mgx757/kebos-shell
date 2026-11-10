@@ -27,6 +27,8 @@ import {
 
 /** Acknowledge written output about this often (flow control, see api.ts). */
 const ACK_EVERY_BYTES = 256 * 1024;
+/** The private OSC that ends restored output; `RESTORE_MARK` in scrollback.rs. */
+const RESTORE_MARK = 7701;
 import SearchBar from './SearchBar';
 import { IconButton } from './ui';
 import { t } from '../i18n';
@@ -116,9 +118,6 @@ export default function TerminalView({
       scrollback: currentSettings().scrollback,
       // Search counts its matches through decorations, a proposed API.
       allowProposedApi: true,
-      // ConPTY starts every shell with ESC[2J; this keeps the restored output
-      // above the new prompt, in scrollback, instead of erasing it.
-      scrollOnEraseInDisplay: true,
       disableStdin: readOnly,
       theme: xtermTheme(activeScheme(currentSettings())),
     });
@@ -137,6 +136,22 @@ export default function TerminalView({
           });
       }),
     );
+    // Restored output ends with RESTORE_MARK, and ConPTY starts the new shell
+    // with ESC[2J. Only that first clear pushes the screen into scrollback, so
+    // the restored output stays above the prompt; later clears erase as usual.
+    let keepNextClear = false;
+    term.parser.registerOscHandler(RESTORE_MARK, () => {
+      keepNextClear = true;
+      return true;
+    });
+    term.parser.registerCsiHandler({ final: 'J' }, (params) => {
+      if (params[0] === 2) {
+        if (term.options.scrollOnEraseInDisplay !== keepNextClear)
+          term.options.scrollOnEraseInDisplay = keepNextClear;
+        keepNextClear = false;
+      }
+      return false;
+    });
     term.open(container);
     terminalRef.current = term;
     let disposed = false;

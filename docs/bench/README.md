@@ -73,6 +73,19 @@ The recorded medians fell 8% from v0.3.0 to v0.4.0 (5.39 to 4.94 MiB/s). Those r
 - **The code agrees.** `engine/output.rs` and `engine/process.rs` are unchanged between the tags, and this bench doesn't start the monitor, ports or alerts added in 0.4.0.
 - **Read small changes with care.** The same binary varies by about 10% between runs, and the first of a pair tends to run faster. A difference under 10% between two recorded files means nothing unless the builds are alternated like this. Figures from different days aren't comparable either: v0.3.0 measures 4.78 MiB/s here against its recorded 5.39.
 
+## The 1.8.0 spawn time was noise
+
+The 1.8.0 release recorded 20 sessions spawning in 599 ms ([data](v1.8.0-core.json)), against 204 ms for v1.7.0 ([data](v1.7.0-core.json)). The spawn bench was run again on 2026-11-10, three times at the `v1.8.0` tag and three times at part A of milestone 1.9 (dabe1db), each time as `bench:core --filter bench_spawn` with 3 runs, on an idle machine.
+
+| Spawn bench, 20 sessions | Run 1 | Run 2 | Run 3 |
+| --- | --- | --- | --- |
+| v1.7.0 (recorded) | 204 ms | | |
+| v1.8.0 | 188 ms | 192 ms | 195 ms |
+| 1.9 part A | 203 ms | 195 ms | 199 ms |
+
+- **No regression, so nothing to bisect.** Every run is within 10% of v1.7.0, and v1.8.0 is the faster of the two. The 599 ms figure was noise: its slowest single session took 117 ms against 21 ms for v1.7.0, so something else on the machine held up that release run.
+- **Single runs still vary.** One run of 3 reached 238 ms, so compare medians of several runs, as above.
+
 ## 1.0 targets
 
 `npm run bench:targets` (`scripts/measure-startup.mjs`) measures an optimized build after ending orphaned console hosts with `scripts/end-orphan-consoles.ps1`. Build it first with `npx tauri build --no-bundle --features isolated-data`: that feature lets an optimized build use `OLUZA_SHELL_TEST_DATA_DIR`, so the run keeps away from the user's data and can sit beside their open copy. Shipped builds don't have it, and `npm run release` rebuilds without it. Every figure is the median of 3 runs ([data](v1.0-targets.json)), with no orphans on the machine.

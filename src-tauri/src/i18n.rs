@@ -167,7 +167,8 @@ fn arabic(text: Text) -> String {
         Text::RestartFailed { error } => format!("تعذّرت إعادة التشغيل: {error}"),
         Text::PinnedRestart => "مثبّتة: أُعيد تشغيل الجلسة في وضع الخلفية".into(),
         Text::AttentionBell => "برنامج في هذا التبويب يحتاج انتباهك.".into(),
-        Text::RestoredOutput { at } => format!("إخراج مستعاد من {at}، أُعيد تشغيل الجلسة"),
+        // Written into the terminal, and xterm can't shape Arabic.
+        Text::RestoredOutput { .. } => english(text),
     }
 }
 
@@ -213,5 +214,15 @@ mod tests {
             in_lang(Lang::En, Text::CrashBody { code: 3 }),
             "It exited with code 3."
         );
+    }
+
+    #[test]
+    fn the_restored_output_divider_is_english_in_every_language() {
+        let text = Text::RestoredOutput {
+            at: "2026-11-10 09:00",
+        };
+        let en = in_lang(Lang::En, text);
+        assert_eq!(in_lang(Lang::Ar, text), en);
+        assert!(en.starts_with("Restored output from 2026-11-10 09:00"));
     }
 }

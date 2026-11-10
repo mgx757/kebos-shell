@@ -170,7 +170,19 @@ fn the_preface_is_the_output_then_a_mode_reset_then_the_divider() {
     assert!(reset < divider);
     assert!(MODE_RESET.contains("\x1b[?1049l") && MODE_RESET.contains("\x1b[?1000l"));
     assert!(MODE_RESET.contains("\x1b[?25h") && MODE_RESET.contains("\x1b[r"));
-    assert!(preface.ends_with("\x1b[0m\r\n"));
+    assert!(preface.ends_with(&format!("\x1b[0m\r\n{RESTORE_MARK}")));
+}
+
+#[test]
+fn a_saved_restore_mark_is_not_replayed() {
+    // Output saved from a restored session holds the old mark; only the new
+    // preface's mark may arm the terminal.
+    let saved = Saved {
+        saved_at: 1,
+        bytes: format!("old{RESTORE_MARK}\x1b[2Jnew").into_bytes(),
+    };
+    let preface = String::from_utf8(preface(&saved, "label")).unwrap();
+    assert_eq!(preface.matches(RESTORE_MARK).count(), 1);
 }
 
 #[test]

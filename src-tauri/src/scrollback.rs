@@ -121,7 +121,9 @@ pub fn sanitize(bytes: &[u8]) -> Vec<u8> {
                     break;
                 };
                 let body = &bytes[body_start..body_end];
-                if kind == b']' && !is_osc_request(body) {
+                // An old restore mark would arm the terminal for the wrong clear.
+                let mark = &bytes[i..next] == RESTORE_MARK.as_bytes();
+                if kind == b']' && !is_osc_request(body) && !mark {
                     out.extend_from_slice(&bytes[i..next]);
                 }
                 i = next;
@@ -173,12 +175,20 @@ pub const MODE_RESET: &str = concat!(
     "\x1b(B\x1b[0m",
 );
 
-/// What goes ahead of the new shell's output: the saved bytes, the mode reset
-/// and a dim divider with `label` (the localized "restored output" line).
+/// A private OSC that ends the restored output. The terminal keeps the screen
+/// in scrollback on the first `ESC[2J` after it (ConPTY clears the screen when
+/// the new shell starts); later clears erase as usual. Keep in step with
+/// `RESTORE_MARK` in `src/components/TerminalView.tsx`.
+pub const RESTORE_MARK: &str = "\x1b]7701;restored\x07";
+
+/// What goes ahead of the new shell's output: the saved bytes, the mode reset,
+/// a dim divider with `label` (the "restored output" line, always English
+/// because xterm can't shape Arabic) and the restore mark.
 pub fn preface(saved: &Saved, label: &str) -> Vec<u8> {
     let mut out = sanitize(&saved.bytes);
     out.extend_from_slice(MODE_RESET.as_bytes());
     out.extend_from_slice(format!("\r\n\x1b[2m──── {label} ────\x1b[0m\r\n").as_bytes());
+    out.extend_from_slice(RESTORE_MARK.as_bytes());
     out
 }
 
