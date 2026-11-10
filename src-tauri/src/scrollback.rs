@@ -227,138 +227,17 @@ fn decode(file: &[u8]) -> io::Result<Saved> {
     })
 }
 
-#[cfg(windows)]
 fn protect(data: &[u8], entropy: &[u8]) -> io::Result<Vec<u8>> {
-    use windows_sys::Win32::Security::Cryptography::{
-        CryptProtectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
-    };
-    let input = blob(data)?;
-    let entropy = blob(entropy)?;
-    let mut output = CRYPT_INTEGER_BLOB {
-        cbData: 0,
-        pbData: std::ptr::null_mut(),
-    };
-    // SAFETY: the input blobs point at live slices that DPAPI only reads, and
-    // `output` is written by the call and freed by `take_blob`.
-    let ok = unsafe {
-        CryptProtectData(
-            &input,
-            std::ptr::null(),
-            &entropy,
-            std::ptr::null(),
-            std::ptr::null(),
-            CRYPTPROTECT_UI_FORBIDDEN,
-            &mut output,
-        )
-    };
-    if ok == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(take_blob(output))
+    crate::platform::data_protector().protect(data, entropy)
 }
 
-#[cfg(windows)]
 fn unprotect(data: &[u8], entropy: &[u8]) -> io::Result<Vec<u8>> {
-    use windows_sys::Win32::Security::Cryptography::{
-        CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
-    };
-    let input = blob(data)?;
-    let entropy = blob(entropy)?;
-    let mut output = CRYPT_INTEGER_BLOB {
-        cbData: 0,
-        pbData: std::ptr::null_mut(),
-    };
-    // SAFETY: as in `protect`.
-    let ok = unsafe {
-        CryptUnprotectData(
-            &input,
-            std::ptr::null_mut(),
-            &entropy,
-            std::ptr::null(),
-            std::ptr::null(),
-            CRYPTPROTECT_UI_FORBIDDEN,
-            &mut output,
-        )
-    };
-    if ok == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(take_blob(output))
-}
-
-/// A read-only view of `data` for DPAPI.
-#[cfg(windows)]
-fn blob(data: &[u8]) -> io::Result<windows_sys::Win32::Security::Cryptography::CRYPT_INTEGER_BLOB> {
-    Ok(
-        windows_sys::Win32::Security::Cryptography::CRYPT_INTEGER_BLOB {
-            cbData: u32::try_from(data.len()).map_err(io::Error::other)?,
-            pbData: data.as_ptr().cast_mut(),
-        },
-    )
-}
-
-/// Copies a blob DPAPI allocated, wipes it and frees it.
-#[cfg(windows)]
-fn take_blob(blob: windows_sys::Win32::Security::Cryptography::CRYPT_INTEGER_BLOB) -> Vec<u8> {
-    use windows_sys::Win32::Foundation::LocalFree;
-    if blob.pbData.is_null() {
-        return Vec::new();
-    }
-    // SAFETY: DPAPI returned `cbData` bytes at `pbData`, which stay valid until
-    // the LocalFree below.
-    let data = unsafe { std::slice::from_raw_parts_mut(blob.pbData, blob.cbData as usize) };
-    let copy = data.to_vec();
-    data.fill(0);
-    // SAFETY: DPAPI allocates its output with LocalAlloc.
-    unsafe { LocalFree(blob.pbData.cast()) };
-    copy
-}
-
-#[cfg(not(windows))]
-fn protect(_: &[u8], _: &[u8]) -> io::Result<Vec<u8>> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "saved output needs DPAPI",
-    ))
-}
-
-#[cfg(not(windows))]
-fn unprotect(_: &[u8], _: &[u8]) -> io::Result<Vec<u8>> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "saved output needs DPAPI",
-    ))
+    crate::platform::data_protector().unprotect(data, entropy)
 }
 
 /// `at` (Unix seconds) as local `YYYY-MM-DD HH:MM`.
 pub fn local_time(at: u64) -> String {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::{
-            Foundation::{FILETIME, SYSTEMTIME},
-            System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
-        };
-        let ticks = at.saturating_add(11_644_473_600).saturating_mul(10_000_000);
-        let file_time = FILETIME {
-            dwLowDateTime: ticks as u32,
-            dwHighDateTime: (ticks >> 32) as u32,
-        };
-        // SAFETY: plain structs, written by the calls.
-        let mut utc: SYSTEMTIME = unsafe { std::mem::zeroed() };
-        let mut local: SYSTEMTIME = unsafe { std::mem::zeroed() };
-        // SAFETY: valid pointers to the structs above.
-        let ok = unsafe {
-            FileTimeToSystemTime(&file_time, &mut utc) != 0
-                && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) != 0
-        };
-        if ok {
-            return format!(
-                "{:04}-{:02}-{:02} {:02}:{:02}",
-                local.wYear, local.wMonth, local.wDay, local.wHour, local.wMinute
-            );
-        }
-    }
-    format!("@{at}")
+    crate::platform::local_time(at).unwrap_or_else(|| format!("@{at}"))
 }
 
 pub struct ScrollbackStore {

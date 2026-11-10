@@ -3,6 +3,7 @@
 //! `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, so closing the last handle to it
 //! (by dropping it, or when the owning process dies for any reason) terminates
 //! every process still assigned to it.
+use crate::platform::ProcessEntry;
 use std::{
     io,
     mem::{size_of, zeroed},
@@ -219,16 +220,6 @@ pub fn current_thread_cpu() -> Duration {
         )
     };
     Duration::from_nanos((filetime_ticks(&kernel) + filetime_ticks(&user)) * 100)
-}
-
-/// One row of a process table snapshot.
-pub struct ProcessEntry {
-    pub pid: u32,
-    #[cfg(test)]
-    pub parent: u32,
-    #[cfg(test)]
-    pub threads: u32,
-    pub name: String,
 }
 
 /// Every process in the system according to one ToolHelp snapshot.

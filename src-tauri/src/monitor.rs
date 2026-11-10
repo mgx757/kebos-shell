@@ -202,25 +202,8 @@ fn system_usage(system: &mut System) -> SystemUsage {
 }
 
 /// (used, total) physical memory in bytes.
-#[cfg(windows)]
 fn physical_memory() -> Option<(u64, u64)> {
-    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    // SAFETY: an all-zero MEMORYSTATUSEX is valid; the length is set before the call.
-    let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
-    status.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
-    // SAFETY: `status` is writable and its length is set.
-    if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 {
-        return None;
-    }
-    Some((
-        status.ullTotalPhys.saturating_sub(status.ullAvailPhys),
-        status.ullTotalPhys,
-    ))
-}
-
-#[cfg(not(windows))]
-fn physical_memory() -> Option<(u64, u64)> {
-    None
+    crate::platform::system_stats().physical_memory()
 }
 
 type RunningProject = (SessionInfo, Option<TreeUsage>);
@@ -421,14 +404,8 @@ impl Sampler {
     }
 }
 
-#[cfg(windows)]
 fn process_count() -> usize {
     crate::platform::system_process_count().unwrap_or_default()
-}
-
-#[cfg(not(windows))]
-fn process_count() -> usize {
-    0
 }
 
 #[cfg(test)]

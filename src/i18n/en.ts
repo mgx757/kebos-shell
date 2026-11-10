@@ -892,6 +892,8 @@ export const en = {
       io: 'Windows reported an error.',
       pinned_sessions_running:
         'Pinned sessions are still running. Stop them before installing the update.',
+      unsupported_platform:
+        'This is not available on this operating system yet.',
     },
   },
 } as const;

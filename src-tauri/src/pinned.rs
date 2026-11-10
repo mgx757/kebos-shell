@@ -8,20 +8,19 @@
 mod host;
 #[cfg(test)]
 mod tests;
-mod tray;
 
 pub use host::run_if_requested;
 
 use crate::{
-    admin::{process_handle, process_identity, raw, receive, send, verify_image},
+    admin::{receive, send},
     engine::RemoteSession,
     models::{SessionInfo, Shell},
+    platform::{peer, pipe},
 };
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
-    os::windows::io::AsRawHandle,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
@@ -33,11 +32,6 @@ use std::{
 use tokio::{
     net::windows::named_pipe::{ClientOptions, NamedPipeClient},
     sync::mpsc,
-};
-use windows_sys::Win32::System::{
-    Pipes::GetNamedPipeServerProcessId,
-    RemoteDesktop::ProcessIdToSessionId,
-    Threading::{GetCurrentProcess, GetCurrentProcessId, WaitForSingleObject},
 };
 
 /// Kept for each session while no window is attached.
@@ -143,12 +137,8 @@ pub(crate) fn pipe_name(tag: &str) -> Result<String, String> {
     if !valid_tag(tag) {
         return Err("Invalid pinned-session host name.".into());
     }
-    let (sid, _) = process_identity(unsafe { GetCurrentProcess() })?;
-    let mut session = 0;
-    // SAFETY: `session` is a valid out pointer for the call.
-    if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) } == 0 {
-        return Err(crate::admin::last_error("Cannot read the Windows session"));
-    }
+    let (sid, _) = peer::current_identity()?;
+    let session = peer::session_id()?;
     Ok(format!(r"\\.\pipe\OLUZA.Shell.Host.{session}.{sid}.{tag}"))
 }
 
@@ -164,10 +154,10 @@ pub(crate) fn same_account(peer: &str, own: &str) -> Result<(), String> {
 
 /// Checks the process at the other end: alive, this executable, this account.
 pub(crate) fn verify_peer(pid: u32) -> Result<(), String> {
-    let peer = process_handle(pid)?;
-    verify_image(raw(&peer))?;
-    let (own, _) = process_identity(unsafe { GetCurrentProcess() })?;
-    same_account(&process_identity(raw(&peer))?.0, &own)
+    let process = peer::process_handle(pid)?;
+    peer::verify_image(&process)?;
+    let (own, _) = peer::current_identity()?;
+    same_account(&peer::process_identity(&process)?.0, &own)
 }
 
 pub enum ConnectError {
@@ -272,13 +262,11 @@ impl Client {
 
     /// Waits up to `timeout` for the host process to end. True once it has.
     pub fn wait_for_host_exit(&self, timeout: Duration) -> bool {
-        let Ok(host) = process_handle(self.host_pid.load(Ordering::SeqCst)) else {
+        let Ok(host) = peer::process_handle(self.host_pid.load(Ordering::SeqCst)) else {
             // It can no longer be opened: it is gone.
             return true;
         };
-        let wait = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
-        // SAFETY: `host` is an open process handle with SYNCHRONIZE access.
-        unsafe { WaitForSingleObject(raw(&host), wait) == 0 }
+        peer::wait_for_exit(&host, timeout)
     }
 
     /// The connection ended: pending calls fail and every session shows as exited.
@@ -456,13 +444,8 @@ async fn open(name: &str, launch: Option<&Launcher>) -> Result<NamedPipeClient, 
 
 /// The server must be this executable under this account, on the same version.
 async fn handshake(pipe: &mut NamedPipeClient, hello: &Request) -> Result<u32, String> {
-    let mut pid = 0;
-    // SAFETY: the handle is the open pipe; `pid` is a valid out pointer.
-    if unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle() as _, &mut pid) } == 0 {
-        return Err(crate::admin::last_error(
-            "Cannot identify the pinned-session host",
-        ));
-    }
+    let pid = pipe::server_pid(pipe)
+        .map_err(|error| format!("Cannot identify the pinned-session host: {error}"))?;
     verify_peer(pid)?;
     send(pipe, hello).await?;
     match tokio::time::timeout(TIMEOUT, receive::<Response>(pipe)).await {

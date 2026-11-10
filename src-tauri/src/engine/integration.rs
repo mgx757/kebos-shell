@@ -29,32 +29,12 @@ fn place(path: &Path, text: &str) -> std::io::Result<()> {
         return Ok(());
     }
     if fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
-        make_writable(path)?;
+        crate::platform::make_writable(path)?;
     }
     fs::write(path, text)?;
     let mut permissions = fs::metadata(path)?.permissions();
     permissions.set_readonly(true);
     fs::set_permissions(path, permissions)
-}
-
-/// Clears the read-only attribute. `Permissions::set_readonly(false)` would do it
-/// on Windows, but means "writable by everyone" elsewhere.
-#[cfg(windows)]
-fn make_writable(path: &Path) -> std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{SetFileAttributesW, FILE_ATTRIBUTE_NORMAL};
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    // SAFETY: `wide` is a NUL-terminated path that outlives the call.
-    if unsafe { SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_NORMAL) } == 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
-}
-
-/// A read-only file can still be removed and written again outside Windows.
-#[cfg(not(windows))]
-fn make_writable(path: &Path) -> std::io::Result<()> {
-    fs::remove_file(path)
 }
 
 impl Integration {
@@ -91,12 +71,12 @@ mod tests {
             .permissions()
             .readonly());
         // An edited copy is replaced on the next start.
-        make_writable(&installed.bash).unwrap();
+        crate::platform::make_writable(&installed.bash).unwrap();
         fs::write(&installed.bash, "echo changed").unwrap();
         let again = Integration::install(&root).unwrap();
         assert_eq!(fs::read_to_string(&again.bash).unwrap(), bash);
-        make_writable(&again.bash).unwrap();
-        make_writable(&again.power_shell).unwrap();
+        crate::platform::make_writable(&again.bash).unwrap();
+        crate::platform::make_writable(&again.power_shell).unwrap();
         fs::remove_dir_all(root).unwrap();
     }
 }

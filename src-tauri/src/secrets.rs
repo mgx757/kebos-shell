@@ -5,7 +5,11 @@
 //!
 //! A generic credential holds at most 2,560 bytes and a variable up to 32 KiB, so
 //! a longer value continues in `<target>#1`, `<target>#2` and so on.
-use crate::error::{AppError, AppResult};
+use crate::{
+    error::{AppError, AppResult},
+    platform::{self, SecretStore},
+};
+use std::io;
 
 /// `CRED_MAX_CREDENTIAL_BLOB_SIZE`.
 const CHUNK: usize = 2560;
@@ -15,6 +19,19 @@ const CHUNK: usize = 2560;
 const PREFIX: &str = "OLUZA Shell Dev";
 #[cfg(not(debug_assertions))]
 const PREFIX: &str = "OLUZA Shell";
+
+fn store() -> &'static dyn SecretStore {
+    platform::secrets()
+}
+
+/// A storage error with the OS code, or `unsupported_platform`.
+fn failure(error: &io::Error, message: impl Fn(i32) -> String) -> AppError {
+    match error.raw_os_error() {
+        _ if error.kind() == io::ErrorKind::Unsupported => AppError::unsupported_platform(),
+        Some(code) => AppError::storage(message(code)),
+        None => AppError::storage(message(0)),
+    }
+}
 
 fn target(project: &str, name: &str) -> String {
     format!("{PREFIX}/{project}/{name}")
@@ -34,11 +51,11 @@ pub fn save(project: &str, name: &str, value: &str) -> AppResult<()> {
         } else {
             continuation(&base, index)
         };
-        if let Err(code) = store::write(&name, chunk) {
+        if let Err(error) = store().write(&name, PREFIX, chunk) {
             delete_from(&base, 0);
-            return Err(AppError::storage(format!(
-                "Cannot save the secret in Credential Manager (error {code})."
-            )));
+            return Err(failure(&error, |code| {
+                format!("Cannot save the secret in Credential Manager (error {code}).")
+            }));
         }
     }
     // A shorter value leaves the old value's tail behind otherwise.
@@ -49,12 +66,19 @@ pub fn save(project: &str, name: &str, value: &str) -> AppResult<()> {
 /// The value, or `None` if Credential Manager no longer has it.
 pub fn load(project: &str, name: &str) -> AppResult<Option<String>> {
     let base = target(project, name);
-    let read_error = |code| AppError::storage(format!("Cannot read a secret (error {code})."));
-    let Some(mut bytes) = store::read(&base).map_err(read_error)? else {
+    let read_error = |error: io::Error| {
+        failure(&error, |code| {
+            format!("Cannot read a secret (error {code}).")
+        })
+    };
+    let Some(mut bytes) = store().read(&base).map_err(read_error)? else {
         return Ok(None);
     };
     for index in 1.. {
-        match store::read(&continuation(&base, index)).map_err(read_error)? {
+        match store()
+            .read(&continuation(&base, index))
+            .map_err(read_error)?
+        {
             Some(chunk) => bytes.extend_from_slice(&chunk),
             None => break,
         }
@@ -75,107 +99,23 @@ fn delete_from(base: &str, first: usize) {
         } else {
             continuation(base, index)
         };
-        if !store::delete(&name) {
+        if !store().delete(&name) {
             break;
         }
-    }
-}
-
-#[cfg(windows)]
-mod store {
-    use std::{mem::zeroed, ptr::null_mut, slice};
-    use windows_sys::Win32::{
-        Foundation::{GetLastError, ERROR_NOT_FOUND},
-        Security::Credentials::{
-            CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE,
-            CRED_TYPE_GENERIC,
-        },
-    };
-
-    fn wide(text: &str) -> Vec<u16> {
-        text.encode_utf16().chain(Some(0)).collect()
-    }
-
-    pub fn write(target: &str, value: &[u8]) -> Result<(), u32> {
-        let mut target = wide(target);
-        let mut user = wide(super::PREFIX);
-        // SAFETY: the struct holds only integers and pointers; all-zero is valid.
-        let mut credential: CREDENTIALW = unsafe { zeroed() };
-        credential.Type = CRED_TYPE_GENERIC;
-        credential.TargetName = target.as_mut_ptr();
-        credential.UserName = user.as_mut_ptr();
-        credential.Persist = CRED_PERSIST_LOCAL_MACHINE;
-        credential.CredentialBlobSize = value.len() as u32;
-        // CredWriteW only reads the blob, despite the pointer being mutable.
-        credential.CredentialBlob = value.as_ptr().cast_mut();
-        // SAFETY: every pointer in `credential` is valid and NUL-terminated (or
-        // sized by CredentialBlobSize) for the call; flags are zero.
-        if unsafe { CredWriteW(&credential, 0) } == 0 {
-            // SAFETY: no preconditions.
-            return Err(unsafe { GetLastError() });
-        }
-        Ok(())
-    }
-
-    pub fn read(target: &str) -> Result<Option<Vec<u8>>, u32> {
-        let target = wide(target);
-        let mut credential: *mut CREDENTIALW = null_mut();
-        // SAFETY: `target` is NUL-terminated and the out-pointer is writable.
-        if unsafe { CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut credential) } == 0 {
-            // SAFETY: no preconditions.
-            return match unsafe { GetLastError() } {
-                ERROR_NOT_FOUND => Ok(None),
-                code => Err(code),
-            };
-        }
-        // SAFETY: on success `credential` points to a valid CREDENTIALW, whose blob
-        // is CredentialBlobSize bytes (null when empty). Copied before CredFree.
-        let value = unsafe {
-            let found = &*credential;
-            let size = found.CredentialBlobSize as usize;
-            let bytes = if size == 0 || found.CredentialBlob.is_null() {
-                vec![]
-            } else {
-                slice::from_raw_parts(found.CredentialBlob, size).to_vec()
-            };
-            CredFree(credential.cast());
-            bytes
-        };
-        Ok(Some(value))
-    }
-
-    /// Whether a credential was deleted.
-    pub fn delete(target: &str) -> bool {
-        let target = wide(target);
-        // SAFETY: `target` is NUL-terminated for the call.
-        unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) != 0 }
-    }
-}
-
-#[cfg(not(windows))]
-mod store {
-    pub fn write(_: &str, _: &[u8]) -> Result<(), u32> {
-        Err(50) // ERROR_NOT_SUPPORTED
-    }
-    pub fn read(_: &str) -> Result<Option<Vec<u8>>, u32> {
-        Err(50)
-    }
-    pub fn delete(_: &str) -> bool {
-        false
     }
 }
 
 /// Some Windows sessions (a service account in CI) have no credential store.
 #[cfg(test)]
 pub fn unavailable_here() -> bool {
-    const ERROR_NO_SUCH_LOGON_SESSION: u32 = 1312;
+    const ERROR_NO_SUCH_LOGON_SESSION: i32 = 1312;
     let probe = format!("{PREFIX}/test-probe-{}", uuid::Uuid::new_v4());
-    match store::write(&probe, b"x") {
+    match store().write(&probe, PREFIX, b"x") {
         Ok(()) => {
-            store::delete(&probe);
+            store().delete(&probe);
             false
         }
-        Err(ERROR_NO_SUCH_LOGON_SESSION) => {
+        Err(error) if error.raw_os_error() == Some(ERROR_NO_SUCH_LOGON_SESSION) => {
             println!("SKIPPED: this session has no credential store");
             true
         }
@@ -209,7 +149,7 @@ mod tests {
             save(&project, name, &value).unwrap();
             assert_eq!(load(&project, name).unwrap().as_deref(), Some(&*value));
         }
-        assert!(!store::delete(&continuation(&target(&project, name), 1)));
+        assert!(!store().delete(&continuation(&target(&project, name), 1)));
         delete(&project, name);
         assert_eq!(load(&project, name).unwrap(), None);
     }
@@ -222,8 +162,8 @@ mod tests {
         let project = uuid::Uuid::new_v4().to_string();
         save(&project, "API_KEY", "value").unwrap();
         let documented = format!("{PREFIX}/{project}/API_KEY");
-        assert_eq!(store::read(&documented).unwrap().unwrap(), b"value");
+        assert_eq!(store().read(&documented).unwrap().unwrap(), b"value");
         delete(&project, "API_KEY");
-        assert_eq!(store::read(&documented).unwrap(), None);
+        assert_eq!(store().read(&documented).unwrap(), None);
     }
 }

@@ -931,6 +931,7 @@ export const ar: Messages = {
       io: 'أبلغ Windows عن خطأ.',
       pinned_sessions_running:
         'ما زالت جلسات مثبّتة قيد التشغيل. أوقفها قبل تثبيت التحديث.',
+      unsupported_platform: 'هذه الميزة غير متاحة على نظام التشغيل هذا بعد.',
     },
   },
 };

@@ -48,35 +48,13 @@ pub fn attention(app: &AppHandle, event: &AttentionEvent) {
     });
 }
 
-#[cfg(windows)]
 fn send(app: &AppHandle, title: &str, body: &str, clicked: impl Fn() + Send + 'static) {
-    use tauri_winrt_notification::Toast;
-    // An installed app has its own toast identity; a build run from `target`
-    // borrows PowerShell's, the only one that works without an installer.
-    let installed = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.to_path_buf()))
-        .is_some_and(|dir| !dir.components().any(|part| part.as_os_str() == "target"));
-    let id = if installed {
-        app.config().identifier.clone()
-    } else {
-        Toast::POWERSHELL_APP_ID.to_string()
-    };
-    let shown = Toast::new(&id)
-        .title(title)
-        .text1(body)
-        .on_activated(move |_| {
-            clicked();
-            Ok(())
-        })
-        .show();
+    let identifier = app.config().identifier.clone();
+    let shown = crate::platform::notifier().notify(&identifier, title, body, Box::new(clicked));
     if shown.is_err() {
         tracing::warn!("a notification could not be shown");
     }
 }
-
-#[cfg(not(windows))]
-fn send(_app: &AppHandle, _title: &str, _body: &str, _clicked: impl Fn() + Send + 'static) {}
 
 fn focus_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {

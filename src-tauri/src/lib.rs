@@ -773,20 +773,6 @@ fn test_data_dir() -> Option<PathBuf> {
 fn fail_to_start(error: &dyn std::fmt::Display) -> ! {
     let text = format!("Unable to launch OLUZA Shell.\n\n{error}");
     eprintln!("{text}");
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
-        let wide = |value: &str| value.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-        let (text, caption) = (wide(&text), wide("OLUZA Shell"));
-        // SAFETY: both buffers are NUL-terminated UTF-16 and outlive the call.
-        unsafe {
-            MessageBoxW(
-                std::ptr::null_mut(),
-                text.as_ptr(),
-                caption.as_ptr(),
-                MB_OK | MB_ICONERROR,
-            )
-        };
-    }
+    crate::platform::notifier().fatal_message(&text);
     std::process::exit(1)
 }

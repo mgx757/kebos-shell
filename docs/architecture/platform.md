@@ -6,15 +6,15 @@ is **no behaviour change on Windows**.
 
 - `platform/mod.rs` defines the traits and picks the implementation with `cfg`.
 - `platform/windows/` holds the Windows implementation and its `unsafe` blocks.
-- `platform/linux/` will hold the Linux one. In 1.9 it is only stubs that return
-  `unsupported_platform` (part B).
+- `platform/linux/` holds the Linux one. In 1.9 it is only stubs that return
+  `unsupported_platform`, so the crate compiles for Linux (`npm run check:linux`).
 
 Status:
 
 | Part | Concerns | State |
 | --- | --- | --- |
 | A | `PtySpawner`, `ProcessGroup`, `ShellCatalog`, `SshLocator` | Behind traits |
-| B | `PortScanner`, `SystemStats`, `SecretStore`, `DataProtector`, `Notifier`, `HostTransport`, `Elevation` | Still direct Windows calls |
+| B | `PortScanner`, `SystemStats`, `SecretStore`, `DataProtector`, `Notifier`, `HostTransport`, `Elevation` | Behind traits; Linux stubs |
 
 ## 1. Inventory
 
@@ -120,7 +120,10 @@ moved anything.
 
 One trait per concern. Every method returns `io::Result` (inside the platform
 layer) or `AppResult` (at the trait boundary used by the engine and the app).
-On Linux in 1.9 every method returns `AppError { code: "unsupported_platform" }`.
+On Linux in 1.9 every method that needs the OS fails: an `AppResult` with
+`AppError { code: "unsupported_platform" }`, an `io::Result` with
+`io::ErrorKind::Unsupported`, which the callers report as `unsupported_platform`
+(secrets) or treat as "nothing to show" (ports, statistics, saved output).
 
 ### Error mapping
 
@@ -174,3 +177,44 @@ Done in part A:
 Still `cfg(windows)` outside `platform/` after part A, for part B: the remote and
 hosted session paths (`HostTransport`, `Elevation`), and every module listed under
 the part B concerns above.
+
+## 4. Everything else (part B)
+
+Done in part B:
+
+| Concern | Trait | Windows file | Callers |
+| --- | --- | --- | --- |
+| Listening ports | `PortScanner` (`listening`) | `ports.rs` (`GetExtendedTcpTable`) | `ports.rs` |
+| Statistics | `SystemStats` (`physical_memory`, `process_count`, `process_table`, `gpu_sampler`) and `GpuSampler` | `mod.rs` (`GlobalMemoryStatusEx`), `job.rs` (ToolHelp), `gpu.rs` (PDH, DXGI) | `monitor.rs`, `gpu.rs`, `ports.rs` |
+| Secrets | `SecretStore` (`write`, `read`, `delete`) | `secrets.rs` (Credential Manager) | `secrets.rs` |
+| Data at rest | `DataProtector` (`protect`, `unprotect`) | `dpapi.rs` | `scrollback.rs` |
+| Notifications | `Notifier` (`notify`, `prefers_arabic`, `fatal_message`) | `notify.rs` (WinRT toast, `GetUserDefaultUILanguage`, `MessageBoxW`) | `toast.rs`, `i18n.rs`, `lib.rs` |
+| Session host and broker | `HostTransport`: `platform::pipe` (`private_pipe`, `client_pid`, `server_pid`) and `platform::tray` | `pipe.rs`, `tray.rs` | `admin.rs`, `pinned.rs`, `pinned/host.rs` |
+| Elevation | `Elevation` (`is_elevated`, `launch_elevated`), plus `platform::peer` for the identity checks on the process at the other end | `elevation.rs` (UAC, tokens, `QueryFullProcessImageNameW`) | `admin.rs`, `pinned.rs`, `security.rs` |
+| Other | `open_url`, `make_writable`, `local_time`, `background_command` | `elevation.rs` (`ShellExecuteW`), `mod.rs` | `security.rs`, `engine/integration.rs`, `scrollback.rs`, `agents.rs` |
+
+- **No `windows` or `windows-sys` outside `platform/`.** The test
+  `platform::tests::nothing_outside_platform_names_the_windows_crates` fails if any
+  file outside `platform/` names either crate. Module paths such as
+  `std::os::windows` and `tokio::net::windows` don't count.
+- **Every `unsafe` block is under `platform/windows/`.** See the list in
+  `docs/security/threat-model.md`.
+- **Still Windows-only, on purpose:** `admin.rs` (UAC broker), `pinned/` (the
+  session host) and `history.rs` are compiled only on Windows, and so are the
+  remote and hosted session paths in `app.rs` and `engine/`. They use tokio's
+  named pipes and `OwnedHandle` directly; on Linux the features are absent, and
+  `HostTransport` gets its Unix socket in 2.0.
+- **`HostTransport` is a set of functions, not a trait object.** Its types (the
+  tokio pipe server and client) differ per OS, and nothing outside Windows uses
+  it in 1.9. It becomes a trait with associated types when the Unix socket lands.
+- **Cargo:** `windows`, `windows-sys` and `tauri-winrt-notification` were already
+  under `[target.'cfg(windows)'.dependencies]`. The Tauri plugins in use (dialog,
+  single instance, updater) support Linux, so none needed gating.
+
+### Linux compile check
+
+`npm run check:linux` (`scripts/check-linux.mjs`) runs `cargo check --locked` in
+WSL `Ubuntu`, on the repo through `/mnt/<drive>/…`, with `CARGO_TARGET_DIR` in
+`~/.cache/oluza-shell/target` inside Ubuntu. If Rust, `pkg-config` or the
+WebKitGTK dev packages are missing, it prints the install commands and exits 0.
+It never runs `sudo` and never uses another distribution.

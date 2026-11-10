@@ -57,15 +57,8 @@ fn forced() -> Option<Lang> {
 /// The Windows display language. Tests always see English, so their expected
 /// text doesn't depend on the machine.
 fn system() -> Lang {
-    #[cfg(all(windows, not(test)))]
-    {
-        use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
-        const LANG_ARABIC: u16 = 0x01;
-        // SAFETY: takes no arguments and only reads the user's settings.
-        let id = unsafe { GetUserDefaultUILanguage() };
-        if id & 0x3ff == LANG_ARABIC {
-            return Lang::Ar;
-        }
+    if cfg!(not(test)) && crate::platform::notifier().prefers_arabic() {
+        return Lang::Ar;
     }
     Lang::En
 }

@@ -11,10 +11,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use windows_sys::Win32::System::{
-    ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX},
-    Threading::{GetCurrentProcess, GetProcessHandleCount},
-};
 
 const SAMPLE_EVERY: Duration = Duration::from_secs(60);
 /// Printed after each burst, and built at run time so the typed command can't match.
@@ -136,24 +132,7 @@ fn judge(samples: &[Sample], warm_up_minutes: f64) -> Vec<Check> {
 
 fn measure(started: Instant) -> Sample {
     let pid = std::process::id();
-    let mut handles = 0u32;
-    // SAFETY: the pseudo handle of the current process is always valid and
-    // `handles` is writable.
-    let counted = unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut handles) };
-    assert_ne!(counted, 0, "GetProcessHandleCount failed");
-    // SAFETY: plain-integer struct; the all-zero pattern is valid.
-    let mut memory: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
-    memory.cb = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
-    // SAFETY: the pseudo handle is valid; `memory` is writable for `cb` bytes, and
-    // the EX struct starts with the fields of the type the signature names.
-    let read = unsafe {
-        K32GetProcessMemoryInfo(
-            GetCurrentProcess(),
-            (&raw mut memory).cast::<PROCESS_MEMORY_COUNTERS>(),
-            memory.cb,
-        )
-    };
-    assert_ne!(read, 0, "GetProcessMemoryInfo failed");
+    let (handles, private_bytes) = crate::platform::own_handles_and_private_bytes();
     let threads = process_table()
         .iter()
         .find(|entry| entry.pid == pid)
@@ -162,7 +141,7 @@ fn measure(started: Instant) -> Sample {
         minutes: started.elapsed().as_secs_f64() / 60.0,
         handles: f64::from(handles),
         threads: f64::from(threads),
-        private_bytes: memory.PrivateUsage as f64,
+        private_bytes: private_bytes as f64,
     }
 }
 

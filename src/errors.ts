@@ -13,7 +13,8 @@ export type ErrorCode =
   | 'shell_unavailable'
   | 'io'
   | 'ssh_not_installed'
-  | 'pinned_sessions_running';
+  | 'pinned_sessions_running'
+  | 'unsupported_platform';
 
 /** A rejected command, carrying the back end's error code. */
 export class AppError extends Error {
@@ -55,6 +56,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   'shell_unavailable',
   'ssh_not_installed',
   'pinned_sessions_running',
+  'unsupported_platform',
   'io',
 ];
 

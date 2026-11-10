@@ -1,6 +1,8 @@
 //! The operating system behind traits. The engine and the app use only what this
 //! module exports; each concern has one trait, and `cfg` picks the implementation.
-//! Every `unsafe` block of the process core lives under `platform/windows`.
+//! Every `unsafe` block lives under `platform/windows`, and nothing outside
+//! `platform/` names the `windows` or `windows-sys` crates.
+//! `platform/linux` implements every trait as `unsupported_platform` until 2.0.
 //! See `docs/architecture/platform.md`.
 pub mod pty;
 
@@ -9,7 +11,23 @@ pub(crate) mod windows;
 #[cfg(windows)]
 use windows as imp;
 
-use crate::error::AppResult;
+#[cfg(not(windows))]
+pub(crate) mod linux;
+#[cfg(not(windows))]
+use linux as imp;
+
+/// The process at the other end of a pipe, for the elevated broker and the
+/// session host. Windows only until 2.0.
+#[cfg(windows)]
+pub(crate) use imp::elevation as peer;
+/// Local pipes with an explicit ACL (`HostTransport`). Windows only until 2.0.
+#[cfg(windows)]
+pub(crate) use imp::pipe;
+/// The session host's tray icon. Windows only until 2.0.
+#[cfg(windows)]
+pub(crate) use imp::tray;
+
+use crate::{error::AppResult, gpu::GpuUsage};
 use std::{ffi::OsString, io, path::Path, path::PathBuf, time::Duration};
 
 pub use pty::{
@@ -91,9 +109,196 @@ pub fn background_command(program: impl AsRef<std::ffi::OsStr>) -> std::process:
     imp::background_command(program)
 }
 
-// The process table belongs to `SystemStats` and `PortScanner`, which move behind
-// their traits in part B of milestone 1.9. Until then the Windows functions are
-// re-exported as they are.
+/// Opens `url` with its default handler.
+pub fn open_url(url: &str) -> AppResult<()> {
+    imp::open_url(url)
+}
+
+/// Clears a file's read-only attribute, so it can be written again.
+pub fn make_writable(path: &Path) -> io::Result<()> {
+    imp::make_writable(path)
+}
+
+/// `at` (Unix seconds) as local `YYYY-MM-DD HH:MM`, if the time zone can be read.
+pub fn local_time(at: u64) -> Option<String> {
+    imp::local_time(at)
+}
+
+/// A listening TCP socket and the process that owns it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Listener {
+    pub port: u16,
+    pub pid: u32,
+}
+
+/// The machine's listening TCP sockets.
+pub trait PortScanner: Send + Sync {
+    /// Every listening socket, IPv4 and IPv6.
+    fn listening(&self) -> io::Result<Vec<Listener>>;
+}
+
+/// One row of a process table snapshot.
+pub struct ProcessEntry {
+    pub pid: u32,
+    #[cfg(test)]
+    pub parent: u32,
+    #[cfg(test)]
+    pub threads: u32,
+    pub name: String,
+}
+
+/// Machine-wide figures for the status bar and the monitor.
+pub trait SystemStats: Send + Sync {
+    /// (used, total) physical memory in bytes.
+    fn physical_memory(&self) -> Option<(u64, u64)>;
+    /// How many processes run on the machine, read cheaply.
+    fn process_count(&self) -> io::Result<usize>;
+    /// Every process on the machine.
+    fn process_table(&self) -> Vec<ProcessEntry>;
+    /// A GPU reader, made on the thread that samples with it.
+    fn gpu_sampler(&self) -> Box<dyn GpuSampler>;
+}
+
+/// Reads GPU usage once a second, on one thread.
+pub trait GpuSampler {
+    /// One reading, or `None` while it can't be read.
+    fn sample(&mut self) -> Option<GpuUsage>;
+}
+
+/// The OS secret store. Values are bytes under a target name.
+pub trait SecretStore: Send + Sync {
+    /// Stores `value` under `target`, replacing what was there.
+    fn write(&self, target: &str, user: &str, value: &[u8]) -> io::Result<()>;
+    /// The value, or `None` if there is none.
+    fn read(&self, target: &str) -> io::Result<Option<Vec<u8>>>;
+    /// Whether a value was deleted.
+    fn delete(&self, target: &str) -> bool;
+}
+
+/// Encryption of data at rest, bound to the current user.
+pub trait DataProtector: Send + Sync {
+    fn protect(&self, data: &[u8], entropy: &[u8]) -> io::Result<Vec<u8>>;
+    fn unprotect(&self, data: &[u8], entropy: &[u8]) -> io::Result<Vec<u8>>;
+}
+
+/// Desktop notifications, the user's language and the start-up error box.
+pub trait Notifier: Send + Sync {
+    /// Shows a notification from the app `identifier`; `clicked` runs if the
+    /// user clicks it.
+    fn notify(
+        &self,
+        identifier: &str,
+        title: &str,
+        body: &str,
+        clicked: Box<dyn Fn() + Send>,
+    ) -> io::Result<()>;
+    /// Whether the user's display language is Arabic.
+    fn prefers_arabic(&self) -> bool;
+    /// Tells the user start-up failed, before any window exists.
+    fn fatal_message(&self, text: &str);
+}
+
+/// Administrator rights for one session.
+pub trait Elevation: Send + Sync {
+    /// Whether this process runs with administrator rights.
+    fn is_elevated(&self) -> bool;
+    /// Starts this executable with administrator rights and `arguments`,
+    /// after the user approves. The error is the text to show.
+    fn launch_elevated(&self, arguments: &str) -> Result<ExitHandle, String>;
+}
+
+pub fn ports() -> &'static dyn PortScanner {
+    imp::ports()
+}
+
+pub fn system_stats() -> &'static dyn SystemStats {
+    imp::system_stats()
+}
+
+pub fn secrets() -> &'static dyn SecretStore {
+    imp::secrets()
+}
+
+pub fn data_protector() -> &'static dyn DataProtector {
+    imp::data_protector()
+}
+
+pub fn notifier() -> &'static dyn Notifier {
+    imp::notifier()
+}
+
+pub fn elevation() -> &'static dyn Elevation {
+    imp::elevation()
+}
+
+/// Every process on the machine.
+pub fn process_table() -> Vec<ProcessEntry> {
+    system_stats().process_table()
+}
+
+/// How many processes run on the machine.
+pub fn system_process_count() -> io::Result<usize> {
+    system_stats().process_count()
+}
+
+/// This process's open handles and private bytes, for the soak test.
+#[cfg(test)]
+pub fn own_handles_and_private_bytes() -> (u32, u64) {
+    imp::own_handles_and_private_bytes()
+}
+
 #[cfg(test)]
 pub use imp::job::{created_at, current_thread_cpu, process_alive};
-pub use imp::job::{process_table, system_process_count};
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, path::Path};
+
+    /// Lines outside `platform/` that name the `windows` or `windows-sys` crate.
+    /// `std::os::windows`, `tokio::net::windows` and `platform::windows` are
+    /// module paths, not the crate, so they don't count.
+    fn crate_uses(dir: &Path, found: &mut Vec<String>) {
+        for entry in fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|name| name != "platform") {
+                    crate_uses(&path, found);
+                }
+                continue;
+            }
+            if path.extension().is_none_or(|ext| ext != "rs") {
+                continue;
+            }
+            let text = fs::read_to_string(&path).unwrap();
+            for (number, line) in text.lines().enumerate() {
+                let names_crate = ["windows_sys", "windows"].iter().any(|name| {
+                    line.match_indices(&format!("{name}::")).any(|(at, _)| {
+                        let before = line[..at].chars().next_back();
+                        !matches!(before, Some(':') | Some('_'))
+                            && !before.is_some_and(char::is_alphanumeric)
+                    })
+                });
+                if names_crate {
+                    found.push(format!(
+                        "{}:{}: {}",
+                        path.display(),
+                        number + 1,
+                        line.trim()
+                    ));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_outside_platform_names_the_windows_crates() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut found = Vec::new();
+        crate_uses(&src, &mut found);
+        assert!(
+            found.is_empty(),
+            "move these into platform/:\n{}",
+            found.join("\n")
+        );
+    }
+}

@@ -2,25 +2,22 @@
 //! pinned sessions. One window at a time is attached; a newer connection
 //! replaces an older one. With no window attached it shows a tray icon.
 use super::{
-    pipe_name, tray::Tray, valid_tag, verify_peer, Call, HostedLaunch, Reply, Request, Response,
-    CHUNK, SCROLLBACK, TIMEOUT,
+    pipe_name, valid_tag, verify_peer, Call, HostedLaunch, Reply, Request, Response, CHUNK,
+    SCROLLBACK, TIMEOUT,
 };
 use crate::{
-    admin::{private_pipe, process_identity, receive, send},
+    admin::{receive, send},
     engine::{Engine, EngineEvent, Integration, LaunchOptions},
     models::{SessionInfo, SessionStatus},
+    platform::{peer, pipe::private_pipe, tray::Tray},
 };
 use parking_lot::Mutex;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    os::windows::io::AsRawHandle,
     sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::{net::windows::named_pipe::NamedPipeServer, sync::mpsc};
-use windows_sys::Win32::System::{
-    Pipes::GetNamedPipeClientProcessId, Threading::GetCurrentProcess,
-};
 
 /// A host that never got a session leaves after this long.
 const IDLE: Duration = Duration::from_secs(30);
@@ -142,7 +139,7 @@ fn launch_options(launch: HostedLaunch) -> Result<LaunchOptions, String> {
 
 /// Serves the pinned sessions on `name` until none is left.
 pub(crate) fn serve(name: &str, options: Options) -> Result<Served, String> {
-    let (sid, _) = process_identity(unsafe { GetCurrentProcess() })?;
+    let (sid, _) = peer::current_identity()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -251,12 +248,10 @@ async fn run(
                 let next = private_pipe(name, &[&sid], false, false)
                     .map_err(|e| format!("Cannot create the session host pipe: {e}"))?;
                 waiting = accept(next, events.clone());
-                let mut pid = 0;
-                // SAFETY: the handle is the connected pipe; `pid` is a valid out pointer.
-                let known =
-                    unsafe { GetNamedPipeClientProcessId(pipe.as_raw_handle() as _, &mut pid) }
-                        != 0;
-                if !known || verify_peer(pid).is_err() {
+                let Ok(pid) = crate::platform::pipe::client_pid(&pipe) else {
+                    continue;
+                };
+                if verify_peer(pid).is_err() {
                     continue;
                 }
                 let hello = tokio::time::timeout(TIMEOUT, receive::<Request>(&mut pipe)).await;

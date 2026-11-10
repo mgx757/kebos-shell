@@ -11,7 +11,6 @@ use serde::Serialize;
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
     time::{Duration, Instant},
 };
 use toml_edit::{value, DocumentMut, Item, Table};
@@ -147,13 +146,8 @@ pub fn configure_claude() -> AppResult<AgentStatus> {
             "Claude Code couldn't be set up. Run this yourself: {CLAUDE_COMMAND}"
         ))
     };
-    let mut command = Command::new("cmd");
+    let mut command = crate::platform::background_command("cmd");
     command.args(["/d", "/c"]).args(CLAUDE_COMMAND.split(' '));
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
     let mut child = command
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

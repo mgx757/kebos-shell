@@ -245,59 +245,110 @@ All five are locked for Tauri's Linux targets; `cargo tree --target x86_64-pc-wi
 
 Every block in `src-tauri/src`, generated from the source at this commit. "Test" marks code compiled only for tests. Blocks with an in-source `SAFETY:` comment repeat it here; the rest were written for this table.
 
-96 blocks.
+126 blocks, all under `platform/windows/` since milestone 1.9. The 1.8 table listed 96: it left out `gpu.rs`, `pinned/`, `monitor.rs`, `i18n.rs` and `engine/integration.rs`, which are counted now.
 
 | Location | Call | Invariant |
 | --- | --- | --- |
-| `admin.rs:136` | block | No memory preconditions; the result is checked for null |
-| `admin.rs:146` | `OwnedHandle::from_raw_handle` | A non-null handle just returned by Windows, owned only here |
-| `admin.rs:150` | block | The token handle is owned at once. Each out-pointer is writable and sized. `storage` is `usize`-backed, so aligned for `TOKEN_USER`, and has the length Windows asked for. The SID string is NUL-terminated, read before `LocalFree`, freed once |
-| `admin.rs:202` | `QueryFullProcessImageNameW` | `process` is a live handle; `buffer` is writable for `size` characters |
-| `admin.rs:252` | `CoUninitialize` | Runs only when `CoInitializeEx` succeeded, on the same thread, once |
-| `admin.rs:257` | `CoInitializeEx` | The reserved pointer is null, as required |
-| `admin.rs:264` | `mem::zeroed` | The struct holds only integers and pointers; all-zero is valid |
-| `admin.rs:271` | `ShellExecuteExW` | `cbSize` is set; `verb`, `executable` and `arguments` are NUL-terminated and outlive the call |
-| `admin.rs:272` | `GetLastError` | No preconditions |
-| `admin.rs:284` | `OwnedHandle::from_raw_handle` | A non-null handle just returned by Windows, owned only here |
-| `admin.rs:307` | `GetCurrentProcess` | No preconditions; returns a pseudo handle that needs no closing |
-| `admin.rs:310` | `ConvertStringSecurityDescriptorToSecurityDescriptorW` | `descriptor` is NUL-terminated; the out-pointer is writable; the optional size is null |
-| `admin.rs:312` | `ServerOptions::new` | `attributes` and the descriptor it points to are alive for the call; the descriptor is freed only afterwards |
-| `admin.rs:313` | `LocalFree` | Allocated by the conversion above, freed once, after the last use |
-| `admin.rs:318` | `GetNamedPipeClientProcessId` | `server`/`pipe` is a live pipe handle for the call; the out-pointer is writable |
-| `admin.rs:319` | `WaitForSingleObject` | The handle is a live process handle owned by the caller; a zero timeout never blocks |
-| `admin.rs:402` | `GetCurrentProcess` | No preconditions; returns a pseudo handle that needs no closing |
-| `admin.rs:416` | `GetNamedPipeServerProcessId` | `server`/`pipe` is a live pipe handle for the call; the out-pointer is writable |
-| `admin.rs:477` | `WaitForSingleObject` | The handle is a live process handle owned by the caller; a zero timeout never blocks |
-| `admin.rs:609` | `GetCurrentProcess` (test) | No preconditions; returns a pseudo handle that needs no closing |
-| `app/soak.rs:142` | `GetProcessHandleCount` | Test. The pseudo handle of the current process is always valid and `handles` is writable |
-| `app/soak.rs:145` | `mem::zeroed` | Test. A plain-integer struct; the all-zero pattern is valid |
-| `app/soak.rs:149` | `K32GetProcessMemoryInfo` | Test. The pseudo handle is valid; `memory` is writable for `cb` bytes, and the EX struct starts with the fields of the type the signature names |
-| `lib.rs:458` | block | both buffers are NUL-terminated UTF-16 and outlive the call. |
-| `platform/windows/job.rs:52` | `CreateJobObjectW` | null security attributes and a null name are documented as valid; the call has no other preconditions. |
-| `platform/windows/job.rs:57` | `OwnedHandle::from_raw_handle` | `handle` is a freshly created, valid, exclusively owned job handle. |
-| `platform/windows/job.rs:60` | `zeroed` | the struct contains only integers and pointers, for which the all-zero bit pattern is valid, as required by the Win32 API contract. |
-| `platform/windows/job.rs:64` | block | the handle is a live job; the pointer and size describe `limits`, which matches the JobObjectExtendedLimitInformation class. |
-| `platform/windows/job.rs:82` | `AssignProcessToJobObject` | both handles are plain values; Win32 reports invalid ones as errors. |
-| `platform/windows/job.rs:100` | `IsProcessInJob` | both handles are plain values (invalid ones only fail the call) and `member` is writable. |
-| `platform/windows/job.rs:108` | `TerminateJobObject` | the handle is a live job handle owned by `self`. |
-| `platform/windows/job.rs:118` | `zeroed` | plain-integer struct; the all-zero pattern is valid. |
-| `platform/windows/job.rs:121` | block | the handle is a live job; the pointer and size describe `info`, which matches the JobObjectBasicAccountingInformation class. |
-| `platform/windows/job.rs:149` | block | `buffer` is writable, aligned for the struct, and the byte length passed is exactly its size. |
-| `platform/windows/job.rs:160` | block | the buffer begins with the header written by the call (or the zeroed initial state, which is a valid header). |
-| `platform/windows/job.rs:163` | `GetLastError` | GetLastError has no preconditions. |
-| `platform/windows/job.rs:187` | `K32EnumProcesses` | `pids` is writable for `bytes` bytes and `needed` is writable. |
-| `platform/windows/job.rs:212` | block | the pseudo handle of the current thread is always valid; four distinct writable FILETIMEs. |
-| `platform/windows/job.rs:237` | `CreateToolhelp32Snapshot` | no preconditions; the result is checked below. |
-| `platform/windows/job.rs:242` | `OwnedHandle::from_raw_handle` | a valid snapshot handle is owned by us and closed on drop. |
-| `platform/windows/job.rs:245` | `zeroed` | plain-integer struct; zeroed is valid, and dwSize is set as required. |
-| `platform/windows/job.rs:248` | `Process32FirstW` | the snapshot is valid and `entry` is a writable PROCESSENTRY32W. |
-| `platform/windows/job.rs:263` | `Process32NextW` | same invariants as the first call. |
-| `platform/windows/job.rs:273` | `OpenProcess` | OpenProcess has no memory preconditions. |
-| `platform/windows/job.rs:278` | `OwnedHandle::from_raw_handle` | a non-null handle from OpenProcess is valid and owned by us. |
-| `platform/windows/job.rs:285` | block | valid handle; four distinct writable FILETIMEs. |
-| `platform/windows/job.rs:301` | `OpenProcess` | OpenProcess has no memory preconditions. |
-| `platform/windows/job.rs:306` | `OwnedHandle::from_raw_handle` | valid handle owned by us. |
-| `platform/windows/job.rs:309` | `GetExitCodeProcess` | valid handle and writable u32. |
+| `platform/windows/dpapi.rs:32` | `CryptProtectData` | the input blobs point at live slices that DPAPI only reads, and `output` is written by the call and freed by `take_blob`. |
+| `platform/windows/dpapi.rs:57` | `CryptUnprotectData` | as in `protect`. |
+| `platform/windows/dpapi.rs:89` | `from_raw_parts_mut` | DPAPI returned `cbData` bytes at `pbData`, which stay valid until the LocalFree below. |
+| `platform/windows/dpapi.rs:93` | `LocalFree` | DPAPI allocates its output with LocalAlloc. |
+| `platform/windows/elevation.rs:47` | block | the token handle is closed before returning; the out pointers are valid for the calls. |
+| `platform/windows/elevation.rs:72` | `CoUninitialize` | balances the successful CoInitializeEx below. |
+| `platform/windows/elevation.rs:78` | `CoInitializeEx` | The reserved pointer is null, as required |
+| `platform/windows/elevation.rs:84` | `mem::zeroed` | plain struct; all-zero is valid. |
+| `platform/windows/elevation.rs:92` | `ShellExecuteExW` | every string in `info` is NUL-terminated and outlives the call. |
+| `platform/windows/elevation.rs:94` | `GetLastError` | no preconditions. |
+| `platform/windows/elevation.rs:108` | `from_raw_handle` | SEE_MASK_NOCLOSEPROCESS hands over an owned process handle. |
+| `platform/windows/elevation.rs:127` | `OpenProcess` | no pointers; a null result is checked. |
+| `platform/windows/elevation.rs:138` | `from_raw_handle` | a fresh handle that nothing else owns. |
+| `platform/windows/elevation.rs:144` | `GetProcessId` | an open process handle. |
+| `platform/windows/elevation.rs:150` | `WaitForSingleObject` | an open process handle with SYNCHRONIZE access. |
+| `platform/windows/elevation.rs:157` | `WaitForSingleObject` | an open process handle with SYNCHRONIZE access. |
+| `platform/windows/elevation.rs:164` | `ProcessIdToSessionId` | `session` is a valid out pointer for the call. |
+| `platform/windows/elevation.rs:173` | `GetCurrentProcess` | the pseudo handle of the current process is always valid. |
+| `platform/windows/elevation.rs:184` | block | `process` is open with query access; every buffer is sized by the call that fills it, and the SID string is freed after it is copied. |
+| `platform/windows/elevation.rs:238` | `QueryFullProcessImageNameW` | `buffer` is writable for `size` characters. |
+| `platform/windows/elevation.rs:259` | `ShellExecuteW` | both strings are NUL-terminated UTF-16 and outlive the call; the window, parameters and directory may be null. |
+| `platform/windows/gpu.rs:31` | `PdhOpenQueryW` | a null data source is the live system; `query` is written on success. |
+| `platform/windows/gpu.rs:56` | `PdhRemoveCounter` | the counter belongs to this open query. |
+| `platform/windows/gpu.rs:67` | `PdhCollectQueryData` | the query is open for the life of `self`. |
+| `platform/windows/gpu.rs:77` | `PdhCloseQuery` | closing the query also frees its counters. |
+| `platform/windows/gpu.rs:85` | `PdhAddEnglishCounterW` | `wide` is NUL-terminated and outlives the call. |
+| `platform/windows/gpu.rs:99` | block | a zero size with a null buffer asks for the size needed. |
+| `platform/windows/gpu.rs:111` | `PdhGetFormattedCounterArrayW` | the buffer holds `size` bytes, aligned for the item type. |
+| `platform/windows/gpu.rs:124` | `from_raw_parts` | on success PDH wrote `count` items at the start of the buffer. |
+| `platform/windows/gpu.rs:140` | `wide_str` | szName is a NUL-terminated string inside the buffer. |
+| `platform/windows/gpu.rs:142` | block | PDH_FMT_DOUBLE fills the double member. |
+| `platform/windows/gpu.rs:150` | `unsafe fn` | `wide_str`: callers pass a pointer to a NUL-terminated UTF-16 string, as its `# Safety` section requires |
+| `platform/windows/gpu.rs:153` | block | the caller promises a NUL terminator. |
+| `platform/windows/gpu.rs:157` | `from_raw_parts` | the `len` units before the NUL are readable. |
+| `platform/windows/gpu.rs:167` | `` | plain COM factory creation; failure is handled. |
+| `platform/windows/gpu.rs:172` | block | enumeration stops at the first error (DXGI_ERROR_NOT_FOUND). |
+| `platform/windows/gpu.rs:176` | block | the adapter is a live COM object. |
+| `platform/windows/job.rs:53` | `CreateJobObjectW` | null security attributes and a null name are documented as valid; the call has no other preconditions. |
+| `platform/windows/job.rs:58` | `from_raw_handle` | `handle` is a freshly created, valid, exclusively owned job handle. |
+| `platform/windows/job.rs:61` | `zeroed` | the struct contains only integers and pointers, for which the all-zero bit pattern is valid, as required by the Win32 API contract. |
+| `platform/windows/job.rs:65` | `SetInformationJobObject` | the handle is a live job; the pointer and size describe `limits`, which matches the JobObjectExtendedLimitInformation class. |
+| `platform/windows/job.rs:83` | `AssignProcessToJobObject` | both handles are plain values; Win32 reports invalid ones as errors. |
+| `platform/windows/job.rs:101` | `IsProcessInJob` (test) | both handles are plain values (invalid ones only fail the call) and `member` is writable. |
+| `platform/windows/job.rs:109` | `TerminateJobObject` | the handle is a live job handle owned by `self`. |
+| `platform/windows/job.rs:119` | `zeroed` | plain-integer struct; the all-zero pattern is valid. |
+| `platform/windows/job.rs:122` | `QueryInformationJobObject` | the handle is a live job; the pointer and size describe `info`, which matches the JobObjectBasicAccountingInformation class. |
+| `platform/windows/job.rs:150` | `QueryInformationJobObject` | `buffer` is writable, aligned for the struct, and the byte length passed is exactly its size. |
+| `platform/windows/job.rs:161` | block | the buffer begins with the header written by the call (or the zeroed initial state, which is a valid header). |
+| `platform/windows/job.rs:164` | `GetLastError` | GetLastError has no preconditions. |
+| `platform/windows/job.rs:188` | `K32EnumProcesses` | `pids` is writable for `bytes` bytes and `needed` is writable. |
+| `platform/windows/job.rs:213` | `GetThreadTimes` (test) | the pseudo handle of the current thread is always valid; four distinct writable FILETIMEs. |
+| `platform/windows/job.rs:228` | `CreateToolhelp32Snapshot` | no preconditions; the result is checked below. |
+| `platform/windows/job.rs:233` | `from_raw_handle` | a valid snapshot handle is owned by us and closed on drop. |
+| `platform/windows/job.rs:236` | `zeroed` | plain-integer struct; zeroed is valid, and dwSize is set as required. |
+| `platform/windows/job.rs:239` | `Process32FirstW` | the snapshot is valid and `entry` is a writable PROCESSENTRY32W. |
+| `platform/windows/job.rs:254` | `Process32NextW` | same invariants as the first call. |
+| `platform/windows/job.rs:264` | `OpenProcess` (test) | OpenProcess has no memory preconditions. |
+| `platform/windows/job.rs:269` | `from_raw_handle` (test) | a non-null handle from OpenProcess is valid and owned by us. |
+| `platform/windows/job.rs:276` | `GetProcessTimes` (test) | valid handle; four distinct writable FILETIMEs. |
+| `platform/windows/job.rs:292` | `OpenProcess` (test) | OpenProcess has no memory preconditions. |
+| `platform/windows/job.rs:297` | `from_raw_handle` (test) | valid handle owned by us. |
+| `platform/windows/job.rs:300` | `GetExitCodeProcess` (test) | valid handle and writable u32. |
+| `platform/windows/mod.rs:93` | `SetFileAttributesW` | `wide` is a NUL-terminated path that outlives the call. |
+| `platform/windows/mod.rs:106` | `mem::zeroed` | plain structs, written by the calls. |
+| `platform/windows/mod.rs:108` | `mem::zeroed` | as above. |
+| `platform/windows/mod.rs:110` | block | valid pointers to the structs above. |
+| `platform/windows/mod.rs:128` | `mem::zeroed` | an all-zero MEMORYSTATUSEX is valid; the length is set before the call. |
+| `platform/windows/mod.rs:131` | `GlobalMemoryStatusEx` | `status` is writable and its length is set. |
+| `platform/windows/mod.rs:164` | `GetProcessHandleCount` (test) | the pseudo handle of the current process is always valid and `handles` is writable. |
+| `platform/windows/mod.rs:167` | `mem::zeroed` (test) | plain-integer struct; the all-zero pattern is valid. |
+| `platform/windows/mod.rs:171` | `K32GetProcessMemoryInfo` (test) | the pseudo handle is valid; `memory` is writable for `cb` bytes, and the EX struct starts with the fields of the type the signature names. |
+| `platform/windows/notify.rs:45` | `GetUserDefaultUILanguage` | takes no arguments and only reads the user's settings. |
+| `platform/windows/notify.rs:53` | `MessageBoxW` | both buffers are NUL-terminated UTF-16 and outlive the call. |
+| `platform/windows/pipe.rs:31` | `ConvertStringSecurityDescriptorToSecurityDescriptorW` | `descriptor` is NUL-terminated and outlives the call; the returned descriptor is freed below once the pipe has copied it. |
+| `platform/windows/pipe.rs:52` | block | `attributes` points at a valid descriptor for the whole call. |
+| `platform/windows/pipe.rs:59` | `LocalFree` | allocated by the conversion above with LocalAlloc. |
+| `platform/windows/pipe.rs:67` | `GetNamedPipeClientProcessId` | the handle is the open pipe; `pid` is a valid out pointer. |
+| `platform/windows/pipe.rs:77` | `GetNamedPipeServerProcessId` | the handle is the open pipe; `pid` is a valid out pointer. |
+| `platform/windows/ports.rs:68` | `GetExtendedTcpTable` | `buffer` is writable for `bytes` bytes and aligned for the table, whose fields are all 32 bits or byte arrays; `bytes` is writable. |
+| `platform/windows/secrets.rs:40` | `zeroed` | the struct holds only integers and pointers; all-zero is valid. |
+| `platform/windows/secrets.rs:50` | `CredWriteW` | every pointer in `credential` is valid and NUL-terminated (or sized by CredentialBlobSize) for the call; flags are zero. |
+| `platform/windows/secrets.rs:52` | `GetLastError` | no preconditions. |
+| `platform/windows/secrets.rs:61` | `CredReadW` | `target` is NUL-terminated and the out-pointer is writable. |
+| `platform/windows/secrets.rs:63` | `GetLastError` | no preconditions. |
+| `platform/windows/secrets.rs:70` | block | on success `credential` points to a valid CREDENTIALW, whose blob is CredentialBlobSize bytes (null when empty). Copied before CredFree. |
+| `platform/windows/secrets.rs:87` | `CredDeleteW` | `target` is NUL-terminated for the call. |
+| `platform/windows/shells.rs:34` | `RegGetValueW` | `key` and `value` are NUL-terminated; `buffer` is writable for `bytes` bytes; the type out-pointer may be null. |
+| `platform/windows/shells.rs:59` | `RegOpenKeyExW` | `key` is NUL-terminated and the out-pointer is writable. |
+| `platform/windows/shells.rs:77` | `RegEnumKeyExW` | `opened` is an open key; `name` is writable for `length` characters; every optional out-pointer is null. |
+| `platform/windows/shells.rs:95` | `RegCloseKey` | opened above and closed once, here. |
+| `platform/windows/tray.rs:82` | `mem::zeroed` | NOTIFYICONDATAW is plain data; all-zero is a valid empty value. |
+| `platform/windows/tray.rs:92` | block | a null module name means this executable; the id is an integer resource. |
+| `platform/windows/tray.rs:113` | `Shell_NotifyIconW` | `data` describes this thread's window. |
+| `platform/windows/tray.rs:122` | `Shell_NotifyIconW` | as above. |
+| `platform/windows/tray.rs:130` | block | the menu is created, shown and destroyed on this thread, and every string outlives the call that copies it. |
+| `platform/windows/tray.rs:237` | `DestroyWindow` | this thread owns the window. |
+| `platform/windows/tray.rs:242` | `PostQuitMessage` | ends this thread's message loop. |
+| `platform/windows/tray.rs:246` | `DefWindowProcW` | the default handling of a message this window doesn't use. |
+| `platform/windows/tray.rs:265` | block | the class and window are registered and created on this thread, whose message loop serves them until WM_QUIT. |
+| `platform/windows/tray.rs:317` | `PostMessageW` | posting to a window this tray created; a gone window just fails. |
 | `platform/windows/pty/mod.rs:76` | `CreatePipe` | both out-pointers are valid for writes; null security attributes make the handles non-inheritable; 0 asks for the default buffer size. |
 | `platform/windows/pty/mod.rs:80` | block | CreatePipe succeeded, so both are new handles owned only by us. |
 | `platform/windows/pty/mod.rs:111` | `CreatePseudoConsole` | both handles are live pipe ends borrowed for the call, and the out-pointer is writable. No flags: the console starts at the top left, so it never asks the terminal where the cursor is (see the tests). |
@@ -305,12 +356,12 @@ Every block in `src-tauri/src`, generated from the source at this commit. "Test"
 | `platform/windows/pty/mod.rs:130` | `ResizePseudoConsole` | `self.0` is an open pseudo console for as long as `self` lives. |
 | `platform/windows/pty/mod.rs:154` | `InitializeProcThreadAttributeList` | a null list with a size pointer is the documented size query; it reports failure (ERROR_INSUFFICIENT_BUFFER) and only writes `size`. |
 | `platform/windows/pty/mod.rs:160` | block | `buffer` is writable, usize-aligned and at least `size` bytes. |
-| `platform/windows/pty/mod.rs:175` | block | the list is initialized with room for `count` attributes; the value is a plain HPCON that outlives the CreateProcessW call. |
-| `platform/windows/pty/mod.rs:192` | block | as above; `jobs` is a boxed one-element array of live job handles that the list owns, so the pointer stays valid until Drop. |
+| `platform/windows/pty/mod.rs:175` | `UpdateProcThreadAttribute` | the list is initialized with room for `count` attributes; the value is a plain HPCON that outlives the CreateProcessW call. |
+| `platform/windows/pty/mod.rs:192` | `UpdateProcThreadAttribute` | as above; `jobs` is a boxed one-element array of live job handles that the list owns, so the pointer stays valid until Drop. |
 | `platform/windows/pty/mod.rs:219` | `DeleteProcThreadAttributeList` | an AttributeList exists only after a successful initialization, and it is deleted exactly once, here. |
 | `platform/windows/pty/mod.rs:246` | `zeroed` | the struct holds only integers and pointers; all-zero is valid. |
 | `platform/windows/pty/mod.rs:260` | `zeroed` | zeroed is a valid PROCESS_INFORMATION; it is only written to. |
-| `platform/windows/pty/mod.rs:266` | block | every string is NUL-terminated UTF-16 that outlives the call; `command_line` is a mutable buffer, as CreateProcessW requires; the block is a double-NUL-terminated UTF-16 environment matching CREATE_UNICODE_ENVIRONMENT; `startup` is a STARTUPINFOEXW whose attribute list outlives the call. No handles are inherited. |
+| `platform/windows/pty/mod.rs:266` | `CreateProcessW` | every string is NUL-terminated UTF-16 that outlives the call; `command_line` is a mutable buffer, as CreateProcessW requires; the block is a double-NUL-terminated UTF-16 environment matching CREATE_UNICODE_ENVIRONMENT; `startup` is a STARTUPINFOEXW whose attribute list outlives the call. No handles are inherited. |
 | `platform/windows/pty/mod.rs:285` | block | on success both handles are new and owned only by us. |
 | `platform/windows/pty/mod.rs:300` | `ResumeThread` | a live thread handle with THREAD_SUSPEND_RESUME (from CreateProcessW). |
 | `platform/windows/pty/mod.rs:365` | `WaitForSingleObject` | `self.process` is a live process handle owned by `self`. |
@@ -324,17 +375,3 @@ Every block in `src-tauri/src`, generated from the source at this commit. "Test"
 | `platform/windows/pty/mod.rs:517` | block | a new event handle owned only by us. |
 | `platform/windows/pty/mod.rs:525` | `SetEvent` | a live event handle owned by `self`. |
 | `platform/windows/pty/mod.rs:535` | `WaitForMultipleObjects` | both handles are live and owned by the callers for the whole call; the array pointer and count describe `handles`. |
-| `platform/windows/shells.rs:34` | block | `key` and `value` are NUL-terminated; `buffer` is writable for `bytes` bytes; the type out-pointer may be null. |
-| `platform/windows/shells.rs:59` | block | `key` is NUL-terminated and the out-pointer is writable. |
-| `platform/windows/shells.rs:77` | block | `opened` is an open key; `name` is writable for `length` characters; every optional out-pointer is null. |
-| `platform/windows/shells.rs:95` | `RegCloseKey` | opened above and closed once, here. |
-| `ports.rs:184` | block | `buffer` is writable for `bytes` bytes and aligned for the table, whose fields are all 32 bits or byte arrays; `bytes` is writable. |
-| `secrets.rs:97` | `zeroed` | the struct holds only integers and pointers; all-zero is valid. |
-| `secrets.rs:107` | `CredWriteW` | every pointer in `credential` is valid and NUL-terminated (or sized by CredentialBlobSize) for the call; flags are zero. |
-| `secrets.rs:109` | `GetLastError` | no preconditions. |
-| `secrets.rs:118` | `CredReadW` | `target` is NUL-terminated and the out-pointer is writable. |
-| `secrets.rs:120` | `GetLastError` | no preconditions. |
-| `secrets.rs:127` | block | on success `credential` points to a valid CREDENTIALW, whose blob is CredentialBlobSize bytes (null when empty). Copied before CredFree. |
-| `secrets.rs:145` | `CredDeleteW` | `target` is NUL-terminated for the call. |
-| `security.rs:13` | block | The token handle is closed once, on the only path that opened it; the out-pointers are writable and sized |
-| `security.rs:106` | block | both strings are NUL-terminated UTF-16 and outlive the call; the window, parameters and directory may be null. |

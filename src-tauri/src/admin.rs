@@ -5,48 +5,21 @@ use crate::{
     engine::{Engine, EngineEvent, LaunchOptions},
     error::{AppError, AppResult},
     models::{SessionInfo, SessionStatus, Shell},
+    platform::{self, peer, pipe},
 };
 use parking_lot::{Condvar, Mutex};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
-    ffi::OsStr,
     io,
-    os::windows::{
-        ffi::OsStrExt,
-        io::{AsRawHandle, FromRawHandle, OwnedHandle},
-    },
-    path::PathBuf,
+    os::windows::io::OwnedHandle,
     sync::Arc,
     thread,
     time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions},
+    net::windows::named_pipe::ClientOptions,
     sync::mpsc,
-};
-use windows_sys::Win32::{
-    Foundation::{GetLastError, LocalFree, HANDLE},
-    Security::{
-        Authorization::{
-            ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-        },
-        GetTokenInformation, TokenElevation, TokenUser, SECURITY_ATTRIBUTES, TOKEN_ELEVATION,
-        TOKEN_QUERY, TOKEN_USER,
-    },
-    System::{
-        Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED},
-        Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId},
-        Threading::{
-            GetCurrentProcess, GetProcessId, OpenProcess, OpenProcessToken,
-            QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION,
-            PROCESS_SYNCHRONIZE,
-        },
-    },
-    UI::Shell::{
-        ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS,
-        SHELLEXECUTEINFOW,
-    },
 };
 
 pub(crate) const MAX_FRAME: usize = 2 * 1024 * 1024;
@@ -134,147 +107,6 @@ impl RemoteControl {
     }
 }
 
-pub(crate) fn wide(value: impl AsRef<OsStr>) -> Vec<u16> {
-    value.as_ref().encode_wide().chain(Some(0)).collect()
-}
-pub(crate) fn last_error(context: &str) -> String {
-    format!("{context}: {}", io::Error::last_os_error())
-}
-pub(crate) fn raw(handle: &OwnedHandle) -> HANDLE {
-    handle.as_raw_handle() as HANDLE
-}
-
-pub(crate) fn process_handle(pid: u32) -> Result<OwnedHandle, String> {
-    let handle = unsafe {
-        OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
-            0,
-            pid,
-        )
-    };
-    if handle.is_null() {
-        return Err(last_error("Cannot verify peer process"));
-    }
-    Ok(unsafe { OwnedHandle::from_raw_handle(handle as _) })
-}
-
-pub(crate) fn process_identity(process: HANDLE) -> Result<(String, bool), String> {
-    unsafe {
-        let mut token = std::ptr::null_mut();
-        if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
-            return Err(last_error("Cannot verify process token"));
-        }
-        let token = OwnedHandle::from_raw_handle(token as _);
-        let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
-        let mut length = 0;
-        if GetTokenInformation(
-            raw(&token),
-            TokenElevation,
-            &mut elevation as *mut _ as _,
-            std::mem::size_of_val(&elevation) as u32,
-            &mut length,
-        ) == 0
-        {
-            return Err(last_error("Cannot verify token elevation"));
-        }
-        GetTokenInformation(raw(&token), TokenUser, std::ptr::null_mut(), 0, &mut length);
-        if length == 0 {
-            return Err(last_error("Cannot read token identity"));
-        }
-        // usize backing provides the alignment required by TOKEN_USER.
-        let mut storage = vec![0usize; (length as usize).div_ceil(std::mem::size_of::<usize>())];
-        if GetTokenInformation(
-            raw(&token),
-            TokenUser,
-            storage.as_mut_ptr() as _,
-            length,
-            &mut length,
-        ) == 0
-        {
-            return Err(last_error("Cannot read token identity"));
-        }
-        let user = &*(storage.as_ptr() as *const TOKEN_USER);
-        let mut sid = std::ptr::null_mut();
-        if ConvertSidToStringSidW(user.User.Sid, &mut sid) == 0 {
-            return Err(last_error("Cannot read account SID"));
-        }
-        let mut count = 0;
-        while *sid.add(count) != 0 {
-            count += 1;
-        }
-        let text = String::from_utf16_lossy(std::slice::from_raw_parts(sid, count));
-        LocalFree(sid as _);
-        Ok((text, elevation.TokenIsElevated != 0))
-    }
-}
-
-pub(crate) fn verify_image(process: HANDLE) -> Result<(), String> {
-    let mut buffer = vec![0u16; 32768];
-    let mut size = buffer.len() as u32;
-    if unsafe { QueryFullProcessImageNameW(process, 0, buffer.as_mut_ptr(), &mut size) } == 0 {
-        return Err(last_error("Cannot verify peer executable"));
-    }
-    let image = PathBuf::from(String::from_utf16_lossy(&buffer[..size as usize]));
-    let expected = std::fs::canonicalize(std::env::current_exe().map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
-    let image = std::fs::canonicalize(image).map_err(|e| e.to_string())?;
-    if !image
-        .to_string_lossy()
-        .eq_ignore_ascii_case(&expected.to_string_lossy())
-    {
-        return Err("The elevation peer is not the OLUZA Shell executable.".into());
-    }
-    Ok(())
-}
-
-/// A local pipe that only the listed accounts (SIDs, or aliases like `SY`) can
-/// open, refusing remote clients. `first` fails if the name is already taken;
-/// `single` allows no second instance of the name.
-pub(crate) fn private_pipe(
-    name: &str,
-    allowed: &[&str],
-    first: bool,
-    single: bool,
-) -> io::Result<NamedPipeServer> {
-    let aces: String = allowed
-        .iter()
-        .map(|sid| format!("(A;;GA;;;{sid})"))
-        .collect();
-    let descriptor = wide(format!("D:P{aces}"));
-    let mut security_descriptor = std::ptr::null_mut();
-    // SAFETY: `descriptor` is NUL-terminated and outlives the call; the returned
-    // descriptor is freed below once the pipe has copied it.
-    if unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            descriptor.as_ptr(),
-            1,
-            &mut security_descriptor,
-            std::ptr::null_mut(),
-        )
-    } == 0
-    {
-        return Err(io::Error::last_os_error());
-    }
-    let attributes = SECURITY_ATTRIBUTES {
-        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-        lpSecurityDescriptor: security_descriptor,
-        bInheritHandle: 0,
-    };
-    // SAFETY: `attributes` points at a valid descriptor for the whole call.
-    let mut options = ServerOptions::new();
-    if single {
-        options.max_instances(1);
-    }
-    let server = unsafe {
-        options
-            .first_pipe_instance(first)
-            .reject_remote_clients(true)
-            .create_with_security_attributes_raw(name, &attributes as *const _ as _)
-    };
-    unsafe { LocalFree(security_descriptor as _) };
-    server
-}
-
 pub(crate) async fn send<T: Serialize>(
     writer: &mut (impl AsyncWrite + Unpin),
     message: &T,
@@ -307,43 +139,10 @@ pub(crate) async fn receive<T: DeserializeOwned>(
 }
 
 fn launch_uac(nonce: &str) -> Result<OwnedHandle, String> {
-    struct Com(bool);
-    impl Drop for Com {
-        fn drop(&mut self) {
-            if self.0 {
-                unsafe { CoUninitialize() };
-            }
-        }
-    }
-    let _com =
-        Com(unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) } >= 0);
-    let executable = wide(std::env::current_exe().map_err(|e| e.to_string())?);
-    let arguments = wide(format!(
+    platform::elevation().launch_elevated(&format!(
         "--oluza-elevated-broker {nonce} {}",
         std::process::id()
-    ));
-    let verb = wide("runas");
-    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
-    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
-    info.lpVerb = verb.as_ptr();
-    info.lpFile = executable.as_ptr();
-    info.lpParameters = arguments.as_ptr();
-    info.nShow = 0;
-    if unsafe { ShellExecuteExW(&mut info) } == 0 {
-        if unsafe { GetLastError() } == 1223 {
-            return Err(
-                "Administrator session cancelled in Windows UAC. No session was created.".into(),
-            );
-        }
-        return Err(last_error(
-            "Windows could not start the elevated terminal host",
-        ));
-    }
-    if info.hProcess.is_null() {
-        return Err("Windows did not return an elevated process handle.".into());
-    }
-    Ok(unsafe { OwnedHandle::from_raw_handle(info.hProcess as _) })
+    ))
 }
 
 pub fn start(
@@ -366,15 +165,14 @@ pub fn start(
             runtime.block_on(async {
                 let nonce = uuid::Uuid::new_v4().to_string();
                 let pipe_name = format!(r"\\.\pipe\OLUZA.Shell.{nonce}");
-                let (sid, _) = process_identity(unsafe { GetCurrentProcess() })?;
-                let mut server = private_pipe(&pipe_name, &[&sid, "SY"], true, true).map_err(|e| format!("Cannot create private elevation pipe: {e}"))?;
+                let (sid, _) = peer::current_identity()?;
+                let mut server = pipe::private_pipe(&pipe_name, &[&sid, "SY"], true, true).map_err(|e| format!("Cannot create private elevation pipe: {e}"))?;
                 let broker = launch_uac(&nonce)?;
                 tokio::time::timeout(TIMEOUT, server.connect()).await.map_err(|_| "Elevated host did not connect after UAC approval.")?.map_err(|e| e.to_string())?;
-                let mut client_pid = 0;
-                if unsafe { GetNamedPipeClientProcessId(server.as_raw_handle() as _, &mut client_pid) } == 0 || client_pid != unsafe { GetProcessId(raw(&broker)) } { return Err("Elevation pipe client did not match the process approved by Windows.".into()); }
-                if unsafe { WaitForSingleObject(raw(&broker), 0) } != 258 { return Err("The elevated host has already exited.".into()); }
-                verify_image(raw(&broker))?;
-                let (peer_sid, elevated) = process_identity(raw(&broker))?;
+                if pipe::client_pid(&server).ok() != Some(peer::process_id(&broker)) { return Err("Elevation pipe client did not match the process approved by Windows.".into()); }
+                if !peer::is_running(&broker) { return Err("The elevated host has already exited.".into()); }
+                peer::verify_image(&broker)?;
+                let (peer_sid, elevated) = peer::process_identity(&broker)?;
                 if peer_sid != sid || !elevated { return Err("Windows did not grant administrator privileges to this account. Use the same Windows account for UAC.".into()); }
                 match tokio::time::timeout(TIMEOUT, receive::<Response>(&mut server)).await.map_err(|_| "Elevation handshake timed out.")?? {
                     Response::Hello { nonce: peer_nonce, version } if nonce == peer_nonce && version == env!("CARGO_PKG_VERSION") => {},
@@ -386,8 +184,8 @@ pub fn start(
                     Response::Error { message } => return Err(message),
                     _ => return Err("Elevated host did not confirm a terminal process.".into()),
                 };
-                let shell_handle = process_handle(info.pid.ok_or("Elevated shell has no process ID.")?)?;
-                let (shell_sid, shell_elevated) = process_identity(raw(&shell_handle))?;
+                let shell_handle = peer::process_handle(info.pid.ok_or("Elevated shell has no process ID.")?)?;
+                let (shell_sid, shell_elevated) = peer::process_identity(&shell_handle)?;
                 if !shell_elevated || shell_sid != sid { return Err("The shell process did not receive the verified administrator token.".into()); }
                 if ready_tx.send(Ok(info)).is_err() { return Ok(()); }
                 let (mut reader, mut writer) = tokio::io::split(server);
@@ -449,14 +247,14 @@ pub fn run_if_requested() -> Option<i32> {
         if args.len() != 4 || uuid::Uuid::parse_str(&args[2]).is_err() {
             return Err("Invalid elevated host arguments.".into());
         }
-        if !crate::security::is_elevated() {
+        if !platform::elevation().is_elevated() {
             return Err("The terminal host requires Windows UAC elevation.".into());
         }
         let parent_pid = args[3].parse::<u32>().map_err(|e| e.to_string())?;
-        let parent = process_handle(parent_pid)?;
-        verify_image(raw(&parent))?;
-        let (sid, _) = process_identity(unsafe { GetCurrentProcess() })?;
-        if process_identity(raw(&parent))?.0 != sid {
+        let parent = peer::process_handle(parent_pid)?;
+        peer::verify_image(&parent)?;
+        let (sid, _) = peer::current_identity()?;
+        if peer::process_identity(&parent)?.0 != sid {
             return Err("The terminal host and parent must use the same Windows account.".into());
         }
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -468,8 +266,7 @@ pub fn run_if_requested() -> Option<i32> {
             // Tokio's client defaults to SECURITY_IDENTIFICATION, preventing
             // the medium-integrity server from impersonating this admin token.
             let mut pipe = ClientOptions::new().open(&pipe_name).map_err(|e| e.to_string())?;
-            let mut server_pid = 0;
-            if unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle() as _, &mut server_pid) } == 0 || server_pid != parent_pid || unsafe { WaitForSingleObject(raw(&parent), 0) } != 258 { return Err("The elevation pipe does not belong to the live parent process.".into()); }
+            if pipe::server_pid(&pipe).ok() != Some(parent_pid) || !peer::is_running(&parent) { return Err("The elevation pipe does not belong to the live parent process.".into()); }
             send(&mut pipe, &Response::Hello { nonce: args[2].clone(), version: env!("CARGO_PKG_VERSION").into() }).await?;
             let (shell, directory, options) = match tokio::time::timeout(TIMEOUT, receive::<Request>(&mut pipe)).await.map_err(|_| "Parent handshake timed out.")?? {
                 Request::Init { nonce, shell, directory, load_profile } if nonce == args[2] => (shell, directory, LaunchOptions { load_profile, ..LaunchOptions::default() }),
@@ -530,7 +327,7 @@ pub fn run_if_requested() -> Option<i32> {
                     let mut interval = tokio::time::interval(Duration::from_millis(250));
                     loop {
                         interval.tick().await;
-                        if unsafe { WaitForSingleObject(raw(&parent), 0) } != 258 { return Err::<(), String>("Parent process exited.".into()); }
+                        if !peer::is_running(&parent) { return Err::<(), String>("Parent process exited.".into()); }
                         if stopping_at.lock().is_some_and(|at| at.elapsed() > Duration::from_secs(8)) { return Err("Terminal shutdown timed out.".into()); }
                     }
                 };
@@ -662,7 +459,7 @@ mod tests {
 
     #[test]
     fn current_process_identity_matches_windows_elevation_check() {
-        let (sid, elevated) = process_identity(unsafe { GetCurrentProcess() }).unwrap();
+        let (sid, elevated) = peer::current_identity().unwrap();
         assert!(sid.starts_with("S-1-"));
         assert_eq!(elevated, crate::security::is_elevated());
     }

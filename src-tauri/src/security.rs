@@ -3,35 +3,9 @@ use crate::{
     models::Permission,
 };
 
-#[cfg(windows)]
+/// Whether this process runs with administrator rights.
 pub fn is_elevated() -> bool {
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, HANDLE},
-        Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY},
-        System::Threading::{GetCurrentProcess, OpenProcessToken},
-    };
-    unsafe {
-        let mut token: HANDLE = std::ptr::null_mut();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
-            return false;
-        }
-        let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
-        let mut length = 0;
-        let ok = GetTokenInformation(
-            token,
-            TokenElevation,
-            &mut elevation as *mut _ as *mut _,
-            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
-            &mut length,
-        );
-        CloseHandle(token);
-        ok != 0 && elevation.TokenIsElevated != 0
-    }
-}
-
-#[cfg(not(windows))]
-pub fn is_elevated() -> bool {
-    false
+    crate::platform::elevation().is_elevated()
 }
 
 /// Parses the permission mode the frontend asks for. Only "user" and
@@ -95,35 +69,9 @@ pub fn validate_url(url: &str) -> AppResult<()> {
 
 /// Opens a validated link in the default browser. The argument is one URL, so
 /// nothing in it can become a command line of its own.
-#[cfg(windows)]
-pub fn open_url(url: &str) -> AppResult<()> {
-    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-    validate_url(url)?;
-    let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-    let (verb, url) = (wide("open"), wide(url));
-    // SAFETY: both strings are NUL-terminated UTF-16 and outlive the call; the
-    // window, parameters and directory may be null.
-    let result = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            verb.as_ptr(),
-            url.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            SW_SHOWNORMAL,
-        )
-    };
-    // Documented: a value above 32 means success.
-    if result as isize <= 32 {
-        return Err(AppError::io("Windows could not open this link."));
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
 pub fn open_url(url: &str) -> AppResult<()> {
     validate_url(url)?;
-    Err(AppError::io("Opening links requires Windows."))
+    crate::platform::open_url(url)
 }
 
 #[cfg(test)]

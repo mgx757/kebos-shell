@@ -1,19 +1,38 @@
 //! The Windows implementation of every platform trait. Only this folder may use
-//! the `windows` and `windows-sys` crates for the process core.
+//! the `windows` and `windows-sys` crates.
 pub mod command_line;
+mod dpapi;
+pub mod elevation;
+mod gpu;
 pub mod job;
+mod notify;
+pub mod pipe;
+mod ports;
 pub mod pty;
+mod secrets;
 mod shells;
+pub mod tray;
 
-use super::{ProcessGroup, PtySpawner, ShellCatalog, SshLocator};
+use super::{
+    DataProtector, Elevation, GpuSampler, Notifier, PortScanner, ProcessEntry, ProcessGroup,
+    PtySpawner, SecretStore, ShellCatalog, SshLocator, SystemStats,
+};
 use crate::error::{AppError, AppResult, ErrorCode};
 use std::{
     ffi::OsStr,
     io,
-    os::windows::process::CommandExt,
-    path::PathBuf,
+    os::windows::{ffi::OsStrExt, process::CommandExt},
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
+};
+use windows_sys::Win32::{
+    Foundation::{FILETIME, SYSTEMTIME},
+    Storage::FileSystem::{SetFileAttributesW, FILE_ATTRIBUTE_NORMAL},
+    System::{
+        SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
+        Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
+    },
 };
 
 pub use pty::{wait_exit_or_wake, WakeEvent};
@@ -32,6 +51,132 @@ pub fn shell_catalog() -> Box<dyn ShellCatalog> {
 
 pub fn ssh() -> &'static dyn SshLocator {
     &WindowsSsh
+}
+
+pub fn ports() -> &'static dyn PortScanner {
+    &ports::TcpTable
+}
+
+pub fn system_stats() -> &'static dyn SystemStats {
+    &WindowsStats
+}
+
+pub fn secrets() -> &'static dyn SecretStore {
+    &secrets::CredentialManager
+}
+
+pub fn data_protector() -> &'static dyn DataProtector {
+    &dpapi::Dpapi
+}
+
+pub fn notifier() -> &'static dyn Notifier {
+    &notify::WindowsNotifier
+}
+
+pub fn elevation() -> &'static dyn Elevation {
+    &elevation::Uac
+}
+
+pub fn open_url(url: &str) -> AppResult<()> {
+    if elevation::open_url(url) {
+        Ok(())
+    } else {
+        Err(AppError::io("Windows could not open this link."))
+    }
+}
+
+/// Clears the read-only attribute. `Permissions::set_readonly(false)` would do
+/// it too, but means "writable by everyone" on other systems.
+pub fn make_writable(path: &Path) -> io::Result<()> {
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: `wide` is a NUL-terminated path that outlives the call.
+    if unsafe { SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_NORMAL) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+pub fn local_time(at: u64) -> Option<String> {
+    let ticks = at.saturating_add(11_644_473_600).saturating_mul(10_000_000);
+    let file_time = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    // SAFETY: plain structs, written by the calls.
+    let mut utc: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    // SAFETY: as above.
+    let mut local: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    // SAFETY: valid pointers to the structs above.
+    let ok = unsafe {
+        FileTimeToSystemTime(&file_time, &mut utc) != 0
+            && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) != 0
+    };
+    ok.then(|| {
+        format!(
+            "{:04}-{:02}-{:02} {:02}:{:02}",
+            local.wYear, local.wMonth, local.wDay, local.wHour, local.wMinute
+        )
+    })
+}
+
+/// `GlobalMemoryStatusEx`, the ToolHelp process table and PDH for the GPU.
+struct WindowsStats;
+
+impl SystemStats for WindowsStats {
+    fn physical_memory(&self) -> Option<(u64, u64)> {
+        // SAFETY: an all-zero MEMORYSTATUSEX is valid; the length is set before the call.
+        let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        status.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+        // SAFETY: `status` is writable and its length is set.
+        if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 {
+            return None;
+        }
+        Some((
+            status.ullTotalPhys.saturating_sub(status.ullAvailPhys),
+            status.ullTotalPhys,
+        ))
+    }
+
+    fn process_count(&self) -> io::Result<usize> {
+        job::system_process_count()
+    }
+
+    fn process_table(&self) -> Vec<ProcessEntry> {
+        job::process_table()
+    }
+
+    fn gpu_sampler(&self) -> Box<dyn GpuSampler> {
+        Box::new(gpu::PdhSampler::new())
+    }
+}
+
+#[cfg(test)]
+pub fn own_handles_and_private_bytes() -> (u32, u64) {
+    use windows_sys::Win32::System::{
+        ProcessStatus::{
+            K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+        },
+        Threading::{GetCurrentProcess, GetProcessHandleCount},
+    };
+    let mut handles = 0u32;
+    // SAFETY: the pseudo handle of the current process is always valid and
+    // `handles` is writable.
+    let counted = unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut handles) };
+    assert_ne!(counted, 0, "GetProcessHandleCount failed");
+    // SAFETY: plain-integer struct; the all-zero pattern is valid.
+    let mut memory: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
+    memory.cb = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+    // SAFETY: the pseudo handle is valid; `memory` is writable for `cb` bytes, and
+    // the EX struct starts with the fields of the type the signature names.
+    let read = unsafe {
+        K32GetProcessMemoryInfo(
+            GetCurrentProcess(),
+            (&raw mut memory).cast::<PROCESS_MEMORY_COUNTERS>(),
+            memory.cb,
+        )
+    };
+    assert_ne!(read, 0, "GetProcessMemoryInfo failed");
+    (handles, memory.PrivateUsage as u64)
 }
 
 pub fn system_program(name: &str) -> PathBuf {

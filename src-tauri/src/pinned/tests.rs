@@ -2,14 +2,12 @@
 //! because both ends are the same executable under the same account.
 use super::{
     host::{ring_len_for_test, serve, Options, Served},
-    pipe_name, same_account,
-    tray::count_text,
-    Client, ConnectError, Launcher, SCROLLBACK,
+    pipe_name, same_account, Client, ConnectError, Launcher, SCROLLBACK,
 };
 use crate::{
-    admin::{private_pipe, process_identity},
     engine::{Engine, LaunchOptions},
     models::{SessionStatus, Shell},
+    platform::{peer, pipe::private_pipe, tray::count_text},
 };
 use std::{
     sync::{
@@ -19,7 +17,6 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::net::windows::named_pipe::ClientOptions;
-use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 type Finished = mpsc::Receiver<Result<Served, String>>;
 
@@ -95,7 +92,7 @@ fn a_second_start_reuses_the_running_host() {
 
 #[test]
 fn the_pipe_refuses_another_account() {
-    let (own, _) = process_identity(unsafe { GetCurrentProcess() }).unwrap();
+    let (own, _) = peer::current_identity().unwrap();
     assert!(same_account(&own, &own.to_lowercase()).is_ok());
     assert!(same_account("S-1-5-21-1-2-3-1001", &own).is_err());
     assert!(pipe_name(&new_tag()).unwrap().contains(&own));
