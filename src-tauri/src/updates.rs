@@ -177,6 +177,8 @@ impl Updates {
             return Err(AppError::not_found("Download the update first."));
         };
         drop(pending);
+        // Saved before the installer ends this process.
+        crate::health::reports::note(crate::health::reports::Count::UpdateInstall);
         update.install(package).map_err(|error| {
             tracing::warn!(version = update.version, "update not installed: {error}");
             AppError::io("The installer could not start. Restart OLUZA Shell and try again.")
@@ -204,6 +206,7 @@ fn updater(app: &AppHandle) -> AppResult<Updater> {
 
 /// Asks the release server. An update it reports is held for `download`.
 pub async fn check(app: &AppHandle) -> AppResult<Option<UpdateInfo>> {
+    crate::health::reports::note(crate::health::reports::Count::UpdateCheck);
     let found = updater(app)?.check().await.map_err(|error| {
         tracing::warn!("update check failed: {error}");
         AppError::io("Could not check for updates. Check your connection and try again.")

@@ -509,6 +509,8 @@ export interface HealthNow {
   threads: number;
   interface: HealthInterface;
   tabsTotal: number;
+  /** Every open session, tabs and project commands. */
+  sessions: number;
   /** Largest first. */
   tabs: TabMemory[];
 }
@@ -534,6 +536,24 @@ export interface HealthReport {
   now: HealthNow | null;
   history: HealthPoint[];
   leak: HealthLeak;
+}
+/** One day's report (`health/reports/YYYY-MM-DD.json`), in brief. */
+export interface HealthDay {
+  date: string;
+  uptimeSecs: number;
+  starts: number;
+  appPeak: number;
+  appAverage: number;
+  interfacePeak: number;
+  tabsPeak: number;
+  peakSessions: number;
+  sessionsOpened: number;
+  panics: number;
+  stalls: number;
+  leakWarnings: number;
+  sshDisconnects: number;
+  /** A crash, a stall or a leak warning. */
+  flagged: boolean;
 }
 export interface FreedMemory {
   before: HealthNow;

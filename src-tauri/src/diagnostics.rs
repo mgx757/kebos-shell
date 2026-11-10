@@ -157,6 +157,7 @@ fn install_panic_hook() {
             location,
             "panic: {message}"
         );
+        crate::health::reports::note(crate::health::reports::Count::Panic);
         default(info);
     }));
 }

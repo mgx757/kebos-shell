@@ -391,6 +391,34 @@ async fn export_health_csv(health: State<'_, Arc<health::Health>>, path: String)
         .and_then(|result| result)
 }
 
+/// The daily reports, one row per day, newest first.
+#[tauri::command]
+async fn get_health_reports() -> AppResult<Vec<health::reports::DaySummary>> {
+    tauri::async_runtime::spawn_blocking(|| {
+        health::reports::current().map_or_else(Vec::new, |reports| reports.list())
+    })
+    .await
+    .map_err(|e| AppError::io(e.to_string()))
+}
+
+/// Writes every daily report and the history CSV, as one `.zip`, to the file
+/// chosen in the save dialog.
+#[tauri::command]
+async fn export_health_reports(
+    health: State<'_, Arc<health::Health>>,
+    path: String,
+) -> AppResult<()> {
+    let csv = health.csv();
+    tauri::async_runtime::spawn_blocking(move || {
+        let reports = health::reports::current()
+            .ok_or_else(|| AppError::not_found("The daily reports are not open."))?;
+        output_export::save_zip(&path, &reports.export(&csv))
+    })
+    .await
+    .map_err(|e| AppError::io(e.to_string()))
+    .and_then(|result| result)
+}
+
 #[tauri::command]
 fn clear_health_history(health: State<'_, Arc<health::Health>>) -> AppResult<health::Report> {
     health
@@ -516,6 +544,7 @@ fn log_renderer_fallback(reason: String) {
 /// Records that a terminal's xterm write queue stopped (see `src/watchdog.ts`).
 #[tauri::command]
 fn log_terminal_stall(page_error: Option<String>) {
+    health::reports::note(health::reports::Count::Stall);
     diagnostics::log_terminal_stall(page_error.as_deref());
 }
 
@@ -662,6 +691,14 @@ pub fn run() {
             };
             diagnostics::init(&data);
             diagnostics::log_start();
+            // Open before the sessions are restored, so each is counted.
+            let reports = Arc::new(health::reports::Reports::open(
+                data.join("health").join("reports"),
+                health::reports::local_day,
+                sysinfo::System::kernel_version().unwrap_or_default(),
+                engine::now(),
+            ));
+            health::reports::install(reports.clone());
             tracing::info!(backend = engine::backend_name(), "pseudo console backend");
             let home = std::env::var_os("USERPROFILE")
                 .map(PathBuf::from)
@@ -674,6 +711,7 @@ pub fn run() {
                 // Output reaches the window through attach_output channels only.
                 Arc::new(move |event| match event {
                     EngineEvent::Changed(session) => {
+                        health::reports::note_session(&session.id);
                         let _ = handle.emit_to("main", "session-changed", session);
                     }
                     EngineEvent::Notice(text) => {
@@ -683,9 +721,13 @@ pub fn run() {
                         let _ = handle.emit_to("main", "session-command-state", state);
                     }
                     EngineEvent::Disconnected(event) => {
+                        health::reports::note(health::reports::Count::SshDisconnect);
                         let _ = handle.emit_to("main", "session-disconnected", event);
                     }
                     EngineEvent::Attention(event) => {
+                        if event.kind == engine::AttentionKind::Attention {
+                            health::reports::note(health::reports::Count::Attention);
+                        }
                         toast::attention(&handle, &event);
                         let _ = handle.emit_to("main", "session-attention", event);
                     }
@@ -731,7 +773,9 @@ pub fn run() {
             let health = health::Health::open(&data);
             let handle = app.handle().clone();
             health::start(&state.engine, health.clone(), move |now, growing| {
+                reports.sample(&now, now.sessions);
                 if growing {
+                    reports.count(now.at, health::reports::Count::LeakWarning);
                     toast::memory_growing(&handle);
                 }
                 let _ = handle.emit_to("main", "health", now);
@@ -789,6 +833,8 @@ pub fn run() {
             get_health,
             free_memory,
             export_health_csv,
+            get_health_reports,
+            export_health_reports,
             clear_health_history,
             get_project_history,
             detect_project_commands,

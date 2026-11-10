@@ -22,9 +22,11 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+pub mod reports;
 #[cfg(test)]
 mod tests;
 mod trim;
+mod zip;
 
 pub use trim::Trim;
 
@@ -492,6 +494,8 @@ pub struct Now {
     pub threads: u32,
     pub interface: Interface,
     pub tabs_total: u64,
+    /// Every session open, tabs and project commands.
+    pub sessions: u32,
     /// Largest first.
     pub tabs: Vec<TabMemory>,
 }
@@ -538,7 +542,9 @@ impl Sampler {
                 Role::Other => &mut interface.other,
             } += bytes;
         }
-        for session in engine.list().into_iter().filter(|s| s.project_id.is_none()) {
+        let sessions = engine.list();
+        now.sessions = u32::try_from(sessions.len()).unwrap_or(u32::MAX);
+        for session in sessions.into_iter().filter(|s| s.project_id.is_none()) {
             let Some(pids) = engine
                 .tree_usage(&session.id)
                 .map(|usage| usage.pids)

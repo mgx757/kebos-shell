@@ -2,6 +2,7 @@ import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
   FreedMemory,
+  HealthDay,
   HealthNow,
   HealthReport,
   CommandSuggestion,
@@ -109,6 +110,9 @@ export const api = {
   freeMemory: () => call<FreedMemory>('free_memory'),
   exportHealthCsv: (path: string) => call<void>('export_health_csv', { path }),
   clearHealthHistory: () => call<HealthReport>('clear_health_history'),
+  getHealthReports: () => call<HealthDay[]>('get_health_reports'),
+  exportHealthReports: (path: string) =>
+    call<void>('export_health_reports', { path }),
   write: (id: string, data: string) =>
     call<void>('write_terminal', { id, data }),
   setFocusedSession: (id: string | null) =>

@@ -29,7 +29,21 @@ pub fn save_csv(path: &str, contents: &str) -> AppResult<()> {
     )
 }
 
+/// The Health page's daily reports and history, as one `.zip` file.
+pub fn save_zip(path: &str, contents: &[u8]) -> AppResult<()> {
+    save_bytes(
+        path,
+        contents,
+        &["zip"],
+        "The reports can be saved as a .zip file in a folder on a drive.",
+    )
+}
+
 fn save_text(path: &str, contents: &str, extensions: &[&str], refusal: &str) -> AppResult<()> {
+    save_bytes(path, contents.as_bytes(), extensions, refusal)
+}
+
+fn save_bytes(path: &str, contents: &[u8], extensions: &[&str], refusal: &str) -> AppResult<()> {
     let target = Path::new(path);
     let extension = target
         .extension()
@@ -48,8 +62,7 @@ fn save_text(path: &str, contents: &str, extensions: &[&str], refusal: &str) -> 
     if target.is_dir() {
         return Err(AppError::invalid("Choose a file name, not a folder."));
     }
-    fs::write(target, contents.as_bytes())
-        .map_err(|e| AppError::io(format!("Cannot save the output: {e}")))
+    fs::write(target, contents).map_err(|e| AppError::io(format!("Cannot save the output: {e}")))
 }
 
 #[cfg(test)]

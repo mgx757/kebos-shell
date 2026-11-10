@@ -1,10 +1,17 @@
 import { useEffect, useMemo, useState, type PointerEvent } from 'react';
 import { save } from '@tauri-apps/plugin-dialog';
-import { Download, Eraser, Gauge } from 'lucide-react';
+import {
+  AlertTriangle,
+  Archive,
+  Download,
+  Eraser,
+  Gauge,
+} from 'lucide-react';
 import { api, desktop, errorMessage, onHealth } from '../api';
 import {
   formatMemory,
   type FreedMemory,
+  type HealthDay,
   type HealthPoint,
   type HealthReport,
 } from '../types';
@@ -134,6 +141,115 @@ function MemoryChart({
         <span>{at(end)}</span>
       </div>
     </div>
+  );
+}
+
+/** Seconds as `5 h 12 min`. */
+function formatUptime(seconds: number) {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  return hours
+    ? t('health.hoursMinutes', { hours, minutes })
+    : t('health.minutes', { minutes });
+}
+
+/** One row per day from `health/reports`, newest first. */
+function DailyReports() {
+  const [days, setDays] = useState<HealthDay[] | null>(null);
+
+  useEffect(() => {
+    if (!desktop) return;
+    const load = () =>
+      void api.getHealthReports().then(setDays, () => undefined);
+    load();
+    return onHealth(load);
+  }, []);
+
+  async function exportAll() {
+    try {
+      const path = await save({
+        title: t('health.exportReports'),
+        defaultPath: `oluza-shell-reports-${new Date().toISOString().slice(0, 10)}.zip`,
+        filters: [{ name: t('health.zipFilter'), extensions: ['zip'] }],
+      });
+      if (!path) return;
+      await api.exportHealthReports(path);
+      workspace.notify(t('health.reportsExported'));
+    } catch (error) {
+      workspace.notify(errorMessage(error), true);
+    }
+  }
+
+  return (
+    <section className="settings-block">
+      <div className="health-chart-head">
+        <h2 className="block-title">{t('health.reports')}</h2>
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={!desktop || !days?.length}
+          onClick={() => void exportAll()}
+        >
+          <Archive size={16} />
+          {t('health.exportReports')}
+        </button>
+      </div>
+      <p className="health-note">{t('health.reportsIntro')}</p>
+      {days?.length ? (
+        <div className="table-card">
+          <table className="session-table health-reports">
+            <thead>
+              <tr>
+                <th>{t('health.reportDay')}</th>
+                <th>{t('health.uptime')}</th>
+                <th>{t('health.starts')}</th>
+                <th>{t('health.appPeak')}</th>
+                <th>{t('health.interfacePeak')}</th>
+                <th>{t('health.sessions')}</th>
+                <th>{t('health.problems')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {days.map((day) => (
+                <tr key={day.date}>
+                  <td dir="ltr">{day.date}</td>
+                  <td>{formatUptime(day.uptimeSecs)}</td>
+                  <td>{day.starts}</td>
+                  <td dir="ltr">{formatMemory(day.appPeak)}</td>
+                  <td dir="ltr">{formatMemory(day.interfacePeak)}</td>
+                  <td>
+                    {t('health.sessionCounts', {
+                      peak: day.peakSessions,
+                      opened: day.sessionsOpened,
+                    })}
+                  </td>
+                  <td>
+                    {day.flagged ? (
+                      <span className="health-flag">
+                        <AlertTriangle
+                          size={14}
+                          role="img"
+                          aria-label={t('health.flagged')}
+                        />
+                        {t('health.problemCounts', {
+                          panics: day.panics,
+                          stalls: day.stalls,
+                          leaks: day.leakWarnings,
+                        })}
+                      </span>
+                    ) : (
+                      t('health.noProblems')
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="health-empty">{t('health.noReports')}</p>
+      )}
+    </section>
   );
 }
 
@@ -375,6 +491,8 @@ export default function HealthPage() {
             <p className="health-empty">{t('health.noTabs')}</p>
           )}
         </section>
+
+        <DailyReports />
       </div>
     </div>
   );
