@@ -1923,9 +1923,10 @@ kbd {
   background: transparent;
 }
 .segmented.compact button {
-  width: 30px;
+  white-space: nowrap;
+  min-width: 30px;
   height: 24px;
-  padding: 0;
+  padding: 0 8px;
 }
 
 .badge {

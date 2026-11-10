@@ -1,7 +1,7 @@
 // Native integration smoke test. Connects Playwright to our own WebView2 process.
 // No mock IPC, simulated terminals, or user project data are used.
 import { chromium } from '@playwright/test';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -1289,6 +1289,53 @@ try {
     saveOutput: 'Save output…',
     userError: "Use letters, digits, . _ - only, and don't start with -.",
   });
+  // Health page: three non-zero numbers, the Reports list, and the export
+  // (the native save dialog can't be driven, so the command is called with a
+  // path; the archive must hold at least one .json).
+  async function healthPass(page, tag, text) {
+    await page
+      .getByRole('navigation', { name: text.nav, exact: true })
+      .getByRole('button', { name: text.health, exact: true })
+      .click();
+    await waitFor(
+      () =>
+        page.evaluate(() => {
+          const nums = [
+            ...document.querySelectorAll('.health-figure strong'),
+          ].map((el) => parseFloat(el.textContent.replace(/[^\d.]/g, '')));
+          return nums.length === 3 && nums.every((n) => n > 0);
+        }),
+      `${tag}: Health shows three non-zero numbers`,
+      120000,
+    );
+    checks.push(
+      `${tag}: the Health page opens and shows three non-zero numbers`,
+    );
+    await page.locator('table.health-reports tbody tr').first().waitFor({
+      timeout: 120000,
+    });
+    checks.push(`${tag}: the Reports list renders`);
+    await page.screenshot({ path: path.join(result, `health-${tag}.png`) });
+    const zip = path.join(result, `reports-${tag}.zip`);
+    await page.getByRole('button', { name: text.exportReports }).waitFor();
+    await ipc(page, 'export_health_reports', { path: zip });
+    const listing = spawnSync(
+      path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32', 'tar.exe'),
+      ['-tf', zip],
+      { encoding: 'utf8' },
+    );
+    assert.equal(listing.status, 0, `tar could not read ${zip}`);
+    assert.ok(
+      listing.stdout.split(/\r?\n/).some((name) => name.endsWith('.json')),
+      'the reports archive holds a .json',
+    );
+    checks.push(`${tag}: Export all reports writes a .zip with a .json inside`);
+  }
+  await healthPass(page, 'en', {
+    nav: 'Main navigation',
+    health: 'Health & memory',
+    exportReports: 'Export all reports',
+  });
   // Arabic pass: relaunch with the language forced to Arabic (the English
   // override would win over the setting), then check dir="rtl", a translated
   // rail label, and that a terminal path stays left-to-right.
@@ -1355,7 +1402,12 @@ try {
   await new Promise((r) => setTimeout(r, 1500));
   await closeGracefully(page);
   page = await launch();
-  await restoredOutputCheck(page, 'ar', 'OLUZA_KEPT_MARK', 'إخراج مستعاد من');
+  await restoredOutputCheck(
+    page,
+    'ar',
+    'OLUZA_KEPT_MARK',
+    'Restored output from',
+  );
   await hostsPass(page, 'ar', {
     nav: 'التنقل الرئيسي',
     newMenu: 'قائمة الجلسة الجديدة',
@@ -1367,6 +1419,11 @@ try {
     clear: 'مسح عرض الطرفية',
     saveOutput: 'حفظ الإخراج…',
     userError: 'استخدم الحروف والأرقام و . _ - فقط، ولا تبدأ بـ -.',
+  });
+  await healthPass(page, 'ar', {
+    nav: 'التنقل الرئيسي',
+    health: 'الصحة والذاكرة',
+    exportReports: 'تصدير كل التقارير',
   });
   checks.push(
     'Arabic: dir="rtl", translated rail label, terminal path stays LTR',
