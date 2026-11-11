@@ -170,6 +170,18 @@ function TerminalSettings() {
   const { settings, shells } = useWorkspace();
   const [error, setError] = useState<string | null>(null);
   const [directory, setDirectory] = useState(settings.defaultDirectory);
+  // "Another editor" can be chosen before its command is typed; it is saved
+  // once there is a command.
+  const [editorDraft, setEditorDraft] = useState(settings.editorCommand);
+  const [customChosen, setCustomChosen] = useState(
+    settings.openFilesWith === 'custom',
+  );
+  function pickEditor(choice: Settings['openFilesWith']) {
+    setCustomChosen(choice === 'custom');
+    if (choice !== 'custom') save({ openFilesWith: choice });
+    else if (editorDraft.trim())
+      save({ openFilesWith: 'custom', editorCommand: editorDraft.trim() });
+  }
   function save(patch: Partial<Settings>) {
     setError(null);
     workspace.saveSettings(patch).catch((e) => setError(errorMessage(e)));
@@ -475,6 +487,66 @@ function TerminalSettings() {
             label={t('settings.terminal.commandBlocks')}
             checked={settings.commandBlocks}
             onChange={(commandBlocks) => save({ commandBlocks })}
+          />
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>
+              <label htmlFor="setting-open-files">
+                {t('settings.terminal.openFilesWith')}
+              </label>
+            </h3>
+            <p>{t('settings.terminal.openFilesWithNote')}</p>
+          </div>
+          <select
+            id="setting-open-files"
+            className="setting-select"
+            value={customChosen ? 'custom' : settings.openFilesWith}
+            onChange={(event) =>
+              pickEditor(event.target.value as Settings['openFilesWith'])
+            }
+          >
+            <option value="vscode">{t('settings.terminal.openVscode')}</option>
+            <option value="custom">{t('settings.terminal.openCustom')}</option>
+            <option value="system">{t('settings.terminal.openSystem')}</option>
+          </select>
+        </div>
+        {customChosen ? (
+          <div className="settings-row settings-control">
+            <div>
+              <h3>
+                <label htmlFor="setting-editor-command">
+                  {t('settings.terminal.editorCommand')}
+                </label>
+              </h3>
+            </div>
+            <input
+              id="setting-editor-command"
+              className="setting-select mono"
+              dir="ltr"
+              spellCheck={false}
+              value={editorDraft}
+              placeholder={t('settings.terminal.editorCommandPlaceholder')}
+              onChange={(event) => setEditorDraft(event.target.value)}
+              onBlur={() => {
+                if (editorDraft.trim() && editorDraft.trim() !== settings.editorCommand)
+                  save({
+                    openFilesWith: 'custom',
+                    editorCommand: editorDraft.trim(),
+                  });
+              }}
+            />
+          </div>
+        ) : null}
+        <div className="settings-row settings-control">
+          <div>
+            <h3>{t('settings.terminal.showGitBranch')}</h3>
+            <p>{t('settings.terminal.showGitBranchNote')}</p>
+          </div>
+          <Switch
+            label={t('settings.terminal.showGitBranch')}
+            checked={settings.showGitBranch}
+            onChange={(showGitBranch) => save({ showGitBranch })}
           />
         </div>
       </div>

@@ -7,6 +7,7 @@ import { useWorkspace, workspace } from '../workspace';
 import { RenameInput, SessionMenu } from './RenameInput';
 import { ShellIcon } from './ui';
 import { useTabDot } from '../useTabDot';
+import { shortBranch, useGitBranch } from '../useGitBranch';
 import { exportOutput } from '../exportOutput';
 import { t } from '../i18n';
 
@@ -25,6 +26,7 @@ export default function SessionTab({
 }) {
   const { renaming: target, hosts } = useWorkspace();
   const { dot, label } = useTabDot(session);
+  const git = useGitBranch(session, selected || inView);
   const tint = isSsh(session.shell)
     ? hosts.find((h) => h.id === hostIdOf(session.shell))?.groupColor
     : undefined;
@@ -103,6 +105,25 @@ export default function SessionTab({
       ) : (
         <bdi className="tab-name">{session.name}</bdi>
       )}
+      {git && !renaming ? (
+        <span
+          className="tab-branch"
+          dir="ltr"
+          title={`${t(git.detached ? 'tab.detachedTitle' : 'tab.branchTitle', {
+            branch: git.branch,
+            folder: git.root,
+          })}${git.dirty ? ` · ${t('tab.uncommitted')}` : ''}`}
+        >
+          {shortBranch(git.branch)}
+          {git.dirty ? (
+            <i
+              className="tab-branch-dot"
+              role="img"
+              aria-label={t('tab.uncommitted')}
+            />
+          ) : null}
+        </span>
+      ) : null}
       {session.permission !== 'user' ? (
         <Shield size={12} className="tab-shield" aria-hidden="true" />
       ) : null}

@@ -226,6 +226,35 @@ export function noticeText(notice: Notice) {
     .join(t('notices.separator'));
 }
 
+/** The Git branch of a session's folder. */
+export interface BranchInfo {
+  branch: string;
+  detached: boolean;
+  root: string;
+  /** Uncommitted changes; null when not asked for or unknown. */
+  dirty: boolean | null;
+}
+
+export type PortRefusal = 'system' | 'service' | 'access_denied' | 'this_app';
+
+/** One listening TCP port, from `list_ports`. */
+export interface PortRow {
+  port: number;
+  pid: number;
+  process: string | null;
+  sessionId: string | null;
+  projectId: string | null;
+  refusal: PortRefusal | null;
+}
+
+/** What stopping a process would end, from `plan_stop_port`. */
+export interface StopPlan {
+  pid: number;
+  process: string | null;
+  children: { pid: number; name: string }[];
+  refusal: PortRefusal | null;
+}
+
 export interface AppInfo {
   version: string;
   storagePath: string;
@@ -284,6 +313,12 @@ export interface Settings {
   reduceMemoryWhileMinimized: boolean;
   /** Each command and its output form a block with a gutter and a toolbar. */
   commandBlocks: boolean;
+  /** What a file link in terminal output opens. */
+  openFilesWith: 'vscode' | 'custom' | 'system';
+  /** The editor program for `custom`. */
+  editorCommand: string;
+  /** Tabs show the Git branch of the session's folder. */
+  showGitBranch: boolean;
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
@@ -319,6 +354,9 @@ export const defaultSettings: Settings = {
   keybindings: {},
   reduceMemoryWhileMinimized: true,
   commandBlocks: true,
+  openFilesWith: 'vscode',
+  editorCommand: '',
+  showGitBranch: true,
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */

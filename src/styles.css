@@ -3823,3 +3823,61 @@ kbd,
 .health-tab-link:hover {
   text-decoration: underline;
 }
+
+/* Git branch on a tab: muted, cut short, with a dot for uncommitted changes. */
+.tab-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  max-width: 110px;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--paper-3, var(--paper));
+  opacity: 0.65;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+.tab-branch-dot {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--amber, currentColor);
+}
+
+/* Ports (Health page) and the stop-process dialog. */
+.ports-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.ports-table th,
+.ports-table td {
+  padding: 7px 10px;
+  text-align: start;
+  border-bottom: 1px solid var(--line-2);
+  font-size: 13px;
+}
+.ports-table .num {
+  font-family: var(--font-mono);
+}
+.ports-refused {
+  opacity: 0.55;
+}
+.stop-children {
+  margin: 8px 0 0;
+  padding-inline-start: 18px;
+  max-height: 160px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+.toast-action {
+  margin-inline-start: 4px;
+}
+.block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}

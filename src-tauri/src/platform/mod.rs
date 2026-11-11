@@ -115,6 +115,42 @@ pub fn open_url(url: &str) -> AppResult<()> {
 }
 
 /// Clears a file's read-only attribute, so it can be written again.
+/// A command that runs without a console window, at below-normal priority.
+pub fn low_priority_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    imp::low_priority_command(program)
+}
+
+/// Whether this user may end a process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProcessAccess {
+    Allowed,
+    /// Another user's process, or an elevated or protected one.
+    Denied,
+    Gone,
+}
+
+/// What can be told about a process before ending it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProcessProbe {
+    /// The Windows session it runs in; 0 is where services run.
+    pub session: Option<u32>,
+    pub access: ProcessAccess,
+}
+
+pub fn process_probe(pid: u32) -> ProcessProbe {
+    imp::process_probe(pid)
+}
+
+/// Opens a file with its default program. Callers keep program files out.
+pub fn open_path(path: &Path) -> AppResult<()> {
+    imp::open_path(path)
+}
+
+/// Selects a file in the file manager without opening it.
+pub fn reveal_path(path: &Path) -> AppResult<()> {
+    imp::reveal_path(path)
+}
+
 pub fn make_writable(path: &Path) -> io::Result<()> {
     imp::make_writable(path)
 }

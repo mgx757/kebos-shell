@@ -50,6 +50,7 @@ import {
   StripeMeter,
 } from './components/ui';
 import { formatMemory, keptRunning } from './types';
+import { FreePortDialog, StopPortDialog } from './components/FreePort';
 import { t, useLanguage } from './i18n';
 import { applyTheme } from './theme';
 import { hintKeys, keysFor, matchesAction } from './keybindings';
@@ -634,11 +635,26 @@ export default function App() {
             <CheckCircle2 size={17} />
           )}
           <span>{state.toast.message}</span>
+          {state.toast.action ? (
+            <button
+              type="button"
+              className="button button-secondary toast-action"
+              onClick={() => {
+                const action = state.toast?.action;
+                workspace.dismissToast();
+                action?.run();
+              }}
+            >
+              {state.toast.action.label}
+            </button>
+          ) : null}
           <IconButton label={t('app.dismiss')} onClick={workspace.dismissToast}>
             <X size={14} />
           </IconButton>
         </div>
       ) : null}
+      <StopPortDialog />
+      <FreePortDialog />
       {state.pinChoice ? (
         <Modal
           title={t('pinned.busyTitle')}

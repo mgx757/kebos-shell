@@ -28,6 +28,9 @@ import type {
   StackStatus,
   CommandStateEvent,
   UpdateInfo,
+  BranchInfo,
+  PortRow,
+  StopPlan,
   Notice,
   Host,
   HostInput,
@@ -147,6 +150,21 @@ export const api = {
   logTerminalStall: (pageError: string | null) =>
     call<void>('log_terminal_stall', { pageError }),
   openUrl: (url: string) => call<void>('open_url', { url }),
+  /** The file a reference names, or null when it is not a real local file. */
+  checkFileLink: (reference: string, cwd: string | null) =>
+    call<{ path: string } | null>('check_file_link', { reference, cwd }),
+  openFileLink: (
+    reference: string,
+    cwd: string | null,
+    line: number | null,
+    col: number | null,
+  ) => call<void>('open_file_link', { reference, cwd, line, col }),
+  gitBranch: (directory: string, withDirty: boolean) =>
+    call<BranchInfo | null>('git_branch', { directory, withDirty }),
+  listPorts: () => call<PortRow[]>('list_ports'),
+  planStopPort: (pid: number) => call<StopPlan>('plan_stop_port', { pid }),
+  stopPortProcess: (pid: number, port: number) =>
+    call<void>('stop_port_process', { pid, port }),
   checkForUpdates: () => call<UpdateInfo | null>('check_for_updates'),
   pendingUpdate: () => call<UpdateInfo | null>('pending_update'),
   lastUpdateCheck: () => call<number | null>('last_update_check'),

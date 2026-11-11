@@ -9,6 +9,7 @@ mod memory;
 mod notify;
 pub mod pipe;
 mod ports;
+mod process_probe;
 pub mod pty;
 mod secrets;
 mod shells;
@@ -90,6 +91,29 @@ pub fn open_url(url: &str) -> AppResult<()> {
     } else {
         Err(AppError::io("Windows could not open this link."))
     }
+}
+
+/// Opens a file with the program Windows has chosen for its type.
+pub fn open_path(path: &Path) -> AppResult<()> {
+    if elevation::open_url(&path.to_string_lossy()) {
+        Ok(())
+    } else {
+        Err(AppError::io("Windows could not open this file."))
+    }
+}
+
+/// Shows a file selected in an Explorer window, without running it.
+pub fn reveal_path(path: &Path) -> AppResult<()> {
+    let explorer = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+        .join("explorer.exe");
+    // Explorer's exit code is not a result; starting it is.
+    Command::new(explorer)
+        .arg(format!("/select,{}", path.display()))
+        .spawn()
+        .map(drop)
+        .map_err(|_| AppError::io("Windows could not show this file."))
 }
 
 /// Clears the read-only attribute. `Permissions::set_readonly(false)` would do
@@ -199,6 +223,16 @@ pub fn background_command(program: impl AsRef<OsStr>) -> Command {
     command.creation_flags(CREATE_NO_WINDOW);
     command
 }
+
+/// Like [`background_command`], and the program yields to what the user is doing.
+pub fn low_priority_command(program: impl AsRef<OsStr>) -> Command {
+    const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+    let mut command = Command::new(program);
+    command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+    command
+}
+
+pub use process_probe::probe as process_probe;
 
 pub fn kill_tree(pid: u32) -> bool {
     matches!(

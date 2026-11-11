@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
-import { WebLinksAddon } from '@xterm/addon-web-links';
 import {
   Check,
   Copy,
@@ -40,6 +39,7 @@ import { enableWebgl } from '../renderer';
 import { createWriteWatchdog, lastPageError } from '../watchdog';
 import { registerTerminal } from '../terminalRegistry';
 import { exportOutput } from '../exportOutput';
+import { linkProvider } from '../smartLinks';
 import { BLOCK_ACTIONS, isAppShortcut, matchesAction } from '../keybindings';
 import type { ActionId } from '../keybindings';
 import { BlockView, registerBlockView } from '../blockView';
@@ -102,6 +102,8 @@ export default function TerminalView({
   // A reconnected SSH tab keeps this terminal and gets a new session id.
   const idRef = useRef(id);
   idRef.current = id;
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
   const bindRef = useRef<((sessionId: string) => () => void) | null>(null);
   const runningRef = useRef(session.status === 'running');
   runningRef.current = session.status === 'running';
@@ -144,13 +146,33 @@ export default function TerminalView({
     term.loadAddon(searchAddon);
     setSearch(searchAddon);
     // Ctrl+click, so that a click in a terminal never leaves the app by accident.
-    term.loadAddon(
-      new WebLinksAddon((event, url) => {
-        if (event.ctrlKey)
-          api.openUrl(url).catch((error) => {
-            workspace.notify(errorMessage(error), true);
-          });
-      }),
+    // URLs open in the browser; file references that exist open in an editor.
+    const failed = (error: unknown) =>
+      workspace.notify(errorMessage(error), true);
+    term.registerLinkProvider(
+      linkProvider(
+        term,
+        {
+          cwd: () => sessionRef.current.cwd ?? sessionRef.current.directory,
+          files: () => !isSsh(sessionRef.current.shell),
+          exists: async (path, cwd) =>
+            (await api.checkFileLink(path, cwd ?? null)) !== null,
+          openUrl: (url) => void api.openUrl(url).catch(failed),
+          openFile: (link) =>
+            void api
+              .openFileLink(
+                link.path,
+                sessionRef.current.cwd ?? sessionRef.current.directory,
+                link.line ?? null,
+                link.col ?? null,
+              )
+              .catch(failed),
+          hint: (text) => {
+            container.title = text ?? '';
+          },
+        },
+        t('terminal.ctrlClickToOpen'),
+      ),
     );
     // Restored output ends with RESTORE_MARK, and ConPTY starts the new shell
     // with ESC[2J. Only that first clear pushes the screen into scrollback, so

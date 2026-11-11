@@ -17,6 +17,7 @@ import {
 } from '../types';
 import { workspace } from '../workspace';
 import { formatDateTime, t } from '../i18n';
+import PortsSection from './PortsSection';
 
 const RANGES = { hour: 3600, day: 86_400, week: 604_800 } as const;
 type Range = keyof typeof RANGES;
@@ -491,6 +492,8 @@ export default function HealthPage() {
             <p className="health-empty">{t('health.noTabs')}</p>
           )}
         </section>
+
+        <PortsSection />
 
         <DailyReports />
       </div>

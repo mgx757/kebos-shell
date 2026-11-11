@@ -112,6 +112,13 @@ function useCommands(): Command[] {
         run: () => void exportOutput(current.id, current.name),
       });
 
+    commands.push({
+      id: 'free-port',
+      label: t('palette.freePort'),
+      group: t('palette.groups.terminal'),
+      run: workspace.openFreePort,
+    });
+
     if (current && settings.commandBlocks)
       commands.push({
         id: 'last-failed',

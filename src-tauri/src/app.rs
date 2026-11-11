@@ -1183,6 +1183,8 @@ impl Host for AppHost {
     }
 }
 
+mod smarts;
+pub use smarts::FileLink;
 mod stacks;
 
 #[cfg(test)]

@@ -17,11 +17,14 @@ mod diagnostics;
 mod engine;
 mod envfile;
 mod error;
+mod free_port;
+mod git_info;
 mod gpu;
 mod health;
 #[cfg(windows)]
 mod history;
 mod i18n;
+mod links;
 mod logs;
 mod models;
 mod monitor;
@@ -555,6 +558,66 @@ async fn open_url(state: AppHandleState<'_>, url: String) -> AppResult<()> {
     blocking("open_url", state, move |_| security::open_url(&url)).await
 }
 
+/// Whether `reference` names a file that exists on a local drive; the answer is
+/// what lets the terminal underline it as a link.
+#[tauri::command]
+async fn check_file_link(
+    state: AppHandleState<'_>,
+    reference: String,
+    cwd: Option<String>,
+) -> AppResult<Option<app::FileLink>> {
+    blocking("check_file_link", state, move |s| {
+        Ok(s.check_file_link(&reference, cwd.as_deref()))
+    })
+    .await
+}
+
+/// Opens a file link with the editor the settings name; programs and scripts
+/// are shown in Explorer instead.
+#[tauri::command]
+async fn open_file_link(
+    state: AppHandleState<'_>,
+    reference: String,
+    cwd: Option<String>,
+    line: Option<u32>,
+    col: Option<u32>,
+) -> AppResult<()> {
+    blocking("open_file_link", state, move |s| {
+        s.open_file_link(&reference, cwd.as_deref(), line, col)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_branch(
+    state: AppHandleState<'_>,
+    directory: String,
+    with_dirty: bool,
+) -> AppResult<Option<git_info::BranchInfo>> {
+    blocking("git_branch", state, move |s| {
+        Ok(s.git_branch(&directory, with_dirty))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn list_ports(state: AppHandleState<'_>) -> AppResult<Vec<free_port::PortRow>> {
+    blocking("list_ports", state, |s| s.list_ports()).await
+}
+
+#[tauri::command]
+async fn plan_stop_port(state: AppHandleState<'_>, pid: u32) -> AppResult<free_port::StopPlan> {
+    blocking("plan_stop_port", state, move |s| Ok(s.plan_stop_port(pid))).await
+}
+
+#[tauri::command]
+async fn stop_port_process(state: AppHandleState<'_>, pid: u32, port: u16) -> AppResult<()> {
+    blocking("stop_port_process", state, move |s| {
+        s.stop_port_process(pid, port)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn start_project(state: AppHandleState<'_>, id: String) -> AppResult<SessionInfo> {
     blocking("start_project", state, move |s| s.start_project(&id)).await
@@ -857,6 +920,12 @@ pub fn run() {
             log_renderer_fallback,
             log_terminal_stall,
             open_url,
+            check_file_link,
+            open_file_link,
+            git_branch,
+            list_ports,
+            plan_stop_port,
+            stop_port_process,
             check_for_updates,
             pending_update,
             last_update_check,

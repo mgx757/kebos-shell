@@ -241,7 +241,26 @@ pub fn background_command(program: impl AsRef<OsStr>) -> Command {
     Command::new(program)
 }
 
+pub fn low_priority_command(program: impl AsRef<OsStr>) -> Command {
+    Command::new(program)
+}
+
+pub fn process_probe(_pid: u32) -> super::ProcessProbe {
+    super::ProcessProbe {
+        session: None,
+        access: super::ProcessAccess::Gone,
+    }
+}
+
 pub fn open_url(_url: &str) -> AppResult<()> {
+    Err(AppError::unsupported_platform())
+}
+
+pub fn open_path(_path: &Path) -> AppResult<()> {
+    Err(AppError::unsupported_platform())
+}
+
+pub fn reveal_path(_path: &Path) -> AppResult<()> {
     Err(AppError::unsupported_platform())
 }
 

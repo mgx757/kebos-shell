@@ -23,6 +23,7 @@ import type {
   Host,
   HostInput,
   ImportedHost,
+  StopPlan,
 } from './types';
 import { playChime } from './chime';
 import {
@@ -72,7 +73,21 @@ interface WorkspaceState {
   /** The session being renamed inline, and where its field is. */
   renaming: { id: string; where: 'tab' } | null;
   busyProjects: string[];
-  toast: { message: string; error: boolean } | null;
+  toast: {
+    message: string;
+    error: boolean;
+    /** A button on the toast, such as "Stop it". */
+    action?: { label: string; run: () => void };
+  } | null;
+  /** The confirmation for stopping the process that holds a port. */
+  stopPort: {
+    pid: number;
+    port: number;
+    plan: StopPlan | null;
+    busy: boolean;
+  } | null;
+  /** The "Free a port…" box is open. */
+  freePort: boolean;
   /** A newer release the last check found. */
   update: UpdateInfo | null;
   /** The version whose banner was dismissed with Later, until the next start. */
@@ -215,6 +230,8 @@ let state: WorkspaceState = {
   renaming: null,
   busyProjects: [],
   toast: null,
+  stopPort: null,
+  freePort: false,
   update: null,
   dismissedUpdate: null,
   updateRequested: false,
@@ -481,7 +498,21 @@ export const workspace = {
           scanned = true;
           update({ shells });
         },
-        (notice) => workspace.notify(noticeText(notice), true),
+        (notice) => {
+          // Only a process that may be stopped gets the button; the dialog
+          // explains any refusal.
+          const first = notice.holders[0];
+          workspace.notify(
+            noticeText(notice),
+            true,
+            first
+              ? {
+                  label: t('ports.stopIt'),
+                  run: () => void workspace.askStopPort(first.pid, first.port),
+                }
+              : undefined,
+          );
+        },
         () => update({ page: 'projects' }),
         announceUpdate,
         (usage) => {
@@ -961,9 +992,13 @@ export const workspace = {
       update({ busyStacks: state.busyStacks.filter((s) => s !== id) });
     }
   },
-  notify(text: string, error = false) {
+  notify(
+    text: string,
+    error = false,
+    action?: { label: string; run: () => void },
+  ) {
     clearTimeout(toastTimeout);
-    update({ toast: { message: text, error } });
+    update({ toast: { message: text, error, action } });
     toastTimeout = setTimeout(
       () => update({ toast: null }),
       error ? 9000 : 4000,
@@ -971,6 +1006,45 @@ export const workspace = {
   },
   dismissToast() {
     update({ toast: null });
+  },
+  /** Opens the confirmation for stopping what holds `port` (process `pid`). */
+  async askStopPort(pid: number, port: number) {
+    update({ stopPort: { pid, port, plan: null, busy: false }, freePort: false });
+    try {
+      const plan = await api.planStopPort(pid);
+      if (state.stopPort?.pid === pid)
+        update({ stopPort: { pid, port, plan, busy: false } });
+    } catch (error) {
+      update({ stopPort: null });
+      workspace.notify(message(error), true);
+    }
+  },
+  cancelStopPort() {
+    update({ stopPort: null });
+  },
+  async confirmStopPort() {
+    const asked = state.stopPort;
+    if (!asked?.plan || asked.busy || asked.plan.refusal) return;
+    update({ stopPort: { ...asked, busy: true } });
+    try {
+      await api.stopPortProcess(asked.pid, asked.port);
+      update({ stopPort: null });
+      workspace.notify(
+        t('ports.stopped', {
+          port: asked.port,
+          process: asked.plan.process ?? t('ports.unknownProcess'),
+        }),
+      );
+    } catch (error) {
+      update({ stopPort: null });
+      workspace.notify(message(error), true);
+    }
+  },
+  openFreePort() {
+    update({ freePort: true });
+  },
+  closeFreePort() {
+    update({ freePort: false });
   },
 };
 

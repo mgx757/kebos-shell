@@ -42,7 +42,9 @@ use std::{
 /// files load with none, so every action keeps its default keys.
 /// Version 19 added `reduceMemoryWhileMinimized`; older files load with it on.
 /// Version 20 added `commandBlocks`; older files load with it on.
-pub const SCHEMA_VERSION: u32 = 20;
+/// Version 21 added `openFilesWith`, `editorCommand` and `showGitBranch`; older
+/// files load with VS Code, no command and the branch shown.
+pub const SCHEMA_VERSION: u32 = 21;
 
 /// Most changed shortcuts a file may hold, and the longest id or key text.
 const MAX_KEYBINDINGS: usize = 64;
@@ -182,6 +184,19 @@ pub struct Settings {
     /// Each command and its output form a block, with a gutter and a toolbar.
     #[serde(default = "turned_on")]
     pub command_blocks: bool,
+    /// What a file link in terminal output opens: `vscode`, `custom` or `system`.
+    #[serde(default = "vscode")]
+    pub open_files_with: String,
+    /// The editor program for `custom`; the file argument follows it.
+    #[serde(default)]
+    pub editor_command: String,
+    /// Tabs show the Git branch of the session's folder.
+    #[serde(default = "turned_on")]
+    pub show_git_branch: bool,
+}
+
+fn vscode() -> String {
+    "vscode".into()
 }
 
 fn amber() -> String {
@@ -227,6 +242,9 @@ impl Default for Settings {
             keybindings: BTreeMap::new(),
             reduce_memory_while_minimized: true,
             command_blocks: true,
+            open_files_with: vscode(),
+            editor_command: String::new(),
+            show_git_branch: true,
         }
     }
 }
@@ -250,6 +268,20 @@ fn validate_values(settings: &Settings) -> AppResult<()> {
     }
     if let Some(scheme) = &settings.custom_scheme {
         validate_scheme(scheme)?;
+    }
+    if !["vscode", "custom", "system"].contains(&settings.open_files_with.as_str()) {
+        return Err(AppError::invalid("Unknown way to open files."));
+    }
+    let editor = settings.editor_command.as_str();
+    if editor.len() > 260
+        || editor
+            .chars()
+            .any(|c| c.is_control() || "\"<>|&^%".contains(c))
+    {
+        return Err(AppError::invalid("The editor command is not valid."));
+    }
+    if settings.open_files_with == "custom" && editor.trim().is_empty() {
+        return Err(AppError::invalid("Enter the editor command."));
     }
     if !is_hex_colour(&settings.prompt_colour) {
         return Err(AppError::invalid("The prompt colour must be #rrggbb."));
@@ -456,7 +488,10 @@ mod tests {
                 "keepOutput": true,
                 "keybindings": {},
                 "reduceMemoryWhileMinimized": true,
-                "commandBlocks": true
+                "commandBlocks": true,
+                "openFilesWith": "vscode",
+                "editorCommand": "",
+                "showGitBranch": true
             })
         );
         assert!(!file.exists());
@@ -498,6 +533,9 @@ mod tests {
                 keybindings: BTreeMap::from([("search.all".to_string(), "Ctrl+Alt+K".to_string())]),
                 reduce_memory_while_minimized: false,
                 command_blocks: false,
+                open_files_with: "system".into(),
+                editor_command: String::new(),
+                show_git_branch: false,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -738,6 +776,45 @@ mod tests {
     }
 
     #[test]
+    fn a_version_20_file_loads_with_vscode_and_the_branch_shown() {
+        let root = folder();
+        let path = root.join("settings.json");
+        let old = r#"{"schemaVersion":20,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"commandBlocks":false}}"#;
+        fs::write(&path, old).unwrap();
+        let mut store = SettingsStore::open(path.clone());
+        assert!(store.load_error.is_none());
+        let s = store.settings.clone();
+        assert!(s.open_files_with == "vscode" && s.show_git_branch && !s.command_blocks);
+        assert!(s.editor_command.is_empty());
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        let mut changed = s;
+        changed.show_git_branch = false;
+        changed.open_files_with = "custom".into();
+        changed.editor_command = "notepad++".into();
+        store.save(changed).unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("\"schemaVersion\": 21"));
+        let reopened = SettingsStore::open(path).settings;
+        assert!(!reopened.show_git_branch && reopened.editor_command == "notepad++");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn editor_settings_reject_shell_characters_and_an_empty_custom_command() {
+        let mut s = Settings {
+            open_files_with: "custom".into(),
+            ..Settings::default()
+        };
+        assert!(validate_values(&s).is_err());
+        s.editor_command = "code & calc".into();
+        assert!(validate_values(&s).is_err());
+        s.editor_command = "notepad++".into();
+        assert!(validate_values(&s).is_ok());
+        s.open_files_with = "other".into();
+        assert!(validate_values(&s).is_err());
+    }
+
+    #[test]
     fn a_version_19_file_loads_with_command_blocks_on() {
         let root = folder();
         let path = root.join("settings.json");
@@ -752,7 +829,7 @@ mod tests {
         changed.command_blocks = false;
         store.save(changed).unwrap();
         let saved = fs::read_to_string(&path).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 20"));
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         assert!(!SettingsStore::open(path).settings.command_blocks);
         fs::remove_dir_all(root).unwrap();
     }
