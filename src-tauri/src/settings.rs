@@ -41,7 +41,8 @@ use std::{
 /// Version 18 added `keybindings`, only the shortcuts the user changed; older
 /// files load with none, so every action keeps its default keys.
 /// Version 19 added `reduceMemoryWhileMinimized`; older files load with it on.
-pub const SCHEMA_VERSION: u32 = 19;
+/// Version 20 added `commandBlocks`; older files load with it on.
+pub const SCHEMA_VERSION: u32 = 20;
 
 /// Most changed shortcuts a file may hold, and the longest id or key text.
 const MAX_KEYBINDINGS: usize = 64;
@@ -178,6 +179,9 @@ pub struct Settings {
     /// WebView2 is asked to use less memory after two minutes minimized or hidden.
     #[serde(default = "turned_on")]
     pub reduce_memory_while_minimized: bool,
+    /// Each command and its output form a block, with a gutter and a toolbar.
+    #[serde(default = "turned_on")]
+    pub command_blocks: bool,
 }
 
 fn amber() -> String {
@@ -222,6 +226,7 @@ impl Default for Settings {
             keep_output: true,
             keybindings: BTreeMap::new(),
             reduce_memory_while_minimized: true,
+            command_blocks: true,
         }
     }
 }
@@ -450,7 +455,8 @@ mod tests {
                 "doneSound": true,
                 "keepOutput": true,
                 "keybindings": {},
-                "reduceMemoryWhileMinimized": true
+                "reduceMemoryWhileMinimized": true,
+                "commandBlocks": true
             })
         );
         assert!(!file.exists());
@@ -491,6 +497,7 @@ mod tests {
                 keep_output: false,
                 keybindings: BTreeMap::from([("search.all".to_string(), "Ctrl+Alt+K".to_string())]),
                 reduce_memory_while_minimized: false,
+                command_blocks: false,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -731,6 +738,26 @@ mod tests {
     }
 
     #[test]
+    fn a_version_19_file_loads_with_command_blocks_on() {
+        let root = folder();
+        let path = root.join("settings.json");
+        let old = r#"{"schemaVersion":19,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"reduceMemoryWhileMinimized":false}}"#;
+        fs::write(&path, old).unwrap();
+        let mut store = SettingsStore::open(path.clone());
+        assert!(store.load_error.is_none());
+        let s = store.settings.clone();
+        assert!(s.command_blocks && !s.reduce_memory_while_minimized);
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        let mut changed = s;
+        changed.command_blocks = false;
+        store.save(changed).unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("\"schemaVersion\": 20"));
+        assert!(!SettingsStore::open(path).settings.command_blocks);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn a_version_18_file_loads_with_memory_reduced_while_minimized() {
         let root = folder();
         let path = root.join("settings.json");
@@ -746,7 +773,7 @@ mod tests {
         changed.reduce_memory_while_minimized = false;
         store.save(changed).unwrap();
         let saved = fs::read_to_string(&path).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 19"));
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         assert!(
             !SettingsStore::open(path)
                 .settings

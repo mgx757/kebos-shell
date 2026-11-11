@@ -282,6 +282,8 @@ export interface Settings {
   keybindings: Record<string, string>;
   /** WebView2 uses less memory after two minutes minimized or hidden. */
   reduceMemoryWhileMinimized: boolean;
+  /** Each command and its output form a block with a gutter and a toolbar. */
+  commandBlocks: boolean;
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
@@ -316,6 +318,7 @@ export const defaultSettings: Settings = {
   keepOutput: true,
   keybindings: {},
   reduceMemoryWhileMinimized: true,
+  commandBlocks: true,
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */
@@ -480,7 +483,8 @@ export const shellChoices = (
 const ltr = (text: string) => `⁦${text}⁩`;
 
 export const formatMemory = (bytes: number) => {
-  if (!Number.isFinite(bytes) || bytes <= 0) return ltr(t('units.mb', { value: 0 }));
+  if (!Number.isFinite(bytes) || bytes <= 0)
+    return ltr(t('units.mb', { value: 0 }));
   return ltr(
     bytes >= 1024 ** 3
       ? t('units.gb', { value: (bytes / 1024 ** 3).toFixed(1) })

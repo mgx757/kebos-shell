@@ -10,6 +10,7 @@ import { groupCount } from '../groups';
 import { workspace, useWorkspace } from '../workspace';
 import { Kbd, Modal } from './ui';
 import { exportOutput } from '../exportOutput';
+import { blockViewOf } from '../blockView';
 import { hintKeys, keysFor } from '../keybindings';
 import { t, useLanguage } from '../i18n';
 
@@ -109,6 +110,17 @@ function useCommands(): Command[] {
         label: t('palette.saveOutput'),
         group: t('palette.groups.terminal'),
         run: () => void exportOutput(current.id, current.name),
+      });
+
+    if (current && settings.commandBlocks)
+      commands.push({
+        id: 'last-failed',
+        label: t('palette.lastFailed'),
+        group: t('palette.groups.terminal'),
+        run: () => {
+          if (!blockViewOf(current.id)?.jumpToLastFailed())
+            workspace.notify(t('blocks.noFailed'));
+        },
       });
 
     if (!shellChoices(shells).length || isSsh(settings.defaultShell)) {

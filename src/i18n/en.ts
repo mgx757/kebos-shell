@@ -229,6 +229,9 @@ export const en = {
       zoomIn: 'Zoom in',
       zoomOut: 'Zoom out',
       zoomReset: 'Reset zoom',
+      previousPrompt: 'Jump to previous prompt',
+      nextPrompt: 'Jump to next prompt',
+      selectPreviousBlock: 'Select previous command output',
     },
   },
   search: {
@@ -277,6 +280,7 @@ export const en = {
     search: 'Search terminal',
     searchAll: 'Search all sessions',
     saveOutput: 'Save output…',
+    lastFailed: 'Jump to last failed command',
     settings: 'Open Settings',
     about: 'Open About & Updates',
     project: {
@@ -356,6 +360,25 @@ export const en = {
     processExited: 'Process exited',
     exitedWithCode: 'Process exited with code {code}.',
     unknownCode: 'unknown',
+  },
+  blocks: {
+    toolbar: 'Command block',
+    copyCommand: 'Copy command',
+    copyOutput: 'Copy output',
+    saveOutput: 'Save output…',
+    rerun: 'Rerun',
+    rerunBusy: 'Rerun works when the shell is waiting at an empty prompt.',
+    select: 'Select block',
+    commandCopied: 'Command copied.',
+    outputCopied: 'Output copied.',
+    noOutput: 'This command printed no output.',
+    noFailed: 'No failed command in this tab.',
+    status: {
+      running: 'Running',
+      success: 'Succeeded',
+      failed: 'Failed with exit code {code}',
+      done: 'Finished',
+    },
   },
   containment: {
     label: 'Best-effort cleanup',
@@ -598,6 +621,9 @@ export const en = {
       zoomKeys: 'Zoom the terminal font with Ctrl + / Ctrl − / Ctrl 0',
       zoomKeysNote:
         'Includes Ctrl and the mouse wheel. Off sends the keys to the shell.',
+      commandBlocks: 'Command blocks',
+      commandBlocksNote:
+        'Marks each command and its output with a status bar and a toolbar. Needs command status.',
       terminalUsage: 'Show system usage on the Terminal page',
       terminalUsageNote: 'CPU, RAM and GPU in the status bar.',
       projectsUsage: 'Show usage on the Projects page',

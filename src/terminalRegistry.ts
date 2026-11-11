@@ -20,16 +20,21 @@ export function lineText(term: Terminal, row: number): string {
   return term.buffer.active.getLine(row)?.translateToString(true) ?? '';
 }
 
-/** A session's whole buffer as plain text: wrapped lines are joined again and
+/** A session's whole buffer (or rows `first..last`) as plain text: wrapped lines are joined again and
  * trailing blank lines dropped. */
-export function bufferText(term: Terminal): string {
+export function bufferText(
+  term: Terminal,
+  rows?: readonly [number, number],
+): string {
   const buffer = term.buffer.active;
+  const [first, end] = rows ?? [0, buffer.length - 1];
   const lines: string[] = [];
-  for (let row = 0; row < buffer.length; row++) {
+  for (let row = first; row <= end; row++) {
     const line = buffer.getLine(row);
     if (!line) continue;
     const text = line.translateToString(true);
-    if (line.isWrapped && lines.length) lines[lines.length - 1] += text;
+    if (line.isWrapped && row > first && lines.length)
+      lines[lines.length - 1] += text;
     else lines.push(text);
   }
   while (lines.length && lines[lines.length - 1] === '') lines.pop();
@@ -37,13 +42,17 @@ export function bufferText(term: Terminal): string {
 }
 
 /** A session's whole buffer with its colours and styles, as ANSI sequences. */
-export function bufferAnsi(term: Terminal): string {
+export function bufferAnsi(
+  term: Terminal,
+  rows?: readonly [number, number],
+): string {
   const buffer = term.buffer.active;
+  const [first, end] = rows ?? [0, buffer.length - 1];
   const out: string[] = [];
   const cell = buffer.getNullCell();
   const reset = '\x1b[0m';
   let last = reset;
-  for (let row = 0; row < buffer.length; row++) {
+  for (let row = first; row <= end; row++) {
     const line = buffer.getLine(row);
     if (!line) continue;
     let text = '';
@@ -58,7 +67,8 @@ export function bufferAnsi(term: Terminal): string {
       }
       text += c.getChars() || ' ';
     }
-    if (line.isWrapped && out.length) out[out.length - 1] += text;
+    if (line.isWrapped && row > first && out.length)
+      out[out.length - 1] += text;
     else out.push(text);
   }
   while (out.length && out[out.length - 1] === '') out.pop();

@@ -466,6 +466,17 @@ function TerminalSettings() {
             onChange={(commandStatus) => save({ commandStatus })}
           />
         </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>{t('settings.terminal.commandBlocks')}</h3>
+            <p>{t('settings.terminal.commandBlocksNote')}</p>
+          </div>
+          <Switch
+            label={t('settings.terminal.commandBlocks')}
+            checked={settings.commandBlocks}
+            onChange={(commandBlocks) => save({ commandBlocks })}
+          />
+        </div>
       </div>
       {error ? (
         <div className="inline-error settings-error" role="alert">

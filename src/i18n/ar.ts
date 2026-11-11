@@ -243,6 +243,9 @@ export const ar: Messages = {
       zoomIn: 'تكبير',
       zoomOut: 'تصغير',
       zoomReset: 'إعادة التكبير الافتراضي',
+      previousPrompt: 'الانتقال إلى المحث السابق',
+      nextPrompt: 'الانتقال إلى المحث التالي',
+      selectPreviousBlock: 'تحديد إخراج الأمر السابق',
     },
   },
   search: {
@@ -291,6 +294,7 @@ export const ar: Messages = {
     search: 'بحث في الطرفية',
     searchAll: 'بحث في كل الجلسات',
     saveOutput: 'حفظ الإخراج…',
+    lastFailed: 'الانتقال إلى آخر أمر فشل',
     settings: 'فتح الإعدادات',
     about: 'فتح حول والتحديثات',
     project: {
@@ -369,6 +373,25 @@ export const ar: Messages = {
     processExited: 'انتهت العملية',
     exitedWithCode: 'انتهت العملية برمز الخروج {code}.',
     unknownCode: 'غير معروف',
+  },
+  blocks: {
+    toolbar: 'كتلة الأمر',
+    copyCommand: 'نسخ الأمر',
+    copyOutput: 'نسخ الإخراج',
+    saveOutput: 'حفظ الإخراج…',
+    rerun: 'إعادة التشغيل',
+    rerunBusy: 'تعمل إعادة التشغيل حين تنتظر الصدفة عند محث فارغ.',
+    select: 'تحديد الكتلة',
+    commandCopied: 'تم نسخ الأمر.',
+    outputCopied: 'تم نسخ الإخراج.',
+    noOutput: 'لم يطبع هذا الأمر أي إخراج.',
+    noFailed: 'لا يوجد أمر فاشل في هذا التبويب.',
+    status: {
+      running: 'قيد التشغيل',
+      success: 'نجح',
+      failed: 'فشل برمز الخروج {code}',
+      done: 'انتهى',
+    },
   },
   containment: {
     label: 'تنظيف بأفضل جهد',
@@ -622,6 +645,9 @@ export const ar: Messages = {
       zoomKeys: 'تكبير خط الطرفية بـ Ctrl + / Ctrl − / Ctrl 0',
       zoomKeysNote:
         'يشمل Ctrl مع عجلة الفأرة. عند الإيقاف تُرسل المفاتيح إلى الصدفة.',
+      commandBlocks: 'كتل الأوامر',
+      commandBlocksNote:
+        'يميّز كل أمر وإخراجه بشريط حالة وشريط أدوات. يتطلب حالة الأوامر.',
       terminalUsage: 'إظهار استخدام النظام في صفحة الطرفية',
       terminalUsageNote: 'المعالج والذاكرة وبطاقة الرسوميات في شريط الحالة.',
       projectsUsage: 'إظهار الاستخدام في صفحة المشاريع',

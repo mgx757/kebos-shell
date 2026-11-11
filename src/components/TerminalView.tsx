@@ -11,7 +11,10 @@ import {
   LoaderCircle,
   Plug,
   RotateCcw,
+  RotateCw,
   Save,
+  SquareTerminal,
+  TextSelect,
 } from 'lucide-react';
 import '@xterm/xterm/css/xterm.css';
 import { api, attachOutput, errorMessage } from '../api';
@@ -37,7 +40,10 @@ import { enableWebgl } from '../renderer';
 import { createWriteWatchdog, lastPageError } from '../watchdog';
 import { registerTerminal } from '../terminalRegistry';
 import { exportOutput } from '../exportOutput';
-import { isAppShortcut, matchesAction } from '../keybindings';
+import { BLOCK_ACTIONS, isAppShortcut, matchesAction } from '../keybindings';
+import type { ActionId } from '../keybindings';
+import { BlockView, registerBlockView } from '../blockView';
+import type { BlockToolbar } from '../blockView';
 
 interface Props {
   session: Session;
@@ -69,8 +75,18 @@ export default function TerminalView({
 }: Props) {
   const { settings, searching, disconnects, sshMissing, reconnecting } =
     useWorkspace();
-  const { fontSize, scrollback, terminalScheme, customScheme, gpuRendering } =
-    settings;
+  const {
+    fontSize,
+    scrollback,
+    terminalScheme,
+    customScheme,
+    gpuRendering,
+    commandBlocks,
+  } = settings;
+  const blocksRef = useRef<BlockView | null>(null);
+  const [toolbar, setToolbar] = useState<BlockToolbar | null>(null);
+  // Blocks are for live sessions; Logs and replays have no prompt to rerun at.
+  const withBlocks = !readOnly && replay === undefined;
   const [search, setSearch] = useState<SearchAddon | null>(null);
   // A reset makes a new xterm for the same session; the session keeps running.
   const [generation, setGeneration] = useState(0);
@@ -152,10 +168,28 @@ export default function TerminalView({
       }
       return false;
     });
-    term.open(container);
-    terminalRef.current = term;
     let disposed = false;
     let inputChain = Promise.resolve();
+    const send = (data: string) => {
+      inputChain = inputChain
+        .then(() => api.write(idRef.current, data))
+        .catch((error) => {
+          if (!disposed && runningRef.current)
+            workspace.notify(errorMessage(error), true);
+        });
+    };
+    const blocks = withBlocks
+      ? new BlockView(term, {
+          live: () => runningRef.current,
+          write: send,
+        })
+      : null;
+    term.open(container);
+    terminalRef.current = term;
+    blocks?.attach();
+    blocks?.setEnabled(currentSettings().commandBlocks);
+    blocksRef.current = blocks;
+    const unsubscribe = blocks?.subscribe(setToolbar);
     // Shows the output of one session in this terminal; the terminal itself
     // outlives a reconnect, so the scrollback stays. Returns the unbind.
     const bind = (sessionId: string) => {
@@ -228,12 +262,7 @@ export default function TerminalView({
     if (replay !== undefined) term.write(replay);
     const input = term.onData((data) => {
       if (!runningRef.current) return;
-      inputChain = inputChain
-        .then(() => api.write(idRef.current, data))
-        .catch((error) => {
-          if (!disposed && runningRef.current)
-            workspace.notify(errorMessage(error), true);
-        });
+      send(data);
     });
     let fitFrame = 0,
       resizeTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -325,6 +354,23 @@ export default function TerminalView({
           matchesAction(event, 'zoomReset', keys))
       )
         return true;
+      const blockAction = BLOCK_ACTIONS.find((action) =>
+        matchesAction(event, action, keys),
+      );
+      if (blockAction) {
+        // Full-screen programs and shells without blocks keep these keys.
+        if (
+          !blocks ||
+          !currentSettings().commandBlocks ||
+          term.buffer.active.type !== 'normal'
+        )
+          return true;
+        if (event.type === 'keydown') {
+          event.preventDefault();
+          runBlockAction(blocks, blockAction);
+        }
+        return false;
+      }
       // Every other app shortcut belongs to the app, not to the program here.
       if (isAppShortcut(event, keys)) return false;
       return true;
@@ -341,6 +387,10 @@ export default function TerminalView({
       container.removeEventListener('wheel', wheel);
       disposed = true;
       bindRef.current = null;
+      unsubscribe?.();
+      blocks?.dispose();
+      blocksRef.current = null;
+      setToolbar(null);
       input.dispose();
       resize.dispose();
       observer.disconnect();
@@ -351,13 +401,31 @@ export default function TerminalView({
       setSearch(null);
       term.dispose();
     };
-  }, [readOnly, copy, replay, generation]);
+  }, [readOnly, copy, replay, generation, withBlocks]);
 
   // Search and export read this terminal's buffer by session id.
   useEffect(() => {
     if (readOnly || replay !== undefined) return;
-    return registerTerminal(id, () => terminalRef.current);
+    const unregister = registerTerminal(id, () => terminalRef.current);
+    const unregisterBlocks = registerBlockView(id, () => blocksRef.current);
+    return () => {
+      unregister();
+      unregisterBlocks();
+    };
   }, [id, readOnly, replay]);
+
+  useEffect(() => {
+    blocksRef.current?.setEnabled(commandBlocks);
+  }, [commandBlocks, generation]);
+
+  const copyText = async (text: string, done: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      workspace.notify(done);
+    } catch {
+      workspace.notify(t('terminal.clipboardFailed'), true);
+    }
+  };
 
   // Follows the session: a new id (after a reconnect) is attached to the same
   // terminal without clearing it.
@@ -430,8 +498,47 @@ export default function TerminalView({
           : t('terminal.panelLabel', { panel: pane + 1 })
       }
     >
-      <div className="terminal-well">
+      <div
+        className="terminal-well"
+        onMouseMove={(event) => {
+          const blocks = blocksRef.current;
+          if (!blocks) return;
+          // Over the toolbar, the block it belongs to stays.
+          if ((event.target as Element).closest('.block-toolbar')) return;
+          if (!containerRef.current?.contains(event.target as Node)) {
+            blocks.hover(null);
+            return;
+          }
+          blocks.hover(event.clientY);
+        }}
+        onMouseLeave={() => blocksRef.current?.hover(null)}
+      >
         <div className="terminal-content" dir="ltr" ref={containerRef} />
+        {toolbar && commandBlocks ? (
+          <BlockBar
+            toolbar={toolbar}
+            onCopyCommand={() => {
+              const command = blocksRef.current?.command(toolbar.id);
+              if (command) void copyText(command, t('blocks.commandCopied'));
+            }}
+            onCopyOutput={() => {
+              const text = blocksRef.current?.outputText(toolbar.id);
+              if (text === null || text === undefined)
+                workspace.notify(t('blocks.noOutput'));
+              else void copyText(text, t('blocks.outputCopied'));
+            }}
+            onSave={() => {
+              const rows = blocksRef.current?.outputRange(toolbar.id);
+              if (!rows) workspace.notify(t('blocks.noOutput'));
+              else void exportOutput(id, session.name, rows);
+            }}
+            onRerun={() => {
+              if (blocksRef.current?.rerun(toolbar.id))
+                terminalRef.current?.focus();
+            }}
+            onSelect={() => blocksRef.current?.selectBlock(toolbar.id)}
+          />
+        ) : null}
         {!readOnly ? (
           <div className="terminal-tools">
             <IconButton label={t('terminal.copy')} onClick={() => void copy()}>
@@ -547,5 +654,81 @@ export default function TerminalView({
         </div>
       ) : null}
     </section>
+  );
+}
+
+function runBlockAction(blocks: BlockView, action: ActionId) {
+  if (action === 'previousPrompt') blocks.previousPrompt();
+  else if (action === 'nextPrompt') blocks.nextPrompt();
+  else if (action === 'selectPreviousBlock') blocks.selectPreviousOutput();
+}
+
+const statusLabel = (toolbar: BlockToolbar) =>
+  toolbar.status === 'failed'
+    ? t('blocks.status.failed', { code: toolbar.exitCode ?? '' })
+    : t(`blocks.status.${toolbar.status}`);
+
+/** The toolbar of the block under the pointer, or of the selected block. */
+function BlockBar({
+  toolbar,
+  onCopyCommand,
+  onCopyOutput,
+  onSave,
+  onRerun,
+  onSelect,
+}: {
+  toolbar: BlockToolbar;
+  onCopyCommand: () => void;
+  onCopyOutput: () => void;
+  onSave: () => void;
+  onRerun: () => void;
+  onSelect: () => void;
+}) {
+  return (
+    <div
+      className="block-toolbar"
+      role="toolbar"
+      aria-label={t('blocks.toolbar')}
+      style={{ top: toolbar.top }}
+      onMouseDown={(event) => event.preventDefault()}
+    >
+      <span
+        className={`block-status block-${toolbar.status}`}
+        role="img"
+        aria-label={statusLabel(toolbar)}
+        title={statusLabel(toolbar)}
+      />
+      <IconButton label={t('blocks.copyCommand')} onClick={onCopyCommand}>
+        <SquareTerminal size={14} />
+      </IconButton>
+      <IconButton
+        label={t('blocks.copyOutput')}
+        onClick={onCopyOutput}
+        disabled={!toolbar.hasOutput}
+      >
+        <Copy size={14} />
+      </IconButton>
+      <IconButton
+        label={t('blocks.saveOutput')}
+        onClick={onSave}
+        disabled={!toolbar.hasOutput}
+      >
+        <Save size={14} />
+      </IconButton>
+      <IconButton
+        label={t('blocks.rerun')}
+        title={toolbar.canRerun ? t('blocks.rerun') : t('blocks.rerunBusy')}
+        aria-disabled={!toolbar.canRerun}
+        className={toolbar.canRerun ? '' : 'is-disabled'}
+        onClick={() => {
+          if (toolbar.canRerun) onRerun();
+        }}
+      >
+        <RotateCw size={14} />
+      </IconButton>
+      <IconButton label={t('blocks.select')} onClick={onSelect}>
+        <TextSelect size={14} />
+      </IconButton>
+    </div>
   );
 }

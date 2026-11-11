@@ -12,7 +12,10 @@ export type ActionId =
   | 'paste'
   | 'zoomIn'
   | 'zoomOut'
-  | 'zoomReset';
+  | 'zoomReset'
+  | 'previousPrompt'
+  | 'nextPrompt'
+  | 'selectPreviousBlock';
 
 export interface ActionDef {
   id: ActionId;
@@ -54,6 +57,29 @@ export const ACTIONS: readonly ActionDef[] = [
   { id: 'zoomIn', label: 'shortcuts.actions.zoomIn', keys: 'Ctrl+Equal' },
   { id: 'zoomOut', label: 'shortcuts.actions.zoomOut', keys: 'Ctrl+Minus' },
   { id: 'zoomReset', label: 'shortcuts.actions.zoomReset', keys: 'Ctrl+0' },
+  {
+    id: 'previousPrompt',
+    label: 'shortcuts.actions.previousPrompt',
+    keys: 'Ctrl+ArrowUp',
+  },
+  {
+    id: 'nextPrompt',
+    label: 'shortcuts.actions.nextPrompt',
+    keys: 'Ctrl+ArrowDown',
+  },
+  {
+    id: 'selectPreviousBlock',
+    label: 'shortcuts.actions.selectPreviousBlock',
+    keys: 'Ctrl+Shift+ArrowUp',
+  },
+];
+
+/** Block keys: they go to the program in the terminal when command blocks are
+ * off, or a full-screen program is showing. */
+export const BLOCK_ACTIONS: readonly ActionId[] = [
+  'previousPrompt',
+  'nextPrompt',
+  'selectPreviousBlock',
 ];
 
 export type Overrides = Readonly<Record<string, string>>;

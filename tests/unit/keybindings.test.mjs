@@ -68,7 +68,7 @@ test('conflicts block, terminal keys warn, plain keys are invalid', () => {
     'Ctrl+Z',
     'Ctrl+R',
     'Ctrl+L',
-    'Ctrl+ArrowUp',
+    'Ctrl+ArrowLeft',
     'Alt+ArrowLeft',
   ])
     assert.deepEqual(checkBinding('copy', keys), { kind: 'terminal' }, keys);

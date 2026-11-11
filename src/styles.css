@@ -3392,6 +3392,76 @@ kbd,
   height: 22px;
   border-radius: 5px;
 }
+/* Command blocks: a 3px bar in the terminal's inner padding, at the start of
+   each block (the terminal is always left to right). */
+.block-gutter {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+.block-bar {
+  position: absolute;
+  left: -7px;
+  width: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--block-neutral) 35%, transparent);
+}
+.block-bar.block-success {
+  background: var(--block-success);
+}
+.block-bar.block-failed {
+  background: var(--block-failed);
+}
+.xterm .xterm-decoration-container .block-duration {
+  font-size: 10px;
+  line-height: inherit;
+  text-align: right;
+  color: var(--paper-3);
+  opacity: 0.8;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.xterm.blocks-off .block-duration {
+  display: none;
+}
+.block-toolbar {
+  position: absolute;
+  /* Under the terminal tools in the top corner. */
+  margin-top: 6px;
+  inset-inline-end: 20px;
+  z-index: 11;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--paper-4);
+  background: color-mix(in srgb, var(--term-bg, var(--ink-1)) 92%, transparent);
+}
+.block-toolbar .icon-button {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+}
+.block-toolbar .icon-button.is-disabled,
+.block-toolbar .icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.block-status {
+  width: 8px;
+  height: 8px;
+  margin-inline: 5px 3px;
+  border-radius: 50%;
+  background: var(--paper-3);
+}
+.block-status.block-success {
+  background: var(--go);
+}
+.block-status.block-failed {
+  background: var(--stop);
+}
 /* The search bar takes the corner while it is open. */
 .terminal-well:has(.terminal-search) .terminal-tools {
   display: none;

@@ -1000,6 +1000,34 @@ try {
   checks.push(
     'Search terminal from the palette finds a printed marker, counts and narrows by case',
   );
+  // Command blocks: a failed command gets a red gutter, and the block's
+  // "Copy command" puts exactly the command on the clipboard.
+  await ipc(page, 'write_terminal', {
+    id: shownSession.id,
+    data: 'cmd /c exit 2\r',
+  });
+  const blockPanel = page.locator(
+    `.terminal-panel[data-session-id="${shownSession.id}"]`,
+  );
+  const redBar = blockPanel.locator('.block-bar.block-failed:not([hidden])');
+  await waitFor(async () => (await redBar.count()) > 0, 'a red block gutter');
+  const barBox = await redBar.last().boundingBox();
+  await page.mouse.move(barBox.x + 60, barBox.y + barBox.height / 2);
+  await blockPanel
+    .getByRole('toolbar', { name: 'Command block', exact: true })
+    .getByRole('button', { name: 'Copy command', exact: true })
+    .click();
+  await page.getByText('Command copied.').first().waitFor();
+  const clipboard = spawnSync(
+    'powershell.exe',
+    ['-NoProfile', '-Command', 'Get-Clipboard'],
+    { encoding: 'utf8' },
+  ).stdout.trim();
+  assert.equal(clipboard, 'cmd /c exit 2');
+  await page.screenshot({ path: path.join(result, 'command-block.png') });
+  checks.push(
+    'Command blocks: cmd /c exit 2 gets a red gutter and Copy command copies it',
+  );
 
   // The palette is enough to start and stop a project: no mouse from here on.
   const paletteProject = {

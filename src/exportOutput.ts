@@ -9,9 +9,14 @@ import {
 } from './terminalRegistry';
 import { workspace } from './workspace';
 
-/** "Save output…": asks where, then writes the session's whole buffer. A `.log`
+/** "Save output…": asks where, then writes the session's whole buffer,
+ * or only `rows` (one command block). A `.log`
  * keeps the ANSI codes; anything else is plain text. */
-export async function exportOutput(sessionId: string, name: string) {
+export async function exportOutput(
+  sessionId: string,
+  name: string,
+  rows?: readonly [number, number],
+) {
   const term = terminalOf(sessionId);
   if (!term || term.buffer.active.length === 0) {
     workspace.notify(t('exportOutput.empty'), true);
@@ -28,7 +33,10 @@ export async function exportOutput(sessionId: string, name: string) {
     });
     if (!path) return;
     const keepCodes = path.toLowerCase().endsWith('.log');
-    await api.saveOutput(path, keepCodes ? bufferAnsi(term) : bufferText(term));
+    await api.saveOutput(
+      path,
+      keepCodes ? bufferAnsi(term, rows) : bufferText(term, rows),
+    );
     workspace.notify(t('exportOutput.saved'));
   } catch (error) {
     workspace.notify(errorMessage(error), true);
