@@ -25,7 +25,8 @@
 - **Exception:** a security fix or a crash fix may ship alone as a patch (x.y.z) when the user agrees.
 
 ## Environment
-- Rust lives on D: (`CARGO_HOME=D:\dev\.cargo`, `RUSTUP_HOME=D:\dev\.rustup`). Never install anything on C:. Stop if C: has under 5 GB free.
+- This machine keeps Rust in the default user folders on C: (`%USERPROFILE%\.cargo` and `%USERPROFILE%\.rustup`), with the MSVC build tools and Node 26. There is no D:.
+- Install nothing else without asking. Stop if C: has under 10 GB free.
 - Run unelevated. The WebView debug port doesn't open when the app is elevated, so the smoke tests and `test:admin` fail.
 - For WSL tests use the `Ubuntu` distribution only. Never run commands in `podman-machine-default`.
 
