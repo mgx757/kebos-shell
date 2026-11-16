@@ -146,7 +146,13 @@ pub fn configure_claude() -> AppResult<AgentStatus> {
             "Claude Code couldn't be set up. Run this yourself: {CLAUDE_COMMAND}"
         ))
     };
-    let mut command = crate::platform::background_command("cmd");
+    // cmd by its full path, run from its own folder: a bare `cmd` is looked up
+    // in the current folder before PATH.
+    let cmd = crate::platform::system_program("cmd.exe");
+    let mut command = crate::platform::background_command(&cmd);
+    if let Some(folder) = cmd.parent() {
+        command.current_dir(folder);
+    }
     command.args(["/d", "/c"]).args(CLAUDE_COMMAND.split(' '));
     let mut child = command
         .stdin(std::process::Stdio::null())

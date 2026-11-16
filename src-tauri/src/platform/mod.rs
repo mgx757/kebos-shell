@@ -88,8 +88,15 @@ pub fn ssh() -> &'static dyn SshLocator {
 
 /// A program that ships with the operating system, by its path under the system
 /// folder (`cmd.exe`, `WindowsPowerShell\v1.0\powershell.exe`).
+/// The folder comes from the operating system, never from an environment
+/// variable the user could change.
 pub fn system_program(name: &str) -> PathBuf {
     imp::system_program(name)
+}
+
+/// A program in the Windows folder itself (`explorer.exe`), found the same way.
+pub fn windows_program(name: &str) -> PathBuf {
+    imp::windows_program(name)
 }
 
 /// Blocks, without a timeout, until the process exits or `wake` is set.

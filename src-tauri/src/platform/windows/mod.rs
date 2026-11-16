@@ -23,7 +23,10 @@ use crate::error::{AppError, AppResult, ErrorCode};
 use std::{
     ffi::OsStr,
     io,
-    os::windows::{ffi::OsStrExt, process::CommandExt},
+    os::windows::{
+        ffi::{OsStrExt, OsStringExt},
+        process::CommandExt,
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
@@ -32,7 +35,9 @@ use windows_sys::Win32::{
     Foundation::{FILETIME, SYSTEMTIME},
     Storage::FileSystem::{SetFileAttributesW, FILE_ATTRIBUTE_NORMAL},
     System::{
-        SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
+        SystemInformation::{
+            GetSystemDirectoryW, GetSystemWindowsDirectoryW, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+        },
         Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
     },
 };
@@ -104,10 +109,7 @@ pub fn open_path(path: &Path) -> AppResult<()> {
 
 /// Shows a file selected in an Explorer window, without running it.
 pub fn reveal_path(path: &Path) -> AppResult<()> {
-    let explorer = std::env::var_os("SystemRoot")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
-        .join("explorer.exe");
+    let explorer = windows_program("explorer.exe");
     // Explorer's exit code is not a result; starting it is.
     Command::new(explorer)
         .arg(format!("/select,{}", path.display()))
@@ -210,12 +212,45 @@ pub fn own_handles_and_private_bytes() -> (u32, u64) {
     (handles, memory.PrivateUsage as u64)
 }
 
+/// A folder a `Get…DirectoryW` call fills in, or `None` if it fails.
+fn api_folder(get: unsafe extern "system" fn(*mut u16, u32) -> u32) -> Option<PathBuf> {
+    let mut buffer = vec![0u16; 260];
+    for _ in 0..2 {
+        let size = u32::try_from(buffer.len()).ok()?;
+        // SAFETY: `buffer` is writable for `size` UTF-16 units.
+        let written = unsafe { get(buffer.as_mut_ptr(), size) } as usize;
+        if written == 0 {
+            return None;
+        }
+        if written < buffer.len() {
+            buffer.truncate(written);
+            return Some(PathBuf::from(std::ffi::OsString::from_wide(&buffer)));
+        }
+        // Too small: `written` is the size needed, with its NUL.
+        buffer = vec![0u16; written];
+    }
+    None
+}
+
+/// `C:\Windows\System32`, from Windows itself. Never from `%SystemRoot%`: the
+/// elevated broker inherits that from the user, who can set it in
+/// `HKCU\Environment` and so choose what runs as administrator.
+pub fn system_folder() -> PathBuf {
+    api_folder(GetSystemDirectoryW).unwrap_or_else(|| PathBuf::from(r"C:\Windows\System32"))
+}
+
+/// `C:\Windows`, from Windows itself, for the same reason.
+pub fn windows_folder() -> PathBuf {
+    api_folder(GetSystemWindowsDirectoryW).unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+}
+
 pub fn system_program(name: &str) -> PathBuf {
-    std::env::var_os("SystemRoot")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
-        .join("System32")
-        .join(name)
+    system_folder().join(name)
+}
+
+/// A program in the Windows folder itself (`explorer.exe`).
+pub fn windows_program(name: &str) -> PathBuf {
+    windows_folder().join(name)
 }
 
 pub fn background_command(program: impl AsRef<OsStr>) -> Command {
@@ -279,5 +314,54 @@ impl SshLocator for WindowsSsh {
                     "The OpenSSH Client is not installed.",
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Run inside a child whose `SystemRoot` names another folder: prints the
+    /// paths it resolves, one per line.
+    #[test]
+    fn system_paths_helper_entry() {
+        if std::env::var_os("OLUZA_SYSTEM_PATHS_HELPER").is_none() {
+            return;
+        }
+        println!("PATH={}", system_program("cmd.exe").display());
+        println!("PATH={}", windows_program("explorer.exe").display());
+    }
+
+    #[test]
+    fn system_programs_ignore_a_changed_system_root() {
+        let fake = std::env::temp_dir().join(format!("oluza-root-{}", uuid::Uuid::new_v4()));
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "platform::windows::tests::system_paths_helper_entry",
+                "--exact",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("OLUZA_SYSTEM_PATHS_HELPER", "1")
+            .env("SystemRoot", &fake)
+            .env("windir", &fake)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        let paths: Vec<&str> = text
+            .lines()
+            // The harness may print `test … ` on the same line first.
+            .filter_map(|l| l.split_once("PATH=").map(|(_, path)| path))
+            .collect();
+        assert_eq!(paths.len(), 2, "{text}");
+        let fake = fake.to_string_lossy();
+        assert!(
+            paths.iter().all(|p| !p.contains(fake.as_ref())),
+            "{paths:?}"
+        );
+        // Here, in this process, they are the real files.
+        assert!(system_program("cmd.exe").is_file());
+        assert!(windows_program("explorer.exe").is_file());
+        assert_eq!(system_folder().parent(), Some(windows_folder().as_path()));
     }
 }

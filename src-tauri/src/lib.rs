@@ -508,10 +508,7 @@ async fn read_project_log(
 /// Opens a folder the backend chose in Explorer. Callers build the path
 /// themselves, so the window needs no shell or opener permission.
 fn open_in_explorer(folder: PathBuf) -> AppResult<()> {
-    let explorer = std::env::var_os("SystemRoot")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
-        .join("explorer.exe");
+    let explorer = platform::windows_program("explorer.exe");
     std::process::Command::new(explorer)
         .arg(folder)
         .spawn()

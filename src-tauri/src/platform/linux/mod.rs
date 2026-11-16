@@ -233,6 +233,11 @@ pub fn system_program(name: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// Not a real path; nothing runs it here.
+pub fn windows_program(name: &str) -> PathBuf {
+    PathBuf::from(name)
+}
+
 pub fn kill_tree(_pid: u32) -> bool {
     false
 }

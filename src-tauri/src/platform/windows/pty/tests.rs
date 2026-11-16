@@ -108,10 +108,7 @@ fn environment_block_is_sorted_ignoring_case_and_overrides_by_name() {
 #[test]
 fn the_job_list_makes_a_process_a_member_before_its_first_instruction() {
     let job = Job::new().unwrap();
-    let program = std::env::var_os("SystemRoot")
-        .map(std::path::PathBuf::from)
-        .unwrap()
-        .join(r"System32\cmd.exe");
+    let program = crate::platform::system_program("cmd.exe");
     // Created suspended: its main thread has not run a single instruction.
     assert!(job_member_before_first_instruction(&job, &program).unwrap());
 }
