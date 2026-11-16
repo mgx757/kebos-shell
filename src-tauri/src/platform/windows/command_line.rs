@@ -4,9 +4,16 @@ use crate::platform::ShellCommand;
 use std::{collections::BTreeMap, ffi::OsString, os::windows::ffi::OsStrExt, path::Path};
 
 /// Appends `arg` quoted so that `CommandLineToArgvW` (and the MSVC C runtime)
-/// reads it back unchanged.
+/// reads it back unchanged. Git Bash (MSYS) reads its command line by rules of
+/// its own: in an argument without quotes it expands wildcards, braces and `~`,
+/// reads `'` as a quote and a leading `@file` as a file of arguments. Quotes
+/// stop all of that and change nothing for a program that follows the usual
+/// rules, so such an argument gets them.
 fn append_quoted(arg: &str, line: &mut String) {
-    if !arg.is_empty() && !arg.contains([' ', '\t', '\n', '\x0b', '"']) {
+    const NEEDS_QUOTES: [char; 13] = [
+        ' ', '\t', '\n', '\x0b', '"', '*', '?', '[', ']', '{', '}', '~', '\'',
+    ];
+    if !arg.is_empty() && !arg.contains(NEEDS_QUOTES) && !arg.starts_with('@') {
         line.push_str(arg);
         return;
     }

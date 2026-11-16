@@ -346,3 +346,24 @@ fn a_public_key_is_read_from_beside_the_identity_file() {
     .unwrap();
     assert_eq!(public_key(&identity).unwrap(), "ssh-ed25519 AAAA me@box");
 }
+
+#[test]
+fn quotes_arabic_and_very_long_lines_in_a_config_are_read_or_flagged() {
+    let long = "a".repeat(500_000);
+    let text = format!(
+        "Host \"my host\" خادم \"a#b\" plain#c\n  HostName \"h.example.com\" # \"c\"\n  User \"de ploy\"\nHost {long}\n  User = \"u\"\nHost \"open\n  User x\n"
+    );
+    let import = parse_config(&text, "H");
+    let names: Vec<_> = import.hosts.iter().map(|h| h.alias.as_str()).collect();
+    assert_eq!(
+        names,
+        ["my host", "خادم", "a#b", "plain", long.as_str(), "open"]
+    );
+    assert!(import.hosts[..4]
+        .iter()
+        .all(|h| h.host_name == "h.example.com"));
+    // A user with a space, and a name of 500,000 characters, can't be added.
+    assert!(import.hosts.iter().take(5).all(|h| h.problem.is_some()));
+    assert_eq!(import.hosts[4].user.as_deref(), Some("u"));
+    assert_eq!(import.hosts[5].user.as_deref(), Some("x"));
+}

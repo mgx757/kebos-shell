@@ -96,6 +96,8 @@ fn unquoted(line: &str) -> &str {
 pub fn parse(text: &str) -> Vec<(String, String)> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut out: Vec<(String, String)> = Vec::new();
+    // Where each name is in `out`: a file can hold a hundred thousand names.
+    let mut places: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut pos = 0;
     while pos < text.len() {
         let line_end = text[pos..].find('\n').map_or(text.len(), |i| pos + i);
@@ -131,9 +133,12 @@ pub fn parse(text: &str) -> Vec<(String, String)> {
                 _ => None,
             };
             if let Some(value) = parsed {
-                match out.iter_mut().find(|(n, _)| n == name) {
+                match places.get(name).and_then(|&at| out.get_mut(at)) {
                     Some(existing) => existing.1 = value,
-                    None => out.push((name.to_string(), value)),
+                    None => {
+                        places.insert(name.to_string(), out.len());
+                        out.push((name.to_string(), value));
+                    }
                 }
             }
         }
@@ -230,6 +235,45 @@ mod tests {
         assert_eq!(all[0], ("A".into(), "one\ntwo\r\nthree".into()));
         assert_eq!(all[1], ("B".into(), "2".into()));
         assert_eq!(all[2], ("C".into(), "x\ny".into()));
+    }
+
+    #[test]
+    fn nested_quotes_shell_characters_and_arabic_are_plain_text() {
+        assert_eq!(
+            one(r#"A="it's \"x\" 'y' | > < & ; $(z) `w` %P% ^""#),
+            r#"it's "x" 'y' | > < & ; $(z) `w` %P% ^"#
+        );
+        assert_eq!(
+            one(r#"A='say "hi" | tee > out & \'"#),
+            r#"say "hi" | tee > out & \"#
+        );
+        assert_eq!(one("A=a|b>c<d&e;f 2>&1"), "a|b>c<d&e;f 2>&1");
+        assert_eq!(one(r#"A=say "hi" 'there'"#), r#"say "hi" 'there'"#);
+        assert_eq!(one("A=مرحبا بالعالم # تعليق"), "مرحبا بالعالم");
+        assert_eq!(
+            one("A=\"مرحبا\\nبالعالم 项目 🙂 e\u{301}\""),
+            "مرحبا\nبالعالم 项目 🙂 e\u{301}"
+        );
+        // A name is ASCII; a line with any other name is skipped, not an error.
+        assert_eq!(pairs("مفتاح=1\nA=2\nBé=3\n"), [("A".into(), "2".into())]);
+    }
+
+    #[test]
+    fn very_long_lines_and_very_many_names_are_read_quickly() {
+        let long = "ط".repeat(450_000);
+        assert_eq!(one(&format!("A={long}")), long);
+        assert_eq!(one(&format!("A=\"{long}\"\n")), long);
+        assert_eq!(
+            pairs(&format!("A=\"{long}\nB=1\n")),
+            [("B".into(), "1".into())]
+        );
+        // 1 MiB of distinct names, the most `read_env_file` lets through.
+        let many: String = (0..110_000).map(|n| format!("N{n}=1\n")).collect();
+        let started = std::time::Instant::now();
+        let all = pairs(&format!("{many}N0=2\n"));
+        assert_eq!(all.len(), 110_000);
+        assert_eq!(all[0], ("N0".into(), "2".into()));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 
     #[test]

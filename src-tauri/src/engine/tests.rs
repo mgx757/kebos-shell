@@ -1649,3 +1649,180 @@ fn the_power_shell_prompt_text_is_unchanged() {
     engine.shutdown();
     remove_integration(&folder);
 }
+
+// ---- Hard command lines, through the real shells -----------------------------
+
+/// Runs `command` as a project in a folder with a space in its name. Every
+/// command prints `HARD_END` last. Returns the exit code and what the screen
+/// showed, or `None` when the shell is not installed.
+fn hard_run(shell: Shell, command: &str) -> Option<(Option<u32>, String)> {
+    let engine = Engine::new(Arc::new(|_| {}));
+    if !installed(&engine, &shell) {
+        return None;
+    }
+    let root = std::env::temp_dir().join(format!("oluza hard {}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let run = engine
+        .spawn(
+            shell,
+            &root.to_string_lossy(),
+            Some(command),
+            Some("hard".into()),
+            None,
+        )
+        .unwrap();
+    let code = wait_exited(&engine, &run.id, 90);
+    let seen = visible(&wait_output(&engine, &run.id, "HARD_END", 15));
+    engine.shutdown();
+    let _ = std::fs::remove_dir_all(root);
+    Some((code, seen))
+}
+
+fn assert_shown(seen: &str, expected: &[&str]) {
+    for text in expected {
+        assert!(seen.contains(text), "{text:?} not in {seen:?}");
+    }
+}
+
+/// The text without spaces and line breaks, so it reads the same however the
+/// console wrapped it.
+fn squeezed(text: &str) -> String {
+    text.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// Fails, showing where the screen first differs, unless `text` is on it whole.
+fn assert_whole(seen: &str, text: &str) {
+    let (seen, text) = (squeezed(seen), squeezed(text));
+    if seen.contains(&text) {
+        return;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let part = |from: usize, to: usize| chars[from..to.min(chars.len())].iter().collect::<String>();
+    let mut good = 0;
+    while good < chars.len() && seen.contains(&part(0, good + 1)) {
+        good += 1;
+    }
+    let lead = part(good.saturating_sub(20), good);
+    let after: String = seen
+        .find(&lead)
+        .map(|at| seen[at + lead.len()..].chars().take(40).collect())
+        .unwrap_or_default();
+    panic!(
+        "{good} of {} characters shown; after {lead:?} came {after:?}, not {:?}",
+        chars.len(),
+        part(good, good + 40)
+    );
+}
+
+/// `count` numbered words, so a missing or repeated piece is seen.
+fn numbered(word: &str, count: usize) -> String {
+    let words: Vec<String> = (0..count).map(|n| format!("{word}{n}")).collect();
+    words.join(" ")
+}
+
+const ARABIC: &str = "مرحبا بالعالم";
+
+#[test]
+fn cmd_runs_nested_quotes_pipes_redirects_and_arabic() {
+    let command = format!(
+        r#"echo "a|b&c" %OS%| findstr /c:"a|b&c" > "out file.txt" & type "out file.txt" & echo x^&y^|z^>w & echo {ARABIC}& echo HARD_END& exit 3"#
+    );
+    let (code, seen) = hard_run(Shell::Cmd, &command).unwrap();
+    assert_eq!(code, Some(3), "{seen:?}");
+    assert_shown(&seen, &[r#""a|b&c" Windows_NT"#, "x&y|z>w", ARABIC]);
+}
+
+#[test]
+fn powershell_runs_nested_quotes_pipes_redirects_and_arabic() {
+    let command = format!(
+        r#"Write-Output "a 'b' ""c"" $(40+2) | <x>" | ForEach-Object {{ "$_ &{{y}}" }} > 'out file.txt'; Get-Content 'out file.txt'; Write-Output "tail\"; Write-Output 'it''s {ARABIC}'; Write-Output HARD_END; exit 3 # a comment at the end"#
+    );
+    let (code, seen) = hard_run(Shell::Powershell, &command).unwrap();
+    assert_eq!(code, Some(3), "{seen:?}");
+    assert_shown(
+        &seen,
+        &[
+            r#"a 'b' "c" 42 | <x> &{y}"#,
+            "tail\\\r\n",
+            &format!("it's {ARABIC}"),
+        ],
+    );
+}
+
+const POSIX_HARD: &str = r#"printf '%s\n' "back\\slash" "q\"uote" "trail\\" 'single'"'"'q' "a|b>c&d" '$HOME `x`' | cat > "out file.txt"; cat < "out file.txt"; echo "مرحبا بالعالم $((40+2))"; echo HARD_END; exit 3"#;
+const POSIX_SHOWN: [&str; 7] = [
+    r"back\slash",
+    "trail\\\r\n",
+    r#"q"uote"#,
+    "single'q",
+    "a|b>c&d",
+    "$HOME `x`",
+    "مرحبا بالعالم 42",
+];
+
+#[test]
+fn git_bash_runs_nested_quotes_pipes_redirects_and_arabic() {
+    let Some((code, seen)) = hard_run(Shell::GitBash, POSIX_HARD) else {
+        return;
+    };
+    assert_eq!(code, Some(3), "{seen:?}");
+    assert_shown(&seen, &POSIX_SHOWN);
+}
+
+#[test]
+fn wsl_runs_nested_quotes_pipes_redirects_and_arabic() {
+    let shell = Shell::Wsl(WSL_TEST_DISTRIBUTION.into());
+    let Some((code, seen)) = hard_run(shell, POSIX_HARD) else {
+        return;
+    };
+    assert_eq!(code, Some(3), "{seen:?}");
+    assert_shown(&seen, &POSIX_SHOWN);
+}
+
+/// A command with no space in it is passed without quotes; the shell alone
+/// must expand its braces, wildcards and `~`.
+#[test]
+fn git_bash_expands_a_command_without_spaces_itself() {
+    let command = "echo${IFS}{BRACE_a,BRACE_b}${IFS}'*';echo${IFS}HARD_END;exit${IFS}3";
+    let Some((code, seen)) = hard_run(Shell::GitBash, command) else {
+        return;
+    };
+    assert_eq!(code, Some(3), "{seen:?}");
+    assert_shown(&seen, &["BRACE_a * echo BRACE_b *"]);
+}
+
+#[test]
+fn very_long_command_lines_run_whole() {
+    // cmd.exe reads at most 8,191 characters; a project command at most 8,192 bytes.
+    let text = numbered("w", 1_200);
+    assert!(text.len() > 5_000);
+    let cmd = format!("echo {text}& echo HARD_END& exit 3");
+    let (code, seen) = hard_run(Shell::Cmd, &cmd).unwrap();
+    assert_eq!(code, Some(3));
+    assert_whole(&seen, &text);
+
+    // Arabic, and longer than the screen: the console repaints cells while such
+    // a line scrolls, so the shell says what it received instead of echoing it.
+    let text = numbered("كلمة", 700);
+    assert!(text.len() > 7_000);
+    let units: u32 = text.encode_utf16().map(u32::from).sum();
+    let power_shell = format!(
+        "$s = '{text}'; $t = 0; foreach ($c in $s.ToCharArray()) {{ $t += [int]$c }}; Write-Output \"LEN=$($s.Length) SUM=$t END=$($s.Substring($s.Length - 7))\"; Write-Output HARD_END; exit 3"
+    );
+    let (code, seen) = hard_run(Shell::Powershell, &power_shell).unwrap();
+    assert_eq!(code, Some(3));
+    let expected = format!("LEN={} SUM={units} END=كلمة699", text.chars().count());
+    assert_shown(&seen, &[&expected]);
+
+    let bytes: u32 = text.bytes().map(u32::from).sum();
+    let bash = format!(
+        "s='{text}'; t=0; for b in $(printf %s \"$s\" | od -An -v -tu1); do t=$((t+b)); done; echo \"LEN=$(printf %s \"$s\" | wc -c | tr -d ' ') SUM=$t END=${{s##* }}\"; echo HARD_END; exit 3"
+    );
+    let expected = format!("LEN={} SUM={bytes} END=كلمة699", text.len());
+    for shell in [Shell::GitBash, Shell::Wsl(WSL_TEST_DISTRIBUTION.into())] {
+        if let Some((code, seen)) = hard_run(shell, &bash) {
+            assert_eq!(code, Some(3));
+            assert_shown(&seen, &[&expected]);
+        }
+    }
+}

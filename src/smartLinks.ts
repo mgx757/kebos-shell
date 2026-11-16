@@ -23,11 +23,12 @@ const NAME = '[^\\s:*?"\'<>|()\\[\\]{},;`\\\\/]';
 /**
  * A path with an extension, then an optional location: `:line`, `:line:col`
  * or `(line,col)`. A drive (`C:\`) or `./` / `../` may start it. The path may
- * not touch word characters, `/`, `\` or `.` before it, or a word after it.
+ * not touch word characters, `/`, `\` or `.` before it, or a word after it. A
+ * `\` after it is fine when it escapes a quote (`\"`), as in JSON output.
  */
 const FILE_PATTERN = new RegExp(
   `(?<![\\w\\\\/.:@~-])((?:[A-Za-z]:[\\\\/]|\\.{1,2}[\\\\/])?(?:${NAME}+[\\\\/])*${NAME}+\\.[A-Za-z][A-Za-z0-9_+-]{0,9})` +
-    `(?::(\\d+)(?::(\\d+))?|\\((\\d+),(\\d+)\\))?(?![\\w\\\\/])`,
+    `(?::(\\d+)(?::(\\d+))?|\\((\\d+),(\\d+)\\))?(?![\\w/]|\\\\(?!["']))`,
   'g',
 );
 

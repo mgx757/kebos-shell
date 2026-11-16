@@ -167,3 +167,52 @@ test('answers are remembered per folder and a failed check is "no"', async () =>
   assert.equal(calls, 2);
   assert.equal(await check('boom', 'C:\\x'), false);
 });
+
+test('quotes, pipes and redirects around a path are not part of it', () => {
+  const paths = (text) => files(text).map((l) => [l.path, l.line, l.col]);
+  assert.deepEqual(paths(`cat "src/a.ts"|grep x>out/b.txt 2>&1`), [
+    ['src/a.ts', undefined, undefined],
+    ['out/b.txt', undefined, undefined],
+  ]);
+  assert.deepEqual(paths(`'src/main.rs:3:9' \`./x/y.py:7\` <lib/z.c(4,2)>`), [
+    ['src/main.rs', 3, 9],
+    ['./x/y.py', 7, undefined],
+    ['lib/z.c', 4, 2],
+  ]);
+  assert.deepEqual(paths(String.raw`echo "it's \"C:\w\a.rs:1\"" && type C:\w\b.rs`), [
+    [String.raw`C:\w\a.rs`, 1, undefined],
+    [String.raw`C:\w\b.rs`, undefined, undefined],
+  ]);
+  // JSON output escapes the quote that ends the path.
+  assert.deepEqual(paths(String.raw`{"file":\"src/a.ts\",\"at\":\"C:\w\b.rs(3,4)\"}`), [
+    ['src/a.ts', undefined, undefined],
+    [String.raw`C:\w\b.rs`, 3, 4],
+  ]);
+  // A longer path is still not cut short.
+  assert.deepEqual(paths(String.raw`C:\w\a.rs\more`), []);
+});
+
+test('Arabic and other non-ASCII names are paths', () => {
+  const paths = (text) => files(text).map((l) => [l.path, l.line]);
+  assert.deepEqual(paths(String.raw`خطأ في C:\مشاريع\تطبيق\ملف.ts:12 الآن`), [
+    [String.raw`C:\مشاريع\تطبيق\ملف.ts`, 12],
+  ]);
+  assert.deepEqual(paths('./مجلد/项目/fichier-é.rs:5، ثم src/ملف.py'), [
+    ['./مجلد/项目/fichier-é.rs', 5],
+    ['src/ملف.py', undefined],
+  ]);
+  const [link] = files('🙂 src/a.ts:1');
+  assert.equal('🙂 src/a.ts:1'.slice(link.start, link.end), 'src/a.ts:1');
+});
+
+test('a very long line is searched quickly or not at all', () => {
+  assert.deepEqual(findLinks(`${'x'.repeat(4000)} src/a.ts:1`), []);
+  for (const filler of ['a', 'م', '#', 'a/', 'a.', 'a:1 ', '"', 'http://']) {
+    const line = filler.repeat(Math.floor(3980 / filler.length)) + ' src/a.ts:1';
+    const started = performance.now();
+    const found = findLinks(line);
+    const took = performance.now() - started;
+    assert.ok(took < 500, `${JSON.stringify(filler)} took ${took} ms`);
+    assert.equal(found.at(-1).text, 'src/a.ts:1', filler);
+  }
+});
