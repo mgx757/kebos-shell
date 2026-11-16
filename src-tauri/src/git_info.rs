@@ -52,13 +52,25 @@ fn git_dir(root: &Path) -> Option<PathBuf> {
     }
     let text = read_small(&dot_git)?;
     let target = text.lines().next()?.strip_prefix("gitdir:")?.trim();
-    let target = Path::new(target);
-    let dir = if target.is_absolute() {
-        target.to_path_buf()
-    } else {
-        root.join(target)
-    };
+    let dir = gitdir_target(root, target)?;
     dir.is_dir().then_some(dir)
+}
+
+/// Where a `.git` file's `gitdir:` points, if it is a path on a drive or
+/// relative to `root` (a worktree's needs `..`). A UNC, device or rooted path
+/// is refused before anything touches it: looking at `\\host\share` would make
+/// Windows send the user's credentials to that host.
+fn gitdir_target(root: &Path, target: &str) -> Option<PathBuf> {
+    let b = target.as_bytes();
+    let on_drive =
+        b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
+    if on_drive {
+        Some(PathBuf::from(target))
+    } else if target.is_empty() || target.starts_with(['\\', '/']) || target.contains(':') {
+        None
+    } else {
+        Some(root.join(target))
+    }
 }
 
 fn is_hash(text: &str) -> bool {
@@ -77,6 +89,10 @@ pub fn find(dir: &Path) -> Option<Head> {
                 Some(reference) => {
                     let reference = reference.trim();
                     let name = reference.strip_prefix("refs/heads/").unwrap_or(reference);
+                    // `ref:` with no name is not a branch.
+                    if name.is_empty() {
+                        return None;
+                    }
                     (name.to_owned(), false)
                 }
                 None if is_hash(head) => (head[..7].to_owned(), true),
@@ -116,12 +132,19 @@ pub fn prints_output(mut command: Command, timeout: Duration) -> Option<bool> {
     answer
 }
 
+/// Settings every git call of the app passes, so a repository's own config
+/// can't make git run a program. `core.fsmonitor` in `.git/config` is a
+/// command git runs on `status`, and an unpacked archive is owned by the user,
+/// so `safe.directory` doesn't stop it.
+const SAFE_CONFIG: [&str; 2] = ["-c", "core.fsmonitor=false"];
+
 /// Whether tracked files in the repository at `root` have uncommitted changes.
 /// `None` when `git` is missing, fails to answer, or is too slow.
 pub fn dirty(root: &Path) -> Option<bool> {
     let mut command = platform::low_priority_command("git");
     command
         .arg("--no-optional-locks")
+        .args(SAFE_CONFIG)
         .arg("-C")
         .arg(root)
         .args(["status", "--porcelain", "-uno", "--ignore-submodules"]);
@@ -374,5 +397,92 @@ mod tests {
         assert!(find(&root).is_some());
         // Git's object files are read-only, so cleaning up may fail; it is a temp folder.
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_repository_fsmonitor_is_never_run() {
+        let root = folder();
+        let git = |args: &[&str]| {
+            Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-C"])
+                .arg(&root)
+                .args(args)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+        };
+        if !git(&["init", "-q"]) {
+            fs::remove_dir_all(&root).unwrap();
+            return; // git is not installed here
+        }
+        fs::write(root.join("a.txt"), "one").unwrap();
+        assert!(git(&["add", "a.txt"]));
+        assert!(git(&["commit", "-q", "-m", "first"]));
+        let marker = root.join("fsmonitor-ran");
+        let marker_text = marker.to_string_lossy().replace('\\', "/");
+        let hook = format!("echo ran > '{marker_text}'; false");
+        assert!(git(&["config", "core.fsmonitor", &hook]));
+        // Without the guard git runs it: the test would catch a regression.
+        let _ = git(&["status", "--porcelain"]);
+        let runs_hooks = marker.exists();
+        let _ = fs::remove_file(&marker);
+        assert_eq!(dirty(&root), Some(false));
+        assert!(
+            !marker.exists(),
+            "git status ran the repository's fsmonitor"
+        );
+        if !runs_hooks {
+            eprintln!("this git did not run the fsmonitor even unguarded");
+        }
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_gitdir_on_a_share_or_device_is_never_followed() {
+        let root = Path::new(r"C:\work\tree");
+        for refused in [
+            r"\\attacker\share\x",
+            "//attacker/share/x",
+            r"\??\UNC\attacker\share",
+            r"\\?\UNC\attacker\share",
+            r"\\.\pipe\x",
+            r"\rooted\x",
+            "/rooted/x",
+            "C:relative",
+            "x:y",
+            "",
+        ] {
+            assert_eq!(gitdir_target(root, refused), None, "{refused}");
+        }
+        assert_eq!(
+            gitdir_target(root, r"D:\main\.git\worktrees\w"),
+            Some(PathBuf::from(r"D:\main\.git\worktrees\w"))
+        );
+        assert_eq!(
+            gitdir_target(root, "C:/main/.git"),
+            Some(PathBuf::from("C:/main/.git"))
+        );
+        assert_eq!(
+            gitdir_target(root, "../main/.git/worktrees/w"),
+            Some(root.join("../main/.git/worktrees/w"))
+        );
+        // Through `find`: a .git file naming a share is not a repository.
+        let tree = folder();
+        fs::write(tree.join(".git"), "gitdir: \\\\127.0.0.1\\c$\\x\n").unwrap();
+        assert_eq!(git_dir(&tree), None);
+        fs::remove_dir_all(tree).unwrap();
+    }
+
+    #[test]
+    fn a_head_of_ref_with_no_name_has_no_branch() {
+        let root = folder();
+        fs::create_dir_all(root.join(".git")).unwrap();
+        for head in ["ref:", "ref: ", "ref: refs/heads/", "ref:\t\n"] {
+            fs::write(root.join(".git").join("HEAD"), head).unwrap();
+            assert_eq!(find(&root), None, "{head:?}");
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 }

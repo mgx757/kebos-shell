@@ -1741,7 +1741,6 @@ mod known_issues {
     }
 
     #[test]
-    #[ignore = "known issue: a HEAD of `ref:` with no name is shown as a branch with an empty name"]
     fn a_head_without_a_branch_name_is_not_a_branch() {
         let f = fixture();
         let repo = f.root.join("repo");
