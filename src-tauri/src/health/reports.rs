@@ -76,6 +76,8 @@ pub struct Counts {
     pub update_checks: u32,
     pub update_installs: u32,
     pub leak_warnings: u32,
+    pub mcp_calls: u32,
+    pub mcp_refusals: u32,
 }
 
 /// What happened. Panics and stalls are also kept with their time.
@@ -88,6 +90,8 @@ pub enum Count {
     UpdateCheck,
     UpdateInstall,
     LeakWarning,
+    McpCall,
+    McpRefusal,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,6 +155,8 @@ impl DayReport {
             Count::UpdateCheck => (&mut counts.update_checks, None),
             Count::UpdateInstall => (&mut counts.update_installs, None),
             Count::LeakWarning => (&mut counts.leak_warnings, None),
+            Count::McpCall => (&mut counts.mcp_calls, None),
+            Count::McpRefusal => (&mut counts.mcp_refusals, None),
         };
         *field = field.saturating_add(1);
         if let Some(kind) = event {
@@ -176,6 +182,8 @@ impl DayReport {
             stalls: c.stalls,
             leak_warnings: c.leak_warnings,
             ssh_disconnects: c.ssh_disconnects,
+            mcp_calls: c.mcp_calls,
+            mcp_refusals: c.mcp_refusals,
             flagged: c.panics > 0 || c.stalls > 0 || c.leak_warnings > 0,
         }
     }
@@ -198,6 +206,8 @@ pub struct DaySummary {
     pub stalls: u32,
     pub leak_warnings: u32,
     pub ssh_disconnects: u32,
+    pub mcp_calls: u32,
+    pub mcp_refusals: u32,
     /// A crash, a stall or a leak warning.
     pub flagged: bool,
 }

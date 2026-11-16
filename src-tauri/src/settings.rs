@@ -44,7 +44,9 @@ use std::{
 /// Version 20 added `commandBlocks`; older files load with it on.
 /// Version 21 added `openFilesWith`, `editorCommand` and `showGitBranch`; older
 /// files load with VS Code, no command and the branch shown.
-pub const SCHEMA_VERSION: u32 = 21;
+/// Version 22 added `mcpEnabled` and `mcpReadSsh`; older files load with AI
+/// agents refused and SSH sessions hidden from them.
+pub const SCHEMA_VERSION: u32 = 22;
 
 /// Most changed shortcuts a file may hold, and the longest id or key text.
 const MAX_KEYBINDINGS: usize = 64;
@@ -193,6 +195,14 @@ pub struct Settings {
     /// Tabs show the Git branch of the session's folder.
     #[serde(default = "turned_on")]
     pub show_git_branch: bool,
+    /// AI agents (Claude Code, Codex) may connect over the MCP pipe. Off by
+    /// default; while off, the pipe does not exist.
+    #[serde(default)]
+    pub mcp_enabled: bool,
+    /// Agents may list and read SSH sessions. Off by default: a remote
+    /// machine's output is not handed to an agent unless the user says so.
+    #[serde(default)]
+    pub mcp_read_ssh: bool,
 }
 
 fn vscode() -> String {
@@ -245,6 +255,8 @@ impl Default for Settings {
             open_files_with: vscode(),
             editor_command: String::new(),
             show_git_branch: true,
+            mcp_enabled: false,
+            mcp_read_ssh: false,
         }
     }
 }
@@ -491,7 +503,9 @@ mod tests {
                 "commandBlocks": true,
                 "openFilesWith": "vscode",
                 "editorCommand": "",
-                "showGitBranch": true
+                "showGitBranch": true,
+                "mcpEnabled": false,
+                "mcpReadSsh": false
             })
         );
         assert!(!file.exists());
@@ -536,6 +550,8 @@ mod tests {
                 open_files_with: "system".into(),
                 editor_command: String::new(),
                 show_git_branch: false,
+                mcp_enabled: true,
+                mcp_read_ssh: true,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -793,9 +809,32 @@ mod tests {
         changed.editor_command = "notepad++".into();
         store.save(changed).unwrap();
         let saved = fs::read_to_string(&path).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 21"));
+        assert_eq!(SCHEMA_VERSION, 22);
+        assert!(saved.contains("\"schemaVersion\": 22"));
         let reopened = SettingsStore::open(path).settings;
         assert!(!reopened.show_git_branch && reopened.editor_command == "notepad++");
+        // 20 → 22 in one step: the later fields take their defaults.
+        assert!(!reopened.mcp_enabled && !reopened.mcp_read_ssh);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_21_file_loads_with_mcp_off() {
+        let root = folder();
+        let path = root.join("settings.json");
+        let old = r#"{"schemaVersion":21,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"showGitBranch":false}}"#;
+        fs::write(&path, old).unwrap();
+        let mut store = SettingsStore::open(path.clone());
+        assert!(store.load_error.is_none());
+        let s = store.settings.clone();
+        assert!(!s.mcp_enabled && !s.mcp_read_ssh && !s.show_git_branch);
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        let mut changed = s;
+        changed.mcp_enabled = true;
+        store.save(changed).unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
+        assert!(SettingsStore::open(path).settings.mcp_enabled);
         fs::remove_dir_all(root).unwrap();
     }
 

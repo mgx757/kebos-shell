@@ -319,6 +319,9 @@ export interface Settings {
   editorCommand: string;
   /** Tabs show the Git branch of the session's folder. */
   showGitBranch: boolean;
+  mcpEnabled: boolean;
+  /** Agents may list and read SSH sessions. */
+  mcpReadSsh: boolean;
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
@@ -357,6 +360,8 @@ export const defaultSettings: Settings = {
   openFilesWith: 'vscode',
   editorCommand: '',
   showGitBranch: true,
+  mcpEnabled: false,
+  mcpReadSsh: false,
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */
@@ -599,6 +604,8 @@ export interface HealthDay {
   stalls: number;
   leakWarnings: number;
   sshDisconnects: number;
+  mcpCalls: number;
+  mcpRefusals: number;
   /** A crash, a stall or a leak warning. */
   flagged: boolean;
 }

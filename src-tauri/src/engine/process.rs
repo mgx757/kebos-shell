@@ -1,5 +1,6 @@
 use super::{
     attention::{AttentionKind, AttentionParser},
+    blocks::{Block, BlockLog},
     command::CommandTracker,
     cwd::CwdParser,
     output::{OutputBuffer, OutputStream},
@@ -69,6 +70,8 @@ pub(super) struct Process {
     swept: AtomicBool,
     cwd: Mutex<CwdState>,
     command: Mutex<CommandTracker>,
+    /// The commands it ran, for the MCP tools.
+    blocks: Mutex<BlockLog>,
     attention: Mutex<AttentionState>,
     log: Option<RunLog>,
     /// How long the shell ran before it joined its job, for diagnostics and benches.
@@ -203,6 +206,7 @@ impl Process {
             cwd: Mutex::default(),
             command: Mutex::default(),
             attention: Mutex::default(),
+            blocks: Mutex::default(),
             log,
             outside_job: pty.outside_job,
             start: pty.start,
@@ -227,6 +231,7 @@ impl Process {
             cwd: Mutex::default(),
             command: Mutex::default(),
             attention: Mutex::default(),
+            blocks: Mutex::default(),
             log: None,
             outside_job: None,
             start: StartPath::Uncontained,
@@ -240,6 +245,21 @@ impl Process {
         if let Backend::Remote(remote) = &self.backend {
             *remote.lock() = Some(control);
         }
+    }
+
+    /// The newest command this session ran, or the newest that failed.
+    pub(super) fn block(&self, failed: bool) -> Option<Block> {
+        self.blocks.lock().last(failed).cloned()
+    }
+
+    /// At its prompt with nothing running (the shell's marks say so).
+    pub(super) fn at_prompt(&self) -> bool {
+        self.command.lock().idle_at_prompt()
+    }
+
+    /// The tab shows the "!" of a program that waits for approval.
+    pub(super) fn attention_raised(&self) -> bool {
+        self.attention.lock().raised
     }
 
     /// Safe to restart without losing work: the shell's marks say it waits at
@@ -419,6 +439,7 @@ impl Process {
             log.write(bytes);
         }
         self.report_cwd(sink, bytes);
+        self.blocks.lock().feed(bytes, Instant::now());
         // Read here, before any buffering, so hidden sessions report too.
         let (states, due) = {
             let mut command = self.command.lock();

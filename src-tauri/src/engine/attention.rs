@@ -77,7 +77,8 @@ fn notification(payload: &[u8]) -> Option<String> {
             return None;
         }
         sanitise(rest)
-    } else if let Some(rest) = payload.strip_prefix(b"777;notify;") {
+    } else {
+        let rest = payload.strip_prefix(b"777;notify;")?;
         let (title, body) = match rest.iter().position(|&b| b == b';') {
             Some(at) => (sanitise(&rest[..at]), sanitise(&rest[at + 1..])),
             None => (sanitise(rest), String::new()),
@@ -87,8 +88,6 @@ fn notification(payload: &[u8]) -> Option<String> {
             (true, false) => body,
             (false, false) => sanitise(format!("{title}: {body}").as_bytes()),
         }
-    } else {
-        return None;
     };
     (!text.is_empty()).then_some(text)
 }

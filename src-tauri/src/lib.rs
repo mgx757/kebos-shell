@@ -26,6 +26,7 @@ mod history;
 mod i18n;
 mod links;
 mod logs;
+mod mcp;
 mod models;
 mod monitor;
 mod output_export;
@@ -731,6 +732,10 @@ pub fn run() {
     if let Some(code) = pinned::run_if_requested() {
         std::process::exit(code);
     }
+    #[cfg(windows)]
+    if let Some(code) = mcp::bridge::run_if_requested() {
+        std::process::exit(code);
+    }
     let mut builder = tauri::Builder::default();
     // One running copy, so two windows never write the same projects.json and
     // logs: opening the app again focuses the existing window. Isolated test runs
@@ -952,7 +957,7 @@ pub fn run() {
 /// The isolated data folder of a test run (`OLUZA_SHELL_TEST_DATA_DIR`), honoured
 /// by debug builds, and by optimized builds made with the `isolated-data` feature
 /// to measure the release targets. Shipped builds never read it.
-fn test_data_dir() -> Option<PathBuf> {
+pub(crate) fn test_data_dir() -> Option<PathBuf> {
     #[cfg(any(debug_assertions, feature = "isolated-data"))]
     {
         std::env::var_os("OLUZA_SHELL_TEST_DATA_DIR").map(PathBuf::from)

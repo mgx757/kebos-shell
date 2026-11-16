@@ -640,6 +640,12 @@ export const en = {
       showGitBranch: 'Show Git branch on tabs',
       showGitBranchNote:
         'Shows the branch of the tab’s folder, with a dot when files have uncommitted changes. Not for SSH or WSL tabs.',
+      mcpEnabled: 'Allow AI agents to connect (MCP)',
+      mcpEnabledNote:
+        'Lets Claude Code and Codex, running in your tabs, list your sessions, projects and ports and read output. Read-only; secret values are masked. Off by default.',
+      mcpReadSsh: 'Let agents read SSH sessions',
+      mcpReadSshNote:
+        'Shows SSH tabs to agents and lets them read their output, which comes from the remote machine. Off by default.',
       terminalUsage: 'Show system usage on the Terminal page',
       terminalUsageNote: 'CPU, RAM and GPU in the status bar.',
       projectsUsage: 'Show usage on the Projects page',

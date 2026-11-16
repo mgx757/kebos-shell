@@ -64,6 +64,9 @@ pub struct AppState {
     /// Names this data folder's host (see `pinned::tag_for`).
     #[cfg(windows)]
     host_tag: String,
+    /// The pipe AI agents connect to while the setting is on.
+    #[cfg(windows)]
+    mcp: Arc<crate::mcp::server::Mcp>,
 }
 
 /// Output is kept only for tabs that come back.
@@ -139,7 +142,15 @@ impl AppState {
             host: Mutex::new(None),
             #[cfg(windows)]
             host_tag: crate::pinned::tag_for(data),
+            #[cfg(windows)]
+            mcp: crate::mcp::server::Mcp::new(
+                Arc::new(mcp_source::McpSource(weak.clone())),
+                Arc::default(),
+                crate::pinned::tag_for(data),
+            ),
         });
+        #[cfg(windows)]
+        state.mcp.set_enabled(state.get_settings().mcp_enabled);
         supervisor.attach_host(Arc::new(AppHost(Arc::downgrade(&state))));
         let alerts = state.alerts.clone();
         let engine = Arc::downgrade(&state.engine);
@@ -210,6 +221,8 @@ impl AppState {
             self.layout.clear();
             self.layout.touch();
         }
+        #[cfg(windows)]
+        self.mcp.set_enabled(saved.mcp_enabled);
         #[cfg(windows)]
         if let Some(host) = self.host.lock().as_ref().filter(|h| h.alive()) {
             host.set_language(language_code(lang));
@@ -1183,6 +1196,8 @@ impl Host for AppHost {
     }
 }
 
+#[cfg(windows)]
+mod mcp_source;
 mod smarts;
 pub use smarts::FileLink;
 mod stacks;

@@ -262,6 +262,8 @@ fn reports_hold_no_command_lines_paths_or_names() {
         Count::UpdateCheck,
         Count::UpdateInstall,
         Count::LeakWarning,
+        Count::McpCall,
+        Count::McpRefusal,
     ] {
         reports.count(MIDNIGHT + 70, count);
     }

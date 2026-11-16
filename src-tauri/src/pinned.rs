@@ -128,7 +128,7 @@ pub fn tag_for(data: &Path) -> String {
     format!("{hash:016x}")
 }
 
-fn valid_tag(tag: &str) -> bool {
+pub(crate) fn valid_tag(tag: &str) -> bool {
     tag.len() == 16 && tag.bytes().all(|b| b.is_ascii_hexdigit())
 }
 

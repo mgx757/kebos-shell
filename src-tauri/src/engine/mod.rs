@@ -5,6 +5,7 @@ mod attention;
 #[cfg(test)]
 #[cfg(windows)]
 mod bench;
+mod blocks;
 mod command;
 mod cwd;
 mod integration;
@@ -20,6 +21,7 @@ use crate::logs::LogStore;
 #[cfg(test)]
 use crate::models::OutputSnapshot;
 pub use attention::AttentionKind;
+pub use blocks::Block;
 pub use command::CommandState;
 pub use integration::Integration;
 pub use output::FrameSink;
@@ -635,6 +637,19 @@ impl Engine {
     /// Whether a session can be restarted without stopping anything it runs.
     pub fn idle(&self, id: &str) -> AppResult<bool> {
         Ok(self.process(id)?.idle())
+    }
+
+    /// The newest command a session ran (or the newest that failed), if its
+    /// shell reports commands.
+    pub fn block(&self, id: &str, failed: bool) -> AppResult<Option<Block>> {
+        Ok(self.process(id)?.block(failed))
+    }
+
+    /// Whether the session waits at its prompt, and whether its tab shows a
+    /// request for the user's attention.
+    pub fn activity(&self, id: &str) -> AppResult<(bool, bool)> {
+        let process = self.process(id)?;
+        Ok((process.at_prompt(), process.attention_raised()))
     }
 
     /// Starts a shell in the pinned-session host and attaches it here. `banner`

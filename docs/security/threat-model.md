@@ -98,6 +98,26 @@ The app can type into an elevated shell. That is the feature: the user approved 
 
 Administrator and SSH sessions are never pinned in 1.7: the host runs at the app's integrity level and holds no credentials.
 
+### 3b. The MCP pipe (1.11)
+
+**Who's on the other side:** `oluza-shell.exe --mcp`, started by an AI agent (Claude Code, Codex) in one of the user's tabs, which relays the agent's MCP calls over the pipe. In 1.11 part A every tool is read-only.
+
+**The real gate is the "Allow AI agents to connect (MCP)" setting.** It is off by default, and while it is off the pipe does not exist (`with_the_setting_off_there_is_no_pipe`). The pipe's checks are the same as 3a: the DACL names only this account, and the app checks that the peer is this executable. Those checks stop other accounts. They do not stop other programs of this user: any program the user runs can start `oluza-shell.exe --mcp` itself and read what the tools return. Turn the setting on only while you use an agent.
+
+| Threat | Mitigation |
+| --- | --- |
+| An agent reads an administrator session | The tools see only sessions with the user's own token. An administrator session, its output, its commands and the ports it holds are never listed and can't be named; a name that isn't visible gets the same answer as one that doesn't exist (`administrator_sessions_are_never_listed_or_readable`) |
+| An agent reads a remote machine's output | SSH sessions are hidden from every tool unless "Let agents read SSH sessions" is on. It is off by default (`ssh_sessions_are_hidden_unless_the_setting_allows_them`) |
+| A secret reaches the agent | Project secrets are masked in every result. See the limits below |
+| A flood of calls | At most 20 calls a second per connection, one bridge per agent process, 256 KiB per response |
+| A malformed or oversized frame | As in 3a: capped frames, closed types, the connection ends |
+
+**Limits of masking.** Masking is a best effort, not a guarantee:
+- Only project secrets are masked, and only those of 6 or more characters.
+- A secret is matched exactly. A secret split over two lines, wrapped by the terminal, or printed with escape codes or other text inside it is not masked.
+- A password typed into a tab (at an `ssh`, `sudo` or database prompt) isn't a stored secret, so it is not masked if the program echoes it.
+- Output can carry prompt injection. A program, a web page or a file the user prints can include text aimed at the agent. The tools return output as plain text and the app doesn't filter it; the agent and the user must treat it as untrusted.
+
 ### 4. Credential Manager
 
 **Who's on the other side:** Windows, which protects the values with the user's logon.
@@ -240,6 +260,8 @@ All five are locked for Tauri's Linux targets; `cargo tree --target x86_64-pc-wi
 | A very large file is held in memory while it's verified | The URL comes from the manifest, which is unsigned, and the plugin offers no size limit. It costs memory, not integrity: nothing runs unless the signature holds |
 | The tab of a shell in a UNC folder keeps showing its previous folder | The cost of not trusting a UNC path from output |
 | A project with `..` in its folder stops starting until it's edited | Such a path can't come from the picker, only from typing it or editing the file |
+| With MCP on, any program of this user can read what the agent tools return | The peer check proves the same executable and account, which any program of the user can satisfy by starting the bridge itself. The setting is the gate (see 3b) |
+| An agent may see a secret the masking misses, and output may carry prompt injection | See the limits of masking in 3b |
 
 ## `unsafe` blocks
 
