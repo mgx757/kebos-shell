@@ -129,14 +129,30 @@ fn power_shell_quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
 
-fn power_shell_args(command: Option<&str>, options: &LaunchOptions) -> Vec<String> {
+/// Enters `directory` by its literal name. PowerShell re-reads the folder it
+/// was started in as a wildcard path, so a name with `[` or `]` fails there
+/// and Windows PowerShell quietly moves to its own install folder. A folder
+/// that can't be entered ends the shell: it never runs anywhere else.
+fn power_shell_enter(directory: &Path) -> String {
+    format!(
+        "try {{ Set-Location -LiteralPath {} -ErrorAction Stop }} catch {{ [Console]::Error.WriteLine('OLUZA Shell could not open the folder: ' + $_.Exception.Message); exit 1 }}; ",
+        power_shell_quoted(&directory.to_string_lossy())
+    )
+}
+
+fn power_shell_args(
+    command: Option<&str>,
+    options: &LaunchOptions,
+    directory: &Path,
+) -> Vec<String> {
     let mut args: Vec<String> = vec!["-NoLogo".into()];
     if !options.load_profile {
         args.push("-NoProfile".into());
     }
+    let enter = power_shell_enter(directory);
     if let Some(command) = command {
         args.push("-Command".into());
-        args.push(format!("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding; & {{ {command}\n }}; $oluzaCommandSucceeded = $?; if ($null -ne $LASTEXITCODE) {{ exit $LASTEXITCODE }}; if (-not $oluzaCommandSucceeded) {{ exit 1 }}"));
+        args.push(format!("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding; {enter}& {{ {command}\n }}; $oluzaCommandSucceeded = $?; if ($null -ne $LASTEXITCODE) {{ exit $LASTEXITCODE }}; if (-not $oluzaCommandSucceeded) {{ exit 1 }}"));
     } else {
         // After the profile, so the integration wraps the profile's prompt.
         let integration = options
@@ -157,7 +173,7 @@ fn power_shell_args(command: Option<&str>, options: &LaunchOptions) -> Vec<Strin
         args.extend([
             "-NoExit".into(),
             "-Command".into(),
-            format!("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding; {coloured}{POWER_SHELL_PROMPT}{integration}"),
+            format!("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $OutputEncoding = [Console]::OutputEncoding; {enter}{coloured}{POWER_SHELL_PROMPT}{integration}"),
         ]);
     }
     args
@@ -200,7 +216,10 @@ pub(super) fn shell_command(
     };
     Ok(match (shell, detected) {
         (Shell::Pwsh, Some(program)) => with_prompt_colour(
-            plain(program, power_shell_args(command, options)),
+            plain(
+                program,
+                power_shell_args(command, options, launch.directory),
+            ),
             command,
             options,
         ),
@@ -257,7 +276,7 @@ pub(super) fn shell_command(
         (Shell::Powershell, _) => with_prompt_colour(
             plain(
                 system_program(r"WindowsPowerShell\v1.0\powershell.exe"),
-                power_shell_args(command, options),
+                power_shell_args(command, options, launch.directory),
             ),
             command,
             options,

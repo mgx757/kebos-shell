@@ -416,8 +416,12 @@ fn many_sessions_started_at_once_each_get_their_own_number() {
     assert!(s.engine.list().is_empty());
 }
 
-/// A folder name with everything a Windows name may hold that a shell reads.
-const AWKWARD_FOLDER: &str = "مجلد a&b ^c 100%d 'q' [1] (x) #é;$HOME`x`!";
+/// Folder names with everything a Windows name may hold that a shell reads.
+/// The second is a wildcard to PowerShell (`[ab]` matches `a` or `b`).
+const AWKWARD_FOLDERS: [&str; 2] = [
+    "مجلد a&b ^c 100%d 'q' [1] (x) #é;$HOME`x`!",
+    "[ab] ]x[ `'مشروع[v2]",
+];
 
 #[test]
 fn sessions_and_projects_run_in_a_folder_with_an_awkward_name() {
@@ -432,15 +436,15 @@ fn sessions_and_projects_run_in_a_folder_with_an_awkward_name() {
         (Shell::GitBash, posix),
         (Shell::Wsl("Ubuntu".into()), posix),
     ];
-    for (shell, command) in shells {
+    let runs = shells
+        .iter()
+        .flat_map(|run| AWKWARD_FOLDERS.iter().map(move |name| (run, *name)));
+    for ((shell, command), name) in runs {
+        let (shell, command) = (shell.clone(), *command);
         if !installed(s, &shell) {
             continue;
         }
-        let name = match shell {
-            Shell::Powershell | Shell::Pwsh => AWKWARD_FOLDER.replace(" [1]", ""),
-            _ => AWKWARD_FOLDER.to_string(),
-        };
-        let folder = f.root.join(&name);
+        let folder = f.root.join(name);
         fs::create_dir_all(&folder).unwrap();
         let directory = folder.to_string_lossy().into_owned();
         let leaf = format!("LEAF=<{name}>");
@@ -1693,7 +1697,6 @@ mod known_issues {
     use super::*;
 
     #[test]
-    #[ignore = "known issue: Windows PowerShell starts in its own folder when the folder's name has [ or ]"]
     fn powershell_starts_in_a_folder_with_brackets_in_its_name() {
         let f = fixture();
         let s = &f.state;
