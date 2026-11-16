@@ -8,11 +8,82 @@ use crate::{
 };
 use std::path::{Component, Path, PathBuf};
 
-/// Types Windows would run, or whose default action runs something. Opening
-/// one from a terminal link would let output start a program.
-const PROGRAM_EXTENSIONS: &[&str] = &[
-    "exe", "bat", "cmd", "com", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msi",
-    "msp", "lnk", "scr", "hta", "cpl", "reg", "jar",
+/// The only types a link opens with the default program: text, code, config,
+/// images and PDF, whose usual programs show them rather than run them. A link
+/// comes from whatever a program prints (an SSH server, `OSC 9;9`), so every
+/// other type, and a file with no extension, is shown in Explorer instead.
+/// Left out on purpose: scripts an installed runtime may start on a double
+/// click (`js`, `py`, `rb`, `pl`, `php`, `lua`, `sh`), and `html` and `svg`,
+/// which run script in a browser.
+const SAFE_EXTENSIONS: &[&str] = &[
+    // Text
+    "txt",
+    "log",
+    "md",
+    "markdown",
+    "rst",
+    "csv",
+    "tsv",
+    "diff",
+    "patch",
+    // Code
+    "rs",
+    "c",
+    "h",
+    "cc",
+    "cpp",
+    "cxx",
+    "hpp",
+    "hh",
+    "cs",
+    "go",
+    "java",
+    "kt",
+    "kts",
+    "swift",
+    "ts",
+    "tsx",
+    "jsx",
+    "css",
+    "scss",
+    "sass",
+    "less",
+    "sql",
+    "vue",
+    "svelte",
+    "dart",
+    "zig",
+    // Config
+    "json",
+    "jsonc",
+    "json5",
+    "yaml",
+    "yml",
+    "toml",
+    "ini",
+    "cfg",
+    "conf",
+    "xml",
+    "lock",
+    "properties",
+    "editorconfig",
+    "gitignore",
+    "gitattributes",
+    "env",
+    // Images
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "bmp",
+    "webp",
+    "ico",
+    "tif",
+    "tiff",
+    "avif",
+    "heic",
+    // Documents
+    "pdf",
 ];
 
 /// Longest path accepted; links come from arbitrary output.
@@ -103,8 +174,9 @@ pub fn resolve(reference: &str, cwd: Option<&str>) -> Option<PathBuf> {
     full.is_file().then_some(full)
 }
 
-/// Whether opening the file with its default program could run something.
-pub fn is_program(path: &Path) -> bool {
+/// Whether the file's type is one the default program only shows (see
+/// [`SAFE_EXTENSIONS`]).
+pub fn opens_safely(path: &Path) -> bool {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -112,9 +184,9 @@ pub fn is_program(path: &Path) -> bool {
     // Windows ignores trailing dots and spaces: `run.exe.` is `run.exe`.
     let name = name.trim_end_matches(['.', ' ']);
     name.rsplit_once('.').is_some_and(|(_, ext)| {
-        PROGRAM_EXTENSIONS
+        SAFE_EXTENSIONS
             .iter()
-            .any(|blocked| blocked.eq_ignore_ascii_case(ext))
+            .any(|safe| safe.eq_ignore_ascii_case(ext))
     })
 }
 
@@ -169,10 +241,10 @@ pub fn plan(
     find: impl Fn(&str) -> Option<PathBuf>,
 ) -> AppResult<Plan> {
     let system = || {
-        if is_program(path) {
-            Plan::Reveal(path.to_path_buf())
-        } else {
+        if opens_safely(path) {
             Plan::Default(path.to_path_buf())
+        } else {
+            Plan::Reveal(path.to_path_buf())
         }
     };
     match editor {
@@ -265,8 +337,9 @@ mod tests {
     }
 
     #[test]
-    fn program_and_script_types_are_recognised_whatever_the_spelling() {
+    fn only_known_safe_types_open_whatever_the_spelling() {
         for name in [
+            // Programs and scripts.
             "a.exe",
             "A.EXE",
             "a.bat",
@@ -288,15 +361,50 @@ mod tests {
             "a.cpl",
             "a.reg",
             "a.jar",
+            // Types the old block list missed.
+            "a.url",
+            "a.scf",
+            "a.pif",
+            "a.msc",
+            "a.appref-ms",
+            "a.application",
+            "a.settingcontent-ms",
+            "a.chm",
+            "a.py",
+            "a.pyw",
+            "a.diagcab",
+            "a.sh",
+            "a.html",
+            "a.svg",
+            // Disguised.
             "a.txt.exe",
             "a.exe.",
             "a.exe ",
+            "a.exe . .",
             r"C:\x\a.Ps1",
+            // No extension.
+            "exe",
+            "a",
+            "Makefile",
+            "a.",
+            "",
         ] {
-            assert!(is_program(Path::new(name)), "{name}");
+            assert!(!opens_safely(Path::new(name)), "{name:?}");
         }
-        for name in ["a.rs", "a.json", "a.jsx", "exe", "a.exec", "a"] {
-            assert!(!is_program(Path::new(name)), "{name}");
+        for name in [
+            "a.rs",
+            "a.json",
+            "a.jsx",
+            "A.TXT",
+            "a.md",
+            "a.yaml",
+            "a.png",
+            "a.pdf",
+            "a.log.",
+            "a.txt  ",
+            r"C:\x\مجلد\ملف.Toml",
+        ] {
+            assert!(opens_safely(Path::new(name)), "{name:?}");
         }
     }
 
@@ -315,6 +423,16 @@ mod tests {
             plan(text, None, None, Editor::System, none).unwrap(),
             Plan::Default(text.to_path_buf())
         );
+        // An unknown type, or none, is shown and never opened.
+        for odd in [r"C:\x\link.url", r"C:\x\tool.py", r"C:\x\README"] {
+            let odd = Path::new(odd);
+            assert_eq!(
+                plan(odd, None, None, Editor::System, none).unwrap(),
+                Plan::Reveal(odd.to_path_buf()),
+                "{}",
+                odd.display()
+            );
+        }
     }
 
     #[test]
