@@ -504,6 +504,15 @@ fn a_session_folder_must_be_an_existing_absolute_folder() {
         file.to_string_lossy().into_owned(),
         "C:project".into(),
         "/home/user".into(),
+        // The same folder through a share or a device path: never touched.
+        format!(r"\\localhost\{}$\{}", &root[..1], &root[3..]),
+        format!(
+            "//localhost/{}$/{}",
+            &root[..1],
+            root[3..].replace('\\', "/")
+        ),
+        format!(r"\\?\{root}"),
+        format!(r"\\.\{root}"),
     ] {
         assert_eq!(
             code(s.create_session(Shell::Cmd, "user", Some(directory.clone()))),
@@ -1756,7 +1765,6 @@ mod known_issues {
     }
 
     #[test]
-    #[ignore = "known issue: ids that differ only in case are two projects with one log folder"]
     fn a_project_id_in_capitals_is_refused() {
         let f = fixture();
         let mut project = cmd_project(&f, "echo ok");
@@ -1765,7 +1773,6 @@ mod known_issues {
     }
 
     #[test]
-    #[ignore = "known issue: a WSL distribution name may start with a dash, as an option does"]
     fn a_distribution_name_cannot_look_like_an_option() {
         for id in ["wsl:--exec", "wsl:-d", "wsl:-", "wsl:."] {
             assert_eq!(Shell::parse(id), None, "{id}");

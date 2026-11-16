@@ -596,6 +596,52 @@ fn a_1_1_file_migrates_to_schema_5_with_no_stacks_and_a_backup() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// A schema 5 file whose IDs were saved in capitals, as 1.10 allowed.
+#[test]
+fn a_version_5_file_with_capital_ids_loads_them_in_lowercase() {
+    let root = temp_root("capital-ids");
+    let file = root.join("projects.json");
+    let id = uuid::Uuid::new_v4().to_string();
+    let stack = uuid::Uuid::new_v4().to_string();
+    let project = |id: &str| {
+        format!(
+            r#"{{"id":"{id}","name":"Caps","directory":{directory},"command":"npm start","shell":"cmd","restart":"never","env":[],"loadProfile":false,"alertOnCrash":true,"alertCpuPercent":null,"alertMemoryMb":null}}"#,
+            directory = serde_json::to_string(&root.to_string_lossy()).unwrap()
+        )
+    };
+    let original = format!(
+        r#"{{"schemaVersion":5,"projects":[{}],"stacks":[{{"id":"{}","name":"S","members":[{{"projectId":"{}","waitFor":"ready","timeoutSec":120}}]}}]}}"#,
+        project(&id.to_uppercase()),
+        stack.to_uppercase(),
+        id.to_uppercase()
+    );
+    fs::write(&file, &original).unwrap();
+    let store = ProjectStore::open(file.clone()).unwrap();
+    assert_eq!(store.load_error, None);
+    assert_eq!(store.projects[0].id, id);
+    assert_eq!(store.stacks[0].id, stack);
+    // The member still names its project.
+    assert_eq!(store.stacks[0].members[0].project_id, id);
+
+    // Two IDs that differ only in case are one ID: the file is refused, kept.
+    let clash = format!(
+        r#"{{"schemaVersion":5,"projects":[{},{}],"stacks":[]}}"#,
+        project(&id),
+        project(&id.to_uppercase())
+    );
+    fs::write(&file, &clash).unwrap();
+    let store = ProjectStore::open(file.clone()).unwrap();
+    assert!(store.load_error.is_some());
+    assert_eq!(fs::read_to_string(&file).unwrap(), clash);
+
+    // A new ID in capitals is refused when saved.
+    let mut store = ProjectStore::open(root.join("new.json")).unwrap();
+    let mut caps = project_in(&root);
+    caps.id = caps.id.to_uppercase();
+    assert!(store.save(caps).is_err());
+    fs::remove_dir_all(root).unwrap();
+}
+
 fn stack_of(ids: &[&str]) -> crate::models::Stack {
     crate::models::Stack {
         id: uuid::Uuid::new_v4().to_string(),

@@ -54,9 +54,11 @@ impl Shell {
         }
     }
 
-    /// A name that is safe on a command line and in the session's label.
+    /// A name that is safe on a command line and in the session's label. It may
+    /// not start with `-` (it would read as an option of `wsl.exe`) or `.`.
     pub fn valid_distribution(name: &str) -> bool {
         (1..=64).contains(&name.len())
+            && !name.starts_with(['-', '.'])
             && name
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))

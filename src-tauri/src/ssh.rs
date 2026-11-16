@@ -4,7 +4,7 @@
 use crate::{
     error::{AppError, AppResult},
     logs::valid_project_id,
-    security::has_traversal,
+    security::check_reported_folder,
     storage::write_atomic,
 };
 use serde::{Deserialize, Serialize};
@@ -108,12 +108,12 @@ fn valid_jump(jump: &str) -> bool {
     valid_host(host) && port.is_none_or(|p| p.parse::<u16>().is_ok_and(|p| p > 0))
 }
 
+/// A key file on a drive. A share is refused before `is_file` looks at it:
+/// that would make Windows offer the user's credentials to its server.
 fn valid_identity(file: &str) -> bool {
-    let path = Path::new(file);
-    path.is_absolute()
-        && !has_traversal(file)
+    check_reported_folder(file).is_ok()
         && !file.chars().any(char::is_control)
-        && path.is_file()
+        && Path::new(file).is_file()
 }
 
 /// Why a host can't be used, in the words shown beside the field.

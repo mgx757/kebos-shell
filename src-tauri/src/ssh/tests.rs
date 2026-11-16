@@ -367,3 +367,24 @@ fn quotes_arabic_and_very_long_lines_in_a_config_are_read_or_flagged() {
     assert_eq!(import.hosts[4].user.as_deref(), Some("u"));
     assert_eq!(import.hosts[5].user.as_deref(), Some("x"));
 }
+
+#[test]
+fn an_identity_file_on_a_share_is_refused_before_it_is_looked_at() {
+    let file = existing_file();
+    let mut h = host();
+    h.identity_file = Some(file.clone());
+    assert_eq!(problem(&input(&h)), None);
+    for shared in [
+        format!(r"\localhost\{}$\{}", &file[..1], &file[3..]),
+        format!(
+            "//localhost/{}$/{}",
+            &file[..1],
+            file[3..].replace('\\', "/")
+        ),
+        format!(r"\?\{file}"),
+        format!(r"\.\{file}"),
+    ] {
+        h.identity_file = Some(shared.clone());
+        assert!(problem(&input(&h)).is_some(), "{shared}");
+    }
+}

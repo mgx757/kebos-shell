@@ -130,6 +130,19 @@ fn load(data: &[u8]) -> AppResult<Loaded> {
             "projects.json contains the value of a secret variable.",
         )));
     }
+    // IDs are lowercase. One written in capitals (by hand, or saved before
+    // 1.11) is lowercased here: Windows folders and Credential Manager ignore
+    // case, so `ABC…` and `abc…` would share a log folder and secrets. Two IDs
+    // that differ only in case then fail as duplicates.
+    for project in &mut file.projects {
+        project.id.make_ascii_lowercase();
+    }
+    for stack in &mut file.stacks {
+        stack.id.make_ascii_lowercase();
+        for member in &mut stack.members {
+            member.project_id.make_ascii_lowercase();
+        }
+    }
     let mut ids = std::collections::HashSet::new();
     if file
         .projects
@@ -242,8 +255,13 @@ fn validate_environment(env: &[EnvVar]) -> AppResult<()> {
     Ok(())
 }
 
+/// A saved ID: a UUID in lowercase (see the note in `load`).
+fn valid_new_id(id: &str) -> bool {
+    valid_project_id(id) && !id.bytes().any(|b| b.is_ascii_uppercase())
+}
+
 pub fn validate_project(project: &Project) -> AppResult<()> {
-    if !valid_project_id(&project.id) {
+    if !valid_new_id(&project.id) {
         return Err(AppError::invalid("Invalid project ID."));
     }
     validate_environment(&project.env)?;
@@ -291,7 +309,7 @@ const MAX_STACK_TIMEOUT: u32 = 3600;
 
 /// Everything about a stack that doesn't depend on the projects.
 fn validate_stack_shape(stack: &Stack) -> AppResult<()> {
-    if !valid_project_id(&stack.id) {
+    if !valid_new_id(&stack.id) {
         return Err(AppError::invalid("Invalid stack ID."));
     }
     let name = stack.name.trim();

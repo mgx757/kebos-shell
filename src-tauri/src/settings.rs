@@ -5,7 +5,7 @@ use crate::{
     error::{AppError, AppResult},
     i18n::Language,
     models::Shell,
-    security::has_traversal,
+    security::check_reported_folder,
     storage::{preserved, write_atomic},
 };
 use serde::{Deserialize, Serialize};
@@ -333,7 +333,11 @@ fn validate_values(settings: &Settings) -> AppResult<()> {
 pub fn validate(settings: &Settings) -> AppResult<()> {
     validate_values(settings)?;
     let directory = &settings.default_directory;
-    if !directory.is_empty() && (!Path::new(directory).is_dir() || has_traversal(directory)) {
+    // A drive path only, checked before `is_dir` touches it. A stored share
+    // still loads (it isn't touched then); the engine refuses to start in it.
+    if !directory.is_empty()
+        && (check_reported_folder(directory).is_err() || !Path::new(directory).is_dir())
+    {
         return Err(AppError::invalid(
             "Default directory must be an existing folder.",
         ));
@@ -573,6 +577,14 @@ mod tests {
             (13, 100_001, String::new(), false),
             (13, 5_000, "relative\\folder".to_string(), false),
             (13, 5_000, format!("{directory}\\missing"), false),
+            // The same folder through a share or a device path.
+            (
+                13,
+                5_000,
+                format!(r"\\localhost\{}$\{}", &directory[..1], &directory[3..]),
+                false,
+            ),
+            (13, 5_000, format!(r"\\?\{directory}"), false),
         ] {
             let result = store.save(Settings {
                 font_size,

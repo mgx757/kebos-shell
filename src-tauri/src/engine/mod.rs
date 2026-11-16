@@ -357,7 +357,9 @@ impl Engine {
             ));
         }
         let path = Path::new(directory);
-        if !path.is_absolute() || !path.is_dir() || crate::security::has_traversal(directory) {
+        // A drive path only, checked before `is_dir` touches it: a share would
+        // make Windows offer the user's credentials to its server.
+        if crate::security::check_reported_folder(directory).is_err() || !path.is_dir() {
             return Err(AppError::invalid(
                 "Working directory does not exist or is not an absolute path.",
             ));
@@ -531,7 +533,9 @@ impl Engine {
             ));
         }
         let path = Path::new(directory);
-        if !path.is_absolute() || !path.is_dir() || crate::security::has_traversal(directory) {
+        // A drive path only, checked before `is_dir` touches it: a share would
+        // make Windows offer the user's credentials to its server.
+        if crate::security::check_reported_folder(directory).is_err() || !path.is_dir() {
             return Err(AppError::invalid(
                 "Working directory must be an existing absolute path.",
             ));
@@ -671,7 +675,9 @@ impl Engine {
             ));
         }
         let path = Path::new(directory);
-        if !path.is_absolute() || !path.is_dir() || crate::security::has_traversal(directory) {
+        // A drive path only, checked before `is_dir` touches it: a share would
+        // make Windows offer the user's credentials to its server.
+        if crate::security::check_reported_folder(directory).is_err() || !path.is_dir() {
             return Err(AppError::invalid(
                 "Working directory does not exist or is not an absolute path.",
             ));

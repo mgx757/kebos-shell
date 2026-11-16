@@ -166,4 +166,18 @@ mod tests {
         delete(&project, "API_KEY");
         assert_eq!(store().read(&documented).unwrap(), None);
     }
+
+    /// `projects.json` lowercases a project ID written in capitals; its
+    /// secrets, saved under the old spelling, must still be found.
+    #[test]
+    fn a_secret_saved_under_a_capitalised_id_is_found_in_lowercase() {
+        if unavailable_here() {
+            return;
+        }
+        let project = uuid::Uuid::new_v4().to_string();
+        save(&project.to_uppercase(), "API_KEY", "value").unwrap();
+        assert_eq!(load(&project, "API_KEY").unwrap().as_deref(), Some("value"));
+        delete(&project, "API_KEY");
+        assert_eq!(load(&project.to_uppercase(), "API_KEY").unwrap(), None);
+    }
 }
