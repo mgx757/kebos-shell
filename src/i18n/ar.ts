@@ -863,6 +863,8 @@ export const ar: Messages = {
       addTitle: 'إضافة مشروع',
       subtitle: 'وجّه OLUZA Shell إلى مجلد والأمر الذي تشغّله به.',
       chooseDirectory: 'اختيار مجلد المشروع',
+      emptyVariable:
+        'أدخل قيمة للمتغير {name} أو احذفه: المتغير ذو القيمة الفارغة لا يكون معرَّفًا للبرنامج.',
       name: 'اسم المشروع',
       directory: 'مجلد المشروع',
       command: 'أمر التشغيل',

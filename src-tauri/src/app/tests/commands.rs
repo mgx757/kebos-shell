@@ -406,11 +406,14 @@ fn many_sessions_started_at_once_each_get_their_own_number() {
     }
     for session in &sessions {
         let seen = wait_for_text(s, &session.id, &format!("ID_{}", &session.id[..8]));
-        assert_eq!(
-            seen.matches("ID_").count(),
-            2,
-            "only its own line: {seen:?}"
-        );
+        // Only its own line. Counting `ID_` is not enough: cmd may also put
+        // the command in its window title.
+        for other in sessions.iter().filter(|o| o.id != session.id) {
+            assert!(
+                !seen.contains(&format!("ID_{}", &other.id[..8])),
+                "another session's line: {seen:?}"
+            );
+        }
         s.close_session(&session.id).unwrap();
     }
     assert!(s.engine.list().is_empty());
@@ -993,8 +996,8 @@ fn project_fields_are_accepted_up_to_their_limits_and_not_beyond() {
             with(&|p| p.name = "ط".repeat(100)),
         ),
         (
-            "a command of 8,192 bytes",
-            with(&|p| p.command = "x".repeat(8192)),
+            "a command of 8,191 bytes, the most cmd.exe reads",
+            with(&|p| p.command = "x".repeat(8191)),
         ),
         (
             "a command of several lines",
@@ -1018,10 +1021,6 @@ fn project_fields_are_accepted_up_to_their_limits_and_not_beyond() {
         (
             "a value of 32 KiB",
             with(&|p| p.env = vec![variable("BIG", &"v".repeat(32 * 1024))]),
-        ),
-        (
-            "an empty value",
-            with(&|p| p.env = vec![variable("EMPTY", "")]),
         ),
         (
             "a value of anything else",
@@ -1065,12 +1064,20 @@ fn project_fields_are_accepted_up_to_their_limits_and_not_beyond() {
         ),
         ("no command", with(&|p| p.command = " \t ".into())),
         (
-            "a command of 8,193 bytes",
-            with(&|p| p.command = "x".repeat(8193)),
+            "a command of 8,192 bytes",
+            with(&|p| p.command = "x".repeat(8192)),
         ),
         (
-            "a command of 8,193 bytes in fewer characters",
-            with(&|p| p.command = "ط".repeat(4097)),
+            "a command of 8,192 bytes in fewer characters",
+            with(&|p| p.command = "ط".repeat(4096)),
+        ),
+        (
+            "an empty value, which the program would see as no variable",
+            with(&|p| p.env = vec![variable("EMPTY", "")]),
+        ),
+        (
+            "an empty value after a good one",
+            with(&|p| p.env = vec![variable("A", "1"), variable("EMPTY", "")]),
         ),
         (
             "a command with a NUL",
@@ -1173,13 +1180,14 @@ fn project_variables_reach_the_process_exactly_as_entered() {
     let s = &f.state;
     let value = "a=b \"q\" 'r' & | > %PATH% $HOME `x` ^ مرحبا 🙂 \\";
     let mut project = f.project(concat!(
-        r#"Write-Output "A=[$env:OLUZA_A]"; Write-Output "E=[$env:OLUZA_E]"; "#,
+        r#"Write-Output "A=[$env:OLUZA_A]"; "#,
         r#"Write-Output "L=[$($env:OLUZA_L.Length)]"; "#,
         r#"Write-Output "M=[$($env:OLUZA_M -replace "`r`n", '|')]""#,
     ));
     project.env = vec![
+        // An empty value is refused when saving (see
+        // `project_fields_are_accepted_up_to_their_limits_and_not_beyond`).
         variable("OLUZA_A", value),
-        variable("OLUZA_E", ""),
         variable("OLUZA_L", &"v".repeat(32 * 1024)),
         variable("OLUZA_M", "one\r\ntwo"),
     ];
@@ -1190,7 +1198,6 @@ fn project_variables_reach_the_process_exactly_as_entered() {
     assert!(seen.contains(&format!("A=[{value}]")), "{seen:?}");
     assert!(seen.contains("L=[32768]"), "{seen:?}");
     assert!(seen.contains("M=[one|two]"), "{seen:?}");
-    assert!(seen.contains("E=[]"), "{seen:?}");
 }
 
 #[test]
@@ -1733,7 +1740,6 @@ mod known_issues {
     }
 
     #[test]
-    #[ignore = "known issue: an import that is refused has already added the entries before the bad one"]
     fn a_refused_ssh_import_adds_nothing() {
         let f = fixture();
         let s = &f.state;

@@ -310,22 +310,30 @@ impl HostStore {
     }
 
     pub fn add(&mut self, input: HostInput) -> AppResult<Vec<Host>> {
-        let input = normalized(input);
-        checked(&input)?;
-        if self.hosts.len() >= MAX_HOSTS {
-            return Err(invalid("There is a limit of 200 hosts."));
-        }
+        self.add_all(vec![input])
+    }
+
+    /// Adds every host, or none: each is checked before the file is written
+    /// once, so an entry that can't be used leaves the list as it was.
+    pub fn add_all(&mut self, inputs: Vec<HostInput>) -> AppResult<Vec<Host>> {
         let mut hosts = self.hosts.clone();
-        hosts.push(Host {
-            id: uuid::Uuid::new_v4().to_string(),
-            name: input.name,
-            host: input.host,
-            port: input.port,
-            user: input.user,
-            identity_file: input.identity_file,
-            jump_host: input.jump_host,
-            group_color: input.group_color,
-        });
+        for input in inputs {
+            let input = normalized(input);
+            checked(&input)?;
+            if hosts.len() >= MAX_HOSTS {
+                return Err(invalid("There is a limit of 200 hosts."));
+            }
+            hosts.push(Host {
+                id: uuid::Uuid::new_v4().to_string(),
+                name: input.name,
+                host: input.host,
+                port: input.port,
+                user: input.user,
+                identity_file: input.identity_file,
+                jump_host: input.jump_host,
+                group_color: input.group_color,
+            });
+        }
         self.persist(hosts)
     }
 

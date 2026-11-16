@@ -833,6 +833,8 @@ export const en = {
       subtitle:
         'Point OLUZA Shell at a folder and the command you use to run it.',
       chooseDirectory: 'Choose project directory',
+      emptyVariable:
+        'Enter a value for {name}, or remove it: a variable with an empty value is not defined for the program.',
       name: 'Project name',
       directory: 'Project directory',
       command: 'Launch command',

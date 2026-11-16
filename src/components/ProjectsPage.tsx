@@ -391,6 +391,14 @@ function ProjectDialog({
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
+    // An empty value would reach the program as no variable at all.
+    const empty = env.find(
+      (row) => row.name.trim() && !row.secret && !(row.value ?? ''),
+    );
+    if (empty) {
+      setError(t('projects.form.emptyVariable', { name: empty.name.trim() }));
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -481,7 +489,7 @@ function ProjectDialog({
               id="project-command"
               aria-describedby="command-help"
               required
-              maxLength={8192}
+              maxLength={8191}
               rows={2}
               value={command}
               onChange={(event) => setCommand(event.target.value)}

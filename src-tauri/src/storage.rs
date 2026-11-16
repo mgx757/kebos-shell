@@ -255,6 +255,32 @@ fn validate_environment(env: &[EnvVar]) -> AppResult<()> {
     Ok(())
 }
 
+/// The longest launch command: cmd.exe reads at most 8,191 characters.
+pub const MAX_COMMAND_BYTES: usize = 8191;
+const COMMAND_TOO_LONG: &str = "Enter a launch command of up to 8,191 bytes.";
+
+/// [`validate_project`], plus the rules only a project being saved must meet,
+/// so a project saved before them still starts.
+pub fn validate_saved_project(project: &Project) -> AppResult<()> {
+    validate_project(project)?;
+    if project.command.len() > MAX_COMMAND_BYTES {
+        return Err(AppError::invalid(COMMAND_TOO_LONG));
+    }
+    // An empty value reaches the program as no variable at all (cmd's
+    // `if defined`, PowerShell's `Test-Path env:`).
+    if let Some(empty) = project
+        .env
+        .iter()
+        .find(|v| !v.secret && v.value.as_deref().unwrap_or_default().is_empty())
+    {
+        return Err(AppError::invalid(format!(
+            "Enter a value for {}, or remove it: a variable with an empty value is not defined for the program.",
+            empty.name
+        )));
+    }
+    Ok(())
+}
+
 /// A saved ID: a UUID in lowercase (see the note in `load`).
 fn valid_new_id(id: &str) -> bool {
     valid_project_id(id) && !id.bytes().any(|b| b.is_ascii_uppercase())
@@ -287,13 +313,13 @@ pub fn validate_project(project: &Project) -> AppResult<()> {
             "Enter a project name between 1 and 100 characters.",
         ));
     }
+    // 8,192 here, not MAX_COMMAND_BYTES: a project saved before 1.11 may hold
+    // that many and must still start. Saving applies the lower limit.
     if project.command.trim().is_empty()
-        || project.command.len() > 8192
+        || project.command.len() > MAX_COMMAND_BYTES + 1
         || project.command.contains('\0')
     {
-        return Err(AppError::invalid(
-            "Enter a launch command of up to 8,192 bytes.",
-        ));
+        return Err(AppError::invalid(COMMAND_TOO_LONG));
     }
     let path = Path::new(&project.directory);
     if !path.is_absolute() || !path.is_dir() || has_traversal(&project.directory) {
@@ -458,7 +484,7 @@ impl ProjectStore {
         project.name = project.name.trim().into();
         project.directory = project.directory.trim().into();
         project.command = project.command.trim().into();
-        validate_project(&project)?;
+        validate_saved_project(&project)?;
         let mut updated = self.projects.clone();
         if let Some(existing) = updated.iter_mut().find(|p| p.id == project.id) {
             *existing = project;

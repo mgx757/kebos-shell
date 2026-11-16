@@ -760,14 +760,13 @@ impl AppState {
         ssh::read_config(&self.home)
     }
 
-    /// Adds the hosts the user ticked in the import preview. The first entry that
-    /// can't be used stops the import with the reason.
+    /// Adds the hosts the user ticked in the import preview, all or none: the
+    /// first entry that can't be used stops the import with the reason, and
+    /// nothing is added.
     pub fn add_imported_hosts(&self, entries: Vec<ssh::ImportedHost>) -> AppResult<Vec<SshHost>> {
-        let mut hosts = self.hosts.lock();
-        for entry in &entries {
-            hosts.add(ssh::entry_input(entry))?;
-        }
-        Ok(hosts.list())
+        self.hosts
+            .lock()
+            .add_all(entries.iter().map(ssh::entry_input).collect())
     }
 
     pub fn host_public_key(&self, identity_file: &str) -> AppResult<String> {
@@ -908,7 +907,7 @@ impl AppState {
                 variable.value.get_or_insert_default();
             }
         }
-        storage::validate_project(&project)?;
+        storage::validate_saved_project(&project)?;
         if let Some(error) = &self.store.lock().load_error {
             return Err(AppError::storage(error.clone()));
         }

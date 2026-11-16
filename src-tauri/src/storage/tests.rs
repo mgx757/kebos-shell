@@ -367,7 +367,21 @@ fn variable_names_counts_and_sizes_are_validated() {
         is_set: true,
         ..unset
     };
-    assert!(validate_project(&project(vec![set])).is_ok());
+    assert!(validate_project(&project(vec![set.clone()])).is_ok());
+    assert!(validate_saved_project(&project(vec![set])).is_ok());
+
+    // Saved before 1.11: an empty value and a command of 8,192 bytes. It still
+    // starts (`validate_project`), and is refused only when saved again.
+    let mut old = project(vec![plain("A", "1"), plain("EMPTY", "")]);
+    old.command = "x".repeat(MAX_COMMAND_BYTES + 1);
+    assert!(validate_project(&old).is_ok());
+    let error = validate_saved_project(&old).unwrap_err();
+    assert!(error.message.contains("8,191"), "{}", error.message);
+    old.command = "x".repeat(MAX_COMMAND_BYTES);
+    let error = validate_saved_project(&old).unwrap_err();
+    assert!(error.message.contains("EMPTY"), "{}", error.message);
+    old.env.pop();
+    assert!(validate_saved_project(&old).is_ok());
     fs::remove_dir_all(root).unwrap();
 }
 
