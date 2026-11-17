@@ -79,6 +79,7 @@ pub fn select(mut candidates: Vec<Candidate>) -> Vec<Candidate> {
 /// would be typed into the new shell), clipboard writes, and device control
 /// strings. Everything else, colours included, is kept.
 pub fn sanitize(bytes: &[u8]) -> Vec<u8> {
+    let bytes = &without_c1(bytes);
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
@@ -134,6 +135,24 @@ pub fn sanitize(bytes: &[u8]) -> Vec<u8> {
                 out.extend_from_slice(&bytes[i..i + 2]);
                 i += 2;
             }
+        }
+    }
+    out
+}
+
+/// Drops the C1 controls U+0080–U+009F (`C2 80`–`C2 9F` in UTF-8). They are
+/// one-character forms of CSI, OSC, DCS and the rest, which would slip past
+/// the ESC rules in [`sanitize`]. `C2` is always a lead byte, so a pair never
+/// starts inside another character.
+fn without_c1(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == 0xc2 && bytes.get(i + 1).is_some_and(|b| (0x80..=0x9f).contains(b)) {
+            i += 2;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
         }
     }
     out

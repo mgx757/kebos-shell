@@ -196,6 +196,26 @@ fn saved_requests_for_replies_are_not_replayed() {
 }
 
 #[test]
+fn eight_bit_c1_controls_are_dropped() {
+    // CSI 6n, OSC 52 ended by C1 ST, DCS ended by BEL, and a lone NEL, all in
+    // their one-character UTF-8 forms.
+    let raw = "a\u{9b}6nb\u{9d}52;c;aGk=\u{9c}c\u{90}q$q\u{07}d\u{85}e".as_bytes();
+    let clean = sanitize(raw);
+    assert!(
+        !clean
+            .windows(2)
+            .any(|w| w[0] == 0xc2 && (0x80..=0x9f).contains(&w[1])),
+        "{clean:?}"
+    );
+    // What is left is plain text; nothing turns into a request.
+    let text = String::from_utf8(clean).unwrap();
+    assert_eq!(text, "a6nb52;c;aGk=cq$q\u{07}de");
+    // Other characters with a C2 lead byte, and multi-byte text, are kept.
+    let kept = "©½ é 中文 مرحبا \u{a0}";
+    assert_eq!(sanitize(kept.as_bytes()), kept.as_bytes());
+}
+
+#[test]
 fn local_time_has_a_date_and_minutes() {
     let text = local_time(1_800_000_000);
     assert_eq!(text.len(), 16, "{text}");

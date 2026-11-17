@@ -7,19 +7,22 @@ import { useWorkspace, workspace } from '../workspace';
 import { BrandMark, Modal, Switch } from './ui';
 import { formatDateTime, t } from '../i18n';
 
+/** Opens `url` in the default browser. A button, not a link: with no `href`,
+ * a middle click or the context menu can't make the WebView open it itself. */
 function ExternalLink({ url, children }: { url: string; children: string }) {
   return (
-    <a
-      href={url}
-      onClick={(event) => {
-        event.preventDefault();
+    <button
+      type="button"
+      className="link-button"
+      title={url}
+      onClick={() => {
         api
           .openUrl(url)
           .catch((error) => workspace.notify(errorMessage(error), true));
       }}
     >
       {children}
-    </a>
+    </button>
   );
 }
 

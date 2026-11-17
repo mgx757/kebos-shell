@@ -687,8 +687,9 @@ export const ar: Messages = {
         'يُظهر تبويبات SSH للوكلاء ويتيح لهم قراءة مخرجاتها الآتية من الجهاز البعيد. لا يمكن للوكلاء تشغيل أوامر فيها أبدًا. متوقف افتراضيًا.',
       setup: 'إعداد وكيل',
       setupNote:
-        'شغّل الأمر الأول مرة واحدة في طرفية لإضافة OLUZA Shell إلى Claude Code، أو أضف الأسطر إلى ‎~/.codex/config.toml‎ لـ Codex.',
+        'شغّل الأمر الأول مرة واحدة في PowerShell، أو الثاني في cmd، لإضافة OLUZA Shell إلى Claude Code. ولـ Codex أضف الأسطر إلى ‎~/.codex/config.toml‎.',
       copyClaude: 'نسخ أمر الإعداد لـ Claude Code',
+      copyClaudeCmd: 'نسخ أمر الإعداد لـ Claude Code ‏(cmd)',
       copyCodex: 'نسخ الإعداد لـ Codex',
       copied: 'تم النسخ.',
       recent: 'الاستدعاءات الأخيرة',
@@ -977,7 +978,8 @@ export const ar: Messages = {
     stopFor: 'إيقاف {process} ‏(PID {pid}) على المنفذ {port}',
     stopIt: 'أوقفها',
     stopTitle: 'إيقاف العملية',
-    stopBody: 'هل تريد إيقاف {process} ‏(PID {pid}) التي تستمع على المنفذ {port}؟',
+    stopBody:
+      'هل تريد إيقاف {process} ‏(PID {pid}) التي تستمع على المنفذ {port}؟',
     children: 'ستتوقف أيضًا هذه البرامج التي بدأتها:',
     noChildren: 'لم تبدأ أي برنامج آخر.',
     confirm: 'إيقاف العملية',
@@ -988,7 +990,8 @@ export const ar: Messages = {
       service: 'هذه تابعة لخدمة في Windows ولا يمكن إيقافها من هنا.',
       access_denied:
         'تم رفض الوصول. العملية تابعة لمستخدم آخر أو تعمل بصلاحيات المسؤول. أغلقها من برنامجها، أو شغّل OLUZA Shell كمسؤول.',
-      this_app: 'هذه هي OLUZA Shell نفسها، أو مضيف الجلسات الذي يعمل في الخلفية.',
+      this_app:
+        'هذه هي OLUZA Shell نفسها، أو مضيف الجلسات الذي يعمل في الخلفية.',
     },
     freeTitle: 'تحرير منفذ',
     freeLabel: 'رقم المنفذ',

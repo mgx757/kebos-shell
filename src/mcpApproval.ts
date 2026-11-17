@@ -23,9 +23,13 @@ export function secondsLeft(deadline: number, now: number): number {
   return Math.max(0, Math.ceil((deadline - now) / 1000));
 }
 
-/** `claude mcp add`, with the path quoted for PowerShell and cmd alike. */
-export function claudeSetup(exe: string): string {
-  return `claude mcp add oluza -- "${exe}" --mcp`;
+/** `claude mcp add`, with the path quoted for the shell it is pasted into.
+ * PowerShell gets single quotes (any `'` doubled), where `$` and backticks
+ * stay plain text; cmd gets double quotes. */
+export function claudeSetup(exe: string, shell: 'powershell' | 'cmd'): string {
+  const quoted =
+    shell === 'powershell' ? `'${exe.replace(/'/g, "''")}'` : `"${exe}"`;
+  return `claude mcp add oluza -- ${quoted} --mcp`;
 }
 
 /** The lines for Codex's `~/.codex/config.toml`, as a TOML basic string. */

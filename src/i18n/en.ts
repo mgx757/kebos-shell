@@ -663,8 +663,9 @@ export const en = {
         'Shows SSH tabs to agents and lets them read their output, which comes from the remote machine. Agents can never run commands in them. Off by default.',
       setup: 'Set up an agent',
       setupNote:
-        'Run the first command once in a terminal to add OLUZA Shell to Claude Code, or add the lines to ~/.codex/config.toml for Codex.',
+        'Run the first command once in PowerShell, or the second in cmd, to add OLUZA Shell to Claude Code. For Codex, add the lines to ~/.codex/config.toml.',
       copyClaude: 'Copy setup command for Claude Code',
+      copyClaudeCmd: 'Copy setup command for Claude Code (cmd)',
       copyCodex: 'Copy setup for Codex',
       copied: 'Copied.',
       recent: 'Recent calls',

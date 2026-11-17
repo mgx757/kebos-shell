@@ -2850,8 +2850,9 @@ kbd {
   gap: 4px 12px;
   font-size: 13px;
 }
-.about-links a {
+.about-links .link-button {
   color: var(--paper);
+  font-size: inherit;
   font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 3px;

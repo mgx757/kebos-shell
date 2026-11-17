@@ -43,8 +43,20 @@ test('the countdown never goes below zero', () => {
 test('setup commands quote the path', () => {
   const exe = String.raw`C:\Program Files\OLUZA Shell\oluza-shell.exe`;
   assert.equal(
-    claudeSetup(exe),
+    claudeSetup(exe, 'powershell'),
+    String.raw`claude mcp add oluza -- 'C:\Program Files\OLUZA Shell\oluza-shell.exe' --mcp`,
+  );
+  assert.equal(
+    claudeSetup(exe, 'cmd'),
     String.raw`claude mcp add oluza -- "C:\Program Files\OLUZA Shell\oluza-shell.exe" --mcp`,
+  );
+  // PowerShell expands `$name`, `$(…)` and backticks in double quotes; in
+  // single quotes they stay text, and a `'` is doubled.
+  const odd = String.raw`C:\Users\O'Neil $(calc)` + '`n\\oluza-shell.exe';
+  assert.equal(
+    claudeSetup(odd, 'powershell'),
+    String.raw`claude mcp add oluza -- 'C:\Users\O''Neil $(calc)` +
+      "`n\\oluza-shell.exe' --mcp",
   );
   assert.equal(
     codexSetup(exe),

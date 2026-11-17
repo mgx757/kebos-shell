@@ -52,7 +52,8 @@ export default function McpSettings() {
       setError(errorMessage(e));
     }
   }
-  const claude = exe ? claudeSetup(exe) : '';
+  const claude = exe ? claudeSetup(exe, 'powershell') : '';
+  const claudeCmd = exe ? claudeSetup(exe, 'cmd') : '';
   const codex = exe ? codexSetup(exe) : '';
   return (
     <section className="settings-block">
@@ -110,6 +111,18 @@ export default function McpSettings() {
             >
               <Copy size={14} />
               {t('settings.mcp.copyClaude')}
+            </button>
+            <pre className="agent-change" dir="ltr">
+              {claudeCmd}
+            </pre>
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={!claudeCmd}
+              onClick={() => void copy(claudeCmd)}
+            >
+              <Copy size={14} />
+              {t('settings.mcp.copyClaudeCmd')}
             </button>
             <pre className="agent-change" dir="ltr">
               {codex}

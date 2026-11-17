@@ -855,22 +855,24 @@ function UsageSparkline({
   );
 }
 
+/** A button, not a link: with no `href`, a middle click or the context menu
+ * can't make the WebView open the address itself. */
 function PortLink({ port }: { port: number }) {
   const url = `http://localhost:${port}`;
   return (
-    <a
+    <button
+      type="button"
       className="link-button"
       dir="ltr"
-      href={url}
-      onClick={(event) => {
-        event.preventDefault();
+      title={url}
+      onClick={() => {
         api
           .openUrl(url)
           .catch((error) => workspace.notify(errorMessage(error), true));
       }}
     >
       localhost:{port}
-    </a>
+    </button>
   );
 }
 
