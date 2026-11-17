@@ -1,26 +1,16 @@
 // The agent-approval dialog's rules, kept apart from React so they can be
-// tested: what Enter does, when the text needs "Show all", and the setup
-// commands for Claude Code and Codex.
-
-/** The detail is shown in full up to this many characters or lines. */
-export const PREVIEW_CHARS = 600;
-export const PREVIEW_LINES = 8;
+// tested: what the dialog shows, what Enter does, and the setup commands for
+// Claude Code and Codex.
 
 /** The Allow button ignores clicks this long after the dialog opens, so a
  * click or key meant for the terminal can't approve by accident. */
 export const ALLOW_DELAY_MS = 700;
 
-export function needsShowAll(detail: string): boolean {
-  return (
-    detail.length > PREVIEW_CHARS || detail.split('\n').length > PREVIEW_LINES
-  );
-}
-
-/** The shortened text, marked as cut, for when "Show all" is not pressed. */
-export function preview(detail: string): string {
-  if (!needsShowAll(detail)) return detail;
-  const lines = detail.split('\n').slice(0, PREVIEW_LINES).join('\n');
-  return `${lines.slice(0, PREVIEW_CHARS)}…`;
+/** The text the dialog shows: always the whole detail, never a preview, so
+ * the user approves exactly what runs. The box scrolls; the back end caps a
+ * command at 2,000 characters. */
+export function shownDetail(detail: string): string {
+  return detail;
 }
 
 /** Whether a key in the dialog must be swallowed: Enter never approves,

@@ -235,11 +235,49 @@ fn multi_line_long_empty_and_disguised_commands_are_refused() {
         "echo \t hi",
         "echo safe \u{202e}fdm.exe",
         "echo a\u{2028}b",
+        "echo a\u{2029}b",
     ] {
         let (_, allowed) = run(&source, "user", command);
         assert!(!allowed, "{command:?}");
     }
+    // Hidden or padding characters: format characters (Cf) and whitespace
+    // other than U+0020.
+    for hidden in [
+        '\u{061c}',
+        '\u{200b}',
+        '\u{200c}',
+        '\u{200d}',
+        '\u{2060}',
+        '\u{feff}',
+        '\u{00ad}',
+        '\u{180e}',
+        '\u{e0001}',
+        '\u{e0041}',
+        '\u{e007f}',
+        '\u{00a0}',
+        '\u{2000}',
+        '\u{2005}',
+        '\u{200a}',
+        '\u{3000}',
+        '\u{202f}',
+        '\u{205f}',
+        '\u{1680}',
+        '\u{0085}',
+    ] {
+        let command = format!("git status{hidden}; del x");
+        let (_, allowed) = run(&source, "user", &command);
+        assert!(!allowed, "{command:?}");
+    }
     assert!(source.asked.lock().is_empty());
+    // Ordinary text in any script still passes.
+    for command in [
+        "echo مرحبا بالعالم",
+        "echo 日本語",
+        "git commit -m \"ça va\"",
+    ] {
+        let (text, allowed) = run(&source, "user", command);
+        assert!(allowed, "{command}: {text}");
+    }
     // Exactly 2,000 characters, counted as characters, not bytes.
     let (text, allowed) = run(&source, "user", &"é".repeat(MAX_COMMAND));
     assert!(allowed, "{text}");

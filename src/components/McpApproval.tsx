@@ -6,9 +6,8 @@ import { Modal } from './ui';
 import { t } from '../i18n';
 import {
   ALLOW_DELAY_MS,
-  needsShowAll,
-  preview,
   secondsLeft,
+  shownDetail,
   swallowKey,
 } from '../mcpApproval';
 
@@ -43,7 +42,6 @@ function ApprovalDialog({
   prompt: McpPrompt;
   done: () => void;
 }) {
-  const [showAll, setShowAll] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [armed, setArmed] = useState(false);
   const deny = useRef<HTMLButtonElement>(null);
@@ -67,8 +65,6 @@ function ApprovalDialog({
       (error) => workspace.notify(errorMessage(error), true),
     );
   }
-  const long = needsShowAll(prompt.detail);
-  const text = showAll ? prompt.detail : preview(prompt.detail);
   return (
     <Modal
       title={t('mcp.approval.title')}
@@ -99,17 +95,8 @@ function ApprovalDialog({
           dir="ltr"
           aria-label={t('mcp.approval.detail')}
         >
-          {text}
+          {shownDetail(prompt.detail)}
         </pre>
-        {long ? (
-          <button
-            type="button"
-            className="link-button"
-            onClick={() => setShowAll((all) => !all)}
-          >
-            {showAll ? t('mcp.approval.showLess') : t('mcp.approval.showAll')}
-          </button>
-        ) : null}
         <p className="mcp-warning">{t('mcp.approval.warning')}</p>
         <p className="mcp-countdown" aria-live="off">
           {t('mcp.approval.countdown', {

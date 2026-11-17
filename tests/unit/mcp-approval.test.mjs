@@ -1,34 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  PREVIEW_CHARS,
   claudeSetup,
   codexSetup,
-  needsShowAll,
-  preview,
   secondsLeft,
+  shownDetail,
   swallowKey,
 } from '../../src/mcpApproval.ts';
 
 test('Enter never approves', () => {
   assert.equal(swallowKey('Enter', true), true);
   assert.equal(swallowKey('NumpadEnter', true), true);
-  // Enter still works on Deny and Show all.
+  // Enter still works on Deny.
   assert.equal(swallowKey('Enter', false), false);
   // Space or a click on Allow is a deliberate choice.
   assert.equal(swallowKey(' ', true), false);
 });
 
-test('a long command is cut only behind Show all', () => {
-  const short = 'npm test';
-  assert.equal(needsShowAll(short), false);
-  assert.equal(preview(short), short);
-  const long = 'x'.repeat(PREVIEW_CHARS + 50);
-  assert.equal(needsShowAll(long), true);
-  assert.ok(preview(long).endsWith('…'));
-  assert.ok(preview(long).length < long.length);
+test('the whole command is shown, however long', () => {
+  // A routine start, padding, then the real payload at the very end.
+  const hidden = `git status${' '.repeat(1900)}; del /s /q C:\\x`;
+  assert.equal(hidden.length <= 2000, true);
+  assert.equal(shownDetail(hidden), hidden);
   const many = Array.from({ length: 20 }, (_, i) => `Stop p${i}`).join('\n');
-  assert.equal(needsShowAll(many), true);
+  assert.equal(shownDetail(many), many);
+  // The dialog renders that text and has no preview to expand first.
+  const dialog = readFileSync(
+    new URL('../../src/components/McpApproval.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(dialog, /\{shownDetail\(prompt\.detail\)\}/);
+  assert.doesNotMatch(dialog, /showAll|preview\(/);
 });
 
 test('the countdown never goes below zero', () => {

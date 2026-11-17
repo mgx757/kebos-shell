@@ -34,10 +34,40 @@ pub fn call(source: &dyn Source, agent: u32, tool: &str, args: &Value) -> (Outco
     }
 }
 
-/// Characters that would hide or reorder what the dialog shows: bidirectional
-/// overrides and isolates, and line and paragraph separators.
+/// Characters that would hide, pad or reorder what the dialog shows: every
+/// format character (Unicode category Cf: bidirectional marks and controls,
+/// zero-width characters, the soft hyphen, tag characters…), the line and
+/// paragraph separators (Zl, Zp), and any whitespace other than U+0020.
 fn disguising(c: char) -> bool {
-    matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{2028}' | '\u{2029}')
+    (c.is_whitespace() && c != ' ')
+        || matches!(
+            c,
+            // Cf, as of Unicode 15.1.
+            '\u{00ad}'
+                | '\u{0600}'..='\u{0605}'
+                | '\u{061c}'
+                | '\u{06dd}'
+                | '\u{070f}'
+                | '\u{0890}'..='\u{0891}'
+                | '\u{08e2}'
+                | '\u{180e}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206f}'
+                | '\u{feff}'
+                | '\u{fff9}'..='\u{fffb}'
+                | '\u{110bd}'
+                | '\u{110cd}'
+                | '\u{13430}'..='\u{1343f}'
+                | '\u{1bca0}'..='\u{1bca3}'
+                | '\u{1d173}'..='\u{1d17a}'
+                | '\u{e0001}'
+                | '\u{e0020}'..='\u{e007f}'
+                // Zl, Zp.
+                | '\u{2028}'
+                | '\u{2029}'
+        )
 }
 
 /// Why `command` can't be written as one line, if it can't.
@@ -52,7 +82,7 @@ pub fn command_problem(command: &str) -> Option<&'static str> {
         return Some("The command must be a single line.");
     }
     if command.chars().any(|c| c.is_control() || disguising(c)) {
-        return Some("The command contains control or direction characters.");
+        return Some("The command contains control, invisible or direction characters, or a space other than U+0020.");
     }
     None
 }

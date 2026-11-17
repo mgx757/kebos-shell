@@ -1064,8 +1064,6 @@ export const en = {
       action: 'Action',
       target: 'On',
       detail: 'Exactly what will run',
-      showAll: 'Show all',
-      showLess: 'Show less',
       warning:
         'Agents read program output, which can contain instructions planted by someone else. Deny anything you didn’t ask for.',
       countdown: 'Denied automatically in {seconds} s.',
