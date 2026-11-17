@@ -3,7 +3,7 @@
 //! answers the tools. Follows 3a of the threat model (the pinned host's pipe).
 use super::{
     approval::Approvals,
-    audit::Audit,
+    audit::{Audit, DISCONNECTED},
     frame::{receive, send, FrameError},
     protocol::{Outcome, Request, Response},
     tools::{self, Source},
@@ -50,6 +50,7 @@ pub async fn serve(
     name: &str,
     source: Arc<dyn Source>,
     audit: Arc<Audit>,
+    approvals: Arc<Approvals>,
     stop: Arc<Notify>,
 ) -> Result<(), String> {
     let (sid, _) = peer::current_identity()?;
@@ -76,6 +77,7 @@ pub async fn serve(
             connection,
             source.clone(),
             audit.clone(),
+            approvals.clone(),
             clients.clone(),
         ));
     }
@@ -90,10 +92,23 @@ impl Drop for Slot {
     }
 }
 
+/// Whether the bridge has gone, or sent something while a call runs (it never
+/// does: it waits for each answer). Either way the call is abandoned.
+fn left_mid_call(pipe: &NamedPipeServer) -> bool {
+    match pipe.try_read(&mut [0u8; 1]) {
+        Ok(_) => true,
+        Err(error) => error.kind() != std::io::ErrorKind::WouldBlock,
+    }
+}
+
+/// Added to the refusal that closes an agent's connection.
+const STRUCK_OUT: &str = "That is three denials in a row, so OLUZA Shell closed this agent's connection. Do not ask again unless the user wants it.";
+
 async fn connection_task(
     mut pipe: NamedPipeServer,
     source: Arc<dyn Source>,
     audit: Arc<Audit>,
+    approvals: Arc<Approvals>,
     clients: Arc<Mutex<HashSet<u32>>>,
 ) {
     let Ok(pid) = pipe::client_pid(&pipe) else {
@@ -139,8 +154,35 @@ async fn connection_task(
         let outcome = if limiter.allow(Instant::now()) {
             let source = source.clone();
             let name = tool.clone();
-            let ran =
-                tokio::task::spawn_blocking(move || tools::call(&*source, pid, &name, &args)).await;
+            let mut task =
+                tokio::task::spawn_blocking(move || tools::call(&*source, pid, &name, &args));
+            // Watch the pipe while the call runs: an agent that leaves takes
+            // its request, shown or waiting, with it.
+            let ran = loop {
+                tokio::select! {
+                    ran = &mut task => break Some(ran),
+                    ready = pipe.readable() => {
+                        if ready.is_err() || left_mid_call(&pipe) {
+                            break None;
+                        }
+                    }
+                }
+            };
+            let Some(ran) = ran else {
+                approvals.cancel_agent(pid);
+                // The call returns at once now; its slot is freed only then,
+                // so a new connection from this process can't meet its dialog.
+                if let Ok((_, verdict)) = task.await {
+                    audit.record(
+                        unix_millis(),
+                        &tool,
+                        verdict.session.as_deref(),
+                        verdict.allowed,
+                    );
+                }
+                approvals.release_agent(pid);
+                return;
+            };
             match ran {
                 Ok((outcome, verdict)) => {
                     audit.record(
@@ -161,10 +203,21 @@ async fn connection_task(
                 message: "Too many calls. At most 20 a second.".into(),
             }
         };
+        let struck_out = approvals.take_struck_out(pid);
+        let outcome = match outcome {
+            Outcome::Failed { message } if struck_out => Outcome::Failed {
+                message: format!("{message} {STRUCK_OUT}"),
+            },
+            outcome => outcome,
+        };
         if send(&mut pipe, &Response::Reply { id, outcome })
             .await
             .is_err()
         {
+            return;
+        }
+        if struck_out {
+            audit.record(unix_millis(), DISCONNECTED, None, false);
             return;
         }
     }
@@ -247,6 +300,7 @@ impl Mcp {
         };
         let stop = Arc::new(Notify::new());
         let (source, audit, signal) = (self.source.clone(), self.audit.clone(), stop.clone());
+        let approvals = self.approvals.clone();
         let spawned = std::thread::Builder::new()
             .name("oluza-mcp".into())
             .spawn(move || {
@@ -257,7 +311,9 @@ impl Mcp {
                     else {
                         return;
                     };
-                    if let Err(error) = runtime.block_on(serve(&name, source, audit, signal)) {
+                    if let Err(error) =
+                        runtime.block_on(serve(&name, source, audit, approvals, signal))
+                    {
                         tracing::warn!("{error}");
                     }
                     // A call still blocked in a tool must not hold the pipe

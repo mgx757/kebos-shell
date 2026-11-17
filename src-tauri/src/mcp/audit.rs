@@ -25,9 +25,12 @@ pub struct Audit {
     recent: Mutex<VecDeque<Entry>>,
 }
 
+/// What the app itself did to a connection, logged in place of a tool.
+pub const DISCONNECTED: &str = "disconnected";
+
 /// Tool names are fixed by us; anything else an agent sends is logged as one word.
 fn known(tool: &str) -> &str {
-    if super::tools::NAMES.contains(&tool) {
+    if super::tools::NAMES.contains(&tool) || tool == DISCONNECTED {
         tool
     } else {
         "unknown"

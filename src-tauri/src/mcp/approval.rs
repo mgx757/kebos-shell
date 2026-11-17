@@ -1,10 +1,12 @@
 //! The user's approval of an agent's action. One request is shown at a time;
 //! the others wait their turn. No answer within [`ANSWER_WAIT`] is a denial,
-//! and so is closing the pipe, turning actions off or "Disconnect agents".
-use parking_lot::{Condvar, Mutex};
+//! and so is the agent closing its pipe, turning actions off or "Disconnect
+//! agents". After a denial or a timeout the agent must wait (see [`PAUSES`])
+//! before it may ask again.
+use parking_lot::{Condvar, Mutex, MutexGuard};
 use serde::Serialize;
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     time::{Duration, Instant},
 };
 
@@ -15,6 +17,15 @@ pub const QUEUE_WAIT: Duration = Duration::from_secs(300);
 /// Requests that may wait behind the one on screen. More are refused at once,
 /// so many bridges can't hold the queue and bury the user in dialogs.
 pub const MAX_WAITING: usize = 3;
+/// How long an agent's actions are refused after its first, second, and third
+/// or later denial or timeout in a row. An allowed request starts it over.
+pub const PAUSES: [Duration; 3] = [
+    Duration::from_secs(10),
+    Duration::from_secs(30),
+    Duration::from_secs(120),
+];
+/// Denials or timeouts in a row after which the agent's connection is closed.
+pub const STRIKES_OUT: u32 = 3;
 
 /// What the dialog shows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -41,6 +52,11 @@ pub enum Decision {
     Cancelled,
     /// [`MAX_WAITING`] requests already wait; this one was never queued.
     QueueFull,
+    /// The agent's last request was denied or timed out; it may ask again in
+    /// this many seconds. Nothing was shown.
+    Paused {
+        seconds: u64,
+    },
 }
 
 /// Shows a prompt, or hides the dialog (`None`).
@@ -49,6 +65,8 @@ pub type Show = Box<dyn Fn(Option<&Prompt>) + Send + Sync>;
 /// What an agent asks to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
+    /// The process ID of the agent's bridge.
+    pub agent: u32,
     pub tab: Option<String>,
     pub tool: String,
     pub target: String,
@@ -63,8 +81,22 @@ struct State {
     waiting: HashMap<u64, Request>,
     open: Option<(Prompt, Instant)>,
     answers: HashMap<u64, Decision>,
+    /// The agent of every request shown or waiting.
+    owners: HashMap<u64, u32>,
+    /// Denials in a row, per agent.
+    strikes: HashMap<u32, Strikes>,
+    /// Agents whose pipe closed while a call ran: what they ask is cancelled.
+    gone: HashSet<u32>,
     /// The pipe is closing: anything asked now is cancelled at once.
     closed: bool,
+}
+
+struct Strikes {
+    row: u32,
+    /// Asked before this, the agent is refused without a dialog.
+    until: Instant,
+    /// Reached [`STRIKES_OUT`]; the server closes the connection.
+    out: bool,
 }
 
 pub struct Approvals {
@@ -73,6 +105,7 @@ pub struct Approvals {
     show: Mutex<Option<Show>>,
     answer_wait: Duration,
     queue_wait: Duration,
+    pauses: [Duration; 3],
 }
 
 impl Default for Approvals {
@@ -96,7 +129,15 @@ impl Approvals {
             show: Mutex::new(None),
             answer_wait,
             queue_wait,
+            pauses: PAUSES,
         }
+    }
+
+    /// Shorter pauses after a denial, for tests.
+    #[cfg(test)]
+    pub fn with_pauses(mut self, pauses: [Duration; 3]) -> Self {
+        self.pauses = pauses;
+        self
     }
 
     /// Where prompts go: the window, and a notification when it isn't focused.
@@ -122,9 +163,18 @@ impl Approvals {
         if self.show.lock().is_none() {
             return Decision::Denied;
         }
+        let agent = request.agent;
         let mut state = self.state.lock();
-        if state.closed {
+        if state.closed || state.gone.contains(&agent) {
             return Decision::Cancelled;
+        }
+        if let Some(strikes) = state.strikes.get(&agent) {
+            let left = strikes.until.saturating_duration_since(Instant::now());
+            if !left.is_zero() {
+                return Decision::Paused {
+                    seconds: left.as_secs() + u64::from(left.subsec_nanos() > 0),
+                };
+            }
         }
         // `waiting` holds the requests not yet shown.
         if state.waiting.len() >= MAX_WAITING {
@@ -134,6 +184,33 @@ impl Approvals {
         let id = state.next;
         state.queue.push_back(id);
         state.waiting.insert(id, request);
+        state.owners.insert(id, agent);
+        let decision = self.wait(&mut state, id);
+        state.owners.remove(&id);
+        match decision {
+            Decision::Allowed => {
+                state.strikes.remove(&agent);
+            }
+            Decision::Denied | Decision::TimedOut => {
+                let strikes = state.strikes.entry(agent).or_insert(Strikes {
+                    row: 0,
+                    until: Instant::now(),
+                    out: false,
+                });
+                strikes.row += 1;
+                let step = usize::try_from(strikes.row - 1).unwrap_or(usize::MAX);
+                let pause = self.pauses[step.min(self.pauses.len() - 1)];
+                strikes.until = Instant::now() + pause;
+                strikes.out |= strikes.row >= STRIKES_OUT;
+            }
+            _ => {}
+        }
+        decision
+    }
+
+    /// Waits for request `id`: shows it when its turn comes, then waits for
+    /// the answer, the deadline or a cancel.
+    fn wait(&self, state: &mut MutexGuard<'_, State>, id: u64) -> Decision {
         let asked = Instant::now();
         loop {
             if let Some(decision) = state.answers.remove(&id) {
@@ -169,8 +246,52 @@ impl Approvals {
                 self.changed.notify_all();
                 return Decision::TimedOut;
             }
-            self.changed.wait_until(&mut state, deadline);
+            self.changed.wait_until(state, deadline);
         }
+    }
+
+    /// The agent's pipe closed while one of its calls ran: closes its dialog
+    /// or drops it from the queue, and cancels anything it asks until
+    /// [`Self::release_agent`].
+    pub fn cancel_agent(&self, agent: u32) {
+        let mut state = self.state.lock();
+        state.gone.insert(agent);
+        let ids: Vec<u64> = state
+            .owners
+            .iter()
+            .filter(|(_, owner)| **owner == agent)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ids {
+            self.cancel(&mut state, id);
+        }
+        self.changed.notify_all();
+    }
+
+    /// The cancelled agent's call has ended; its process ID may connect again.
+    pub fn release_agent(&self, agent: u32) {
+        self.state.lock().gone.remove(&agent);
+    }
+
+    /// Whether the agent has just reached [`STRIKES_OUT`] denials in a row;
+    /// true once per denial from then on.
+    pub fn take_struck_out(&self, agent: u32) -> bool {
+        self.state
+            .lock()
+            .strikes
+            .get_mut(&agent)
+            .is_some_and(|strikes| std::mem::take(&mut strikes.out))
+    }
+
+    /// Cancels one request, shown or waiting.
+    fn cancel(&self, state: &mut State, id: u64) {
+        state.queue.retain(|q| *q != id);
+        state.waiting.remove(&id);
+        if state.open.as_ref().is_some_and(|(p, _)| p.id == id) {
+            state.open = None;
+            self.tell(None);
+        }
+        state.answers.insert(id, Decision::Cancelled);
     }
 
     /// The user's answer to the prompt on screen. An answer to anything else
@@ -193,9 +314,12 @@ impl Approvals {
         true
     }
 
-    /// Takes requests again after [`Self::cancel_all`].
+    /// Takes requests again after [`Self::cancel_all`], with every agent's
+    /// pause lifted: the user turned agents off and on, or disconnected them.
     pub fn reopen(&self) {
-        self.state.lock().closed = false;
+        let mut state = self.state.lock();
+        state.closed = false;
+        state.strikes.clear();
     }
 
     /// Denies everything shown or waiting, and anything asked until
@@ -237,8 +361,11 @@ mod tests {
         (approvals, shown)
     }
 
+    /// A request from a new agent each time, so no pause carries over.
     fn request(tool: &str, detail: &str) -> Request {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1000);
         Request {
+            agent: NEXT.fetch_add(1, Ordering::SeqCst),
             tab: Some("tab".into()),
             tool: tool.into(),
             target: "target".into(),
@@ -374,5 +501,123 @@ mod tests {
         wait_for(|| approvals.current().is_some());
         approvals.cancel_all();
         assert_eq!(late.join().unwrap(), Decision::Cancelled);
+    }
+
+    fn from(agent: u32, detail: &str) -> Request {
+        Request {
+            agent,
+            ..request("run_command", detail)
+        }
+    }
+
+    #[test]
+    fn an_agent_that_leaves_loses_its_dialog_and_its_place_in_the_queue() {
+        let (approvals, shown) = approvals(10_000);
+        let ask = |agent: u32, detail: &'static str| {
+            let approvals = approvals.clone();
+            std::thread::spawn(move || approvals.ask(from(agent, detail)))
+        };
+        let open = ask(1, "first");
+        wait_for(|| approvals.current().is_some());
+        let queued = ask(2, "second");
+        let other = ask(3, "third");
+        wait_for(|| approvals.state.lock().waiting.len() == 2);
+        // Agent 2 leaves while it waits: it is dropped, the dialog stays.
+        approvals.cancel_agent(2);
+        assert_eq!(queued.join().unwrap(), Decision::Cancelled);
+        assert_eq!(approvals.current().unwrap().detail, "first");
+        // Agent 1 leaves while its dialog is open: the dialog closes and the
+        // next one moves up.
+        approvals.cancel_agent(1);
+        assert_eq!(open.join().unwrap(), Decision::Cancelled);
+        assert!(shown.lock().contains(&None));
+        wait_for(|| approvals.current().is_some_and(|p| p.detail == "third"));
+        // Until released, anything the gone agent asks is cancelled at once.
+        assert_eq!(approvals.ask(from(1, "late")), Decision::Cancelled);
+        approvals.release_agent(1);
+        approvals.release_agent(2);
+        let third = approvals.current().unwrap();
+        assert!(approvals.answer(third.id, true));
+        assert_eq!(other.join().unwrap(), Decision::Allowed);
+        // A cancel is not a denial: no pause follows.
+        let again = ask(1, "again");
+        wait_for(|| approvals.current().is_some_and(|p| p.detail == "again"));
+        approvals.cancel_all();
+        assert_eq!(again.join().unwrap(), Decision::Cancelled);
+    }
+
+    #[test]
+    fn after_a_denial_the_agent_waits_longer_each_time() {
+        let pauses = [
+            Duration::from_millis(200),
+            Duration::from_millis(400),
+            Duration::from_millis(800),
+        ];
+        let approvals = Arc::new(
+            Approvals::with_waits(Duration::from_secs(10), Duration::from_secs(30))
+                .with_pauses(pauses),
+        );
+        let shown = Arc::new(Mutex::new(0));
+        let count = shown.clone();
+        approvals.attach(Box::new(move |prompt| {
+            if prompt.is_some() {
+                *count.lock() += 1;
+            }
+        }));
+        let deny = |agent: u32| {
+            let asker = {
+                let approvals = approvals.clone();
+                std::thread::spawn(move || approvals.ask(from(agent, "dir")))
+            };
+            wait_for(|| approvals.current().is_some());
+            let open = approvals.current().unwrap();
+            assert!(approvals.answer(open.id, false));
+            assert_eq!(asker.join().unwrap(), Decision::Denied);
+        };
+        for (strike, pause) in pauses.iter().enumerate() {
+            let denied = Instant::now();
+            deny(1);
+            // Refused without a dialog until the pause is over.
+            let before = *shown.lock();
+            let Decision::Paused { seconds } = approvals.ask(from(1, "dir")) else {
+                panic!("not paused after strike {strike}");
+            };
+            assert_eq!(seconds, 1);
+            assert_eq!(*shown.lock(), before);
+            // Only this agent is paused.
+            assert_eq!(approvals.state.lock().strikes.len(), 1);
+            assert_eq!(approvals.take_struck_out(1), strike == 2);
+            while denied.elapsed() < *pause {
+                assert!(matches!(
+                    approvals.ask(from(1, "dir")),
+                    Decision::Paused { .. }
+                ));
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // Once struck out, it is reported once per denial, not every call.
+        assert!(!approvals.take_struck_out(1));
+        // An allowed request starts the count over.
+        let asker = {
+            let approvals = approvals.clone();
+            std::thread::spawn(move || approvals.ask(from(1, "dir")))
+        };
+        wait_for(|| approvals.current().is_some());
+        assert!(approvals.answer(approvals.current().unwrap().id, true));
+        assert_eq!(asker.join().unwrap(), Decision::Allowed);
+        assert!(!approvals.state.lock().strikes.contains_key(&1));
+        // A timeout counts as a denial.
+        let quick = Approvals::with_waits(Duration::from_millis(30), Duration::from_secs(5))
+            .with_pauses(pauses);
+        quick.attach(Box::new(|_| {}));
+        assert_eq!(quick.ask(from(1, "dir")), Decision::TimedOut);
+        assert!(matches!(quick.ask(from(1, "dir")), Decision::Paused { .. }));
+    }
+
+    #[test]
+    fn the_real_pauses_are_ten_seconds_thirty_seconds_and_two_minutes() {
+        assert_eq!(PAUSES.map(|p| p.as_secs()), [10, 30, 120]);
+        assert_eq!(STRIKES_OUT, 3);
     }
 }

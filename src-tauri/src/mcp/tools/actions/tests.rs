@@ -22,6 +22,8 @@ enum User {
     AllowsWhileItGetsBusy,
     /// Other requests fill the queue first.
     Busy,
+    /// The agent's last request was denied a moment ago.
+    Paused,
 }
 
 struct Actions {
@@ -114,6 +116,7 @@ impl Source for Actions {
             User::Allows => Decision::Allowed,
             User::Denies => Decision::Denied,
             User::Busy => Decision::QueueFull,
+            User::Paused => Decision::Paused { seconds: 30 },
             User::AllowsWhileItGetsBusy => {
                 *self.ready.lock() = false;
                 Decision::Allowed
@@ -307,6 +310,18 @@ fn a_full_queue_is_refused_with_a_clear_message_and_nothing_runs() {
     let (text, allowed) = run(&source, "user", "dir");
     assert!(!allowed);
     assert!(text.contains("already wait"), "{text}");
+    assert!(source.written.lock().is_empty());
+}
+
+#[test]
+fn a_paused_agent_is_told_how_long_and_nothing_runs() {
+    let source = Actions::new(User::Paused);
+    let (text, allowed) = run(&source, "user", "dir");
+    assert!(!allowed);
+    assert!(
+        text.contains("paused") && text.contains("30 seconds"),
+        "{text}"
+    );
     assert!(source.written.lock().is_empty());
 }
 

@@ -22,6 +22,11 @@ const QUEUE_FULL: &str = "Refused: three other requests already wait for the use
 const CANCELLED: &str =
     "Cancelled: the user disconnected agents or turned actions off, so it was denied.";
 
+/// The refusal while the agent waits out a pause after a denial.
+fn paused(seconds: u64) -> String {
+    format!("Refused without asking: the user denied this agent's last request or did not answer it, so its actions are paused. Try again in {seconds} seconds at the earliest, and only if the user wants it.")
+}
+
 pub fn call(source: &dyn Source, agent: u32, tool: &str, args: &Value) -> (Outcome, Verdict) {
     if !source.actions_allowed() {
         return refused(ACTIONS_OFF, None);
@@ -97,6 +102,7 @@ fn approve(
     session: Option<&str>,
 ) -> Result<(), (Outcome, Verdict)> {
     let request = Request {
+        agent,
         tab: source.tab_of(agent),
         tool: tool.into(),
         target,
@@ -105,13 +111,13 @@ fn approve(
     let message = match source.ask(request) {
         // Actions turned off while the dialog was open win over the answer.
         Decision::Allowed if source.actions_allowed() => return Ok(()),
-        Decision::Allowed => CANCELLED,
-        Decision::Denied => DENIED,
-        Decision::TimedOut => TIMED_OUT,
-        Decision::Cancelled => CANCELLED,
-        Decision::QueueFull => QUEUE_FULL,
+        Decision::Allowed | Decision::Cancelled => CANCELLED.to_owned(),
+        Decision::Denied => DENIED.to_owned(),
+        Decision::TimedOut => TIMED_OUT.to_owned(),
+        Decision::QueueFull => QUEUE_FULL.to_owned(),
+        Decision::Paused { seconds } => paused(seconds),
     };
-    Err(refused(message, session.map(str::to_owned)))
+    Err(refused(&message, session.map(str::to_owned)))
 }
 
 /// Why the session can't take a command now, if it can't.

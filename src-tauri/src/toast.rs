@@ -8,7 +8,11 @@ use crate::{
     engine::{AttentionEvent, AttentionKind},
     i18n::{tr, Text},
 };
+#[cfg(windows)]
+use parking_lot::Mutex;
 use std::sync::Arc;
+#[cfg(windows)]
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 /// Shows `alert`. A failure is logged without its text and otherwise ignored.
@@ -67,6 +71,20 @@ pub fn attention(app: &AppHandle, event: &AttentionEvent) {
 /// An agent's action waits for approval while the window isn't focused: a
 /// notification that brings the window and its dialog forward. Shown even with
 /// notifications off, because an unseen request is denied in 60 seconds.
+/// One approval toast may still be on screen this long after it was shown
+/// (Windows' longest display time); no second one is raised meanwhile.
+#[cfg(windows)]
+const APPROVAL_TOAST_GAP: Duration = Duration::from_secs(25);
+
+#[cfg(windows)]
+static LAST_APPROVAL_TOAST: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Whether a new approval toast may show, given when the last one did.
+#[cfg(windows)]
+fn approval_toast_due(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|shown| now.saturating_duration_since(shown) >= APPROVAL_TOAST_GAP)
+}
+
 #[cfg(windows)]
 pub fn mcp_approval(app: &AppHandle) {
     let focused = app
@@ -75,6 +93,14 @@ pub fn mcp_approval(app: &AppHandle) {
         .unwrap_or(false);
     if focused {
         return;
+    }
+    {
+        let mut last = LAST_APPROVAL_TOAST.lock();
+        let now = Instant::now();
+        if !approval_toast_due(*last, now) {
+            return;
+        }
+        *last = Some(now);
     }
     let handle = app.clone();
     send(app, "OLUZA Shell", &tr(Text::McpApproval), move || {
@@ -95,5 +121,22 @@ fn focus_main(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_second_approval_toast_while_the_first_may_still_show() {
+        let start = Instant::now();
+        assert!(approval_toast_due(None, start));
+        assert!(!approval_toast_due(Some(start), start));
+        assert!(!approval_toast_due(
+            Some(start),
+            start + APPROVAL_TOAST_GAP - Duration::from_millis(1)
+        ));
+        assert!(approval_toast_due(Some(start), start + APPROVAL_TOAST_GAP));
     }
 }

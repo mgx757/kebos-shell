@@ -93,14 +93,182 @@ fn a_program_that_is_not_this_executable_is_refused() {
 
 /// Serves `Fake` on a fresh name until the returned notifier is used.
 fn start(runtime: &tokio::runtime::Runtime) -> (String, Arc<Notify>, Arc<Audit>) {
+    start_with(runtime, Arc::new(Fake), Arc::default())
+}
+
+fn start_with(
+    runtime: &tokio::runtime::Runtime,
+    source: Arc<dyn Source>,
+    approvals: Arc<Approvals>,
+) -> (String, Arc<Notify>, Arc<Audit>) {
     let name = pipe_name(&new_tag()).unwrap();
     let stop = Arc::new(Notify::new());
     let audit = Arc::new(Audit::default());
     let (n, s, a) = (name.clone(), stop.clone(), audit.clone());
     runtime.spawn(async move {
-        let _ = serve(&n, Arc::new(Fake), a, s).await;
+        let _ = serve(&n, source, a, approvals, s).await;
     });
     (name, stop, audit)
+}
+
+/// `Fake` with actions on, asking through a real approval queue.
+struct Asking(Arc<Approvals>);
+
+impl Source for Asking {
+    fn sessions(&self) -> Vec<crate::mcp::tools::SessionView> {
+        Fake.sessions()
+    }
+    fn output_tail(&self, id: &str, bytes: usize) -> Option<Vec<u8>> {
+        Fake.output_tail(id, bytes)
+    }
+    fn block(&self, id: &str, failed: bool) -> Option<crate::engine::Block> {
+        Fake.block(id, failed)
+    }
+    fn projects(&self) -> Vec<crate::mcp::tools::ProjectView> {
+        Fake.projects()
+    }
+    fn ports(&self) -> Result<Vec<crate::mcp::tools::PortView>, String> {
+        Fake.ports()
+    }
+    fn secrets(&self) -> Vec<String> {
+        Fake.secrets()
+    }
+    fn read_ssh(&self) -> bool {
+        false
+    }
+    fn actions_allowed(&self) -> bool {
+        true
+    }
+    fn ask(&self, request: crate::mcp::approval::Request) -> crate::mcp::approval::Decision {
+        self.0.ask(request)
+    }
+    fn ready_for_command(&self, _: &str) -> bool {
+        true
+    }
+    fn write_command(&self, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// An approval queue whose dialog is shown nowhere, with the given pauses.
+fn queue(pauses: [Duration; 3]) -> Arc<Approvals> {
+    let approvals =
+        Approvals::with_waits(Duration::from_secs(30), Duration::from_secs(30)).with_pauses(pauses);
+    approvals.attach(Box::new(|_| {}));
+    Arc::new(approvals)
+}
+
+fn run_dir(id: u64) -> Request {
+    Request::Call {
+        id,
+        tool: "run_command".into(),
+        args: serde_json::json!({"session_id": "user", "command": "dir"}),
+    }
+}
+
+async fn until(what: impl Fn() -> bool) {
+    for _ in 0..250 {
+        if what() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("timed out");
+}
+
+#[test]
+fn closing_the_client_cancels_its_open_prompt() {
+    let runtime = runtime();
+    let approvals = queue([Duration::ZERO; 3]);
+    let source = Arc::new(Asking(approvals.clone()));
+    let (name, stop, audit) = start_with(&runtime, source, approvals.clone());
+    runtime.block_on(async {
+        let mut pipe = open(&name).await;
+        hello(&mut pipe).await;
+        send(&mut pipe, &run_dir(1)).await.unwrap();
+        until(|| approvals.current().is_some()).await;
+        // The agent goes away while the dialog is open.
+        drop(pipe);
+        until(|| approvals.current().is_none()).await;
+        until(|| !audit.recent().is_empty()).await;
+    });
+    let recent = audit.recent();
+    assert_eq!(recent[0].tool, "run_command");
+    assert!(!recent[0].allowed);
+    // The process may connect again, and its next request is shown.
+    runtime.block_on(async {
+        let mut pipe = open(&name).await;
+        hello(&mut pipe).await;
+        send(&mut pipe, &run_dir(2)).await.unwrap();
+        until(|| approvals.current().is_some()).await;
+        let open = approvals.current().unwrap();
+        assert!(approvals.answer(open.id, true));
+        let Response::Reply { outcome, .. } = receive(&mut pipe).await.unwrap() else {
+            panic!("no reply");
+        };
+        assert!(matches!(outcome, Outcome::Done { .. }), "{outcome:?}");
+    });
+    stop.notify_one();
+}
+
+#[test]
+fn three_denials_in_a_row_close_the_connection() {
+    let runtime = runtime();
+    let approvals = queue([Duration::ZERO; 3]);
+    let source = Arc::new(Asking(approvals.clone()));
+    let (name, stop, audit) = start_with(&runtime, source, approvals.clone());
+    runtime.block_on(async {
+        let mut pipe = open(&name).await;
+        hello(&mut pipe).await;
+        for id in 1..=3 {
+            send(&mut pipe, &run_dir(id)).await.unwrap();
+            until(|| approvals.current().is_some()).await;
+            let open = approvals.current().unwrap();
+            assert!(approvals.answer(open.id, false));
+            let Response::Reply {
+                outcome: Outcome::Failed { message },
+                ..
+            } = receive(&mut pipe).await.unwrap()
+            else {
+                panic!("not refused");
+            };
+            assert_eq!(message.contains("three denials"), id == 3, "{message}");
+        }
+        let next = tokio::time::timeout(Duration::from_secs(5), receive::<Response>(&mut pipe))
+            .await
+            .unwrap();
+        assert_eq!(next.unwrap_err(), FrameError::Closed);
+    });
+    // Newest first.
+    assert_eq!(audit.recent()[0].tool, "disconnected");
+    stop.notify_one();
+}
+
+#[test]
+fn a_paused_agent_is_refused_over_the_pipe_without_a_dialog() {
+    let runtime = runtime();
+    let approvals = queue([Duration::from_secs(10); 3]);
+    let source = Arc::new(Asking(approvals.clone()));
+    let (name, stop, _) = start_with(&runtime, source, approvals.clone());
+    runtime.block_on(async {
+        let mut pipe = open(&name).await;
+        hello(&mut pipe).await;
+        send(&mut pipe, &run_dir(1)).await.unwrap();
+        until(|| approvals.current().is_some()).await;
+        assert!(approvals.answer(approvals.current().unwrap().id, false));
+        let _: Response = receive(&mut pipe).await.unwrap();
+        send(&mut pipe, &run_dir(2)).await.unwrap();
+        let Response::Reply {
+            outcome: Outcome::Failed { message },
+            ..
+        } = receive(&mut pipe).await.unwrap()
+        else {
+            panic!("not refused");
+        };
+        assert!(message.contains("10 seconds"), "{message}");
+        assert!(approvals.current().is_none());
+    });
+    stop.notify_one();
 }
 
 async fn open(name: &str) -> NamedPipeClient {
