@@ -4,11 +4,13 @@
 //! the user read the dialog. When in doubt, refuse.
 use super::{done, find, refused, session_arg, Source, Verdict, NO_SESSION};
 use crate::{
+    free_port::descendants,
     mcp::{
         approval::{Decision, Request},
         protocol::Outcome,
     },
     models::{Permission, SessionStatus},
+    platform::ProcessEntry,
 };
 use serde_json::Value;
 
@@ -140,7 +142,43 @@ fn session_problem(source: &dyn Source, id: &str) -> Option<&'static str> {
             "The session is busy, or something is typed at its prompt. A command can only run when the shell waits at an empty prompt.",
         );
     }
-    None
+    // The marks come from the output, which a program inside the shell (ssh,
+    // wsl, sudo, a nested shell or a REPL) can print too. The tab's own rules
+    // describe only its first shell, so anything inside it is refused.
+    match source.inner_programs(id) {
+        Some(programs) if programs.is_empty() => None,
+        Some(_) => Some(
+            "Another program runs inside this tab's shell (for example ssh, wsl, sudo or a nested shell). A command can only run in the tab's own shell.",
+        ),
+        None => Some("What runs in this tab can't be checked, so no command is sent to it."),
+    }
+}
+
+/// Console hosts that Windows starts beside a console program; never the
+/// user's.
+const CONSOLE_HOSTS: [&str; 2] = ["conhost.exe", "openconsole.exe"];
+
+/// The programs running inside the shell with process ID `shell`, by name.
+/// Git Bash's `bash.exe` is a launcher for a second `bash.exe`: that one
+/// child with the shell's own name is the shell itself.
+pub fn programs_inside(table: &[ProcessEntry], shell: u32) -> Vec<String> {
+    let name_of = |pid: u32| {
+        table
+            .iter()
+            .find(|e| e.pid == pid)
+            .map(|e| e.name.to_ascii_lowercase())
+    };
+    let shell_name = name_of(shell);
+    let launched = table
+        .iter()
+        .find(|e| e.parent == shell && Some(e.name.to_ascii_lowercase()) == shell_name)
+        .map(|e| e.pid);
+    descendants(table, shell)
+        .into_iter()
+        .filter(|child| Some(child.pid) != launched)
+        .filter(|child| !CONSOLE_HOSTS.contains(&child.name.to_ascii_lowercase().as_str()))
+        .map(|child| child.name)
+        .collect()
 }
 
 fn run_command(source: &dyn Source, agent: u32, args: &Value) -> (Outcome, Verdict) {
@@ -210,7 +248,15 @@ fn project(source: &dyn Source, agent: u32, args: &Value, start: bool) -> (Outco
         return refused(problem, None);
     }
     let detail = if start {
-        format!("Start {} in {}", project.name, project.directory)
+        let variables = match project.variables {
+            0 => "It sets no environment variables.".to_owned(),
+            1 => "Its 1 environment variable applies.".to_owned(),
+            n => format!("Its {n} environment variables apply."),
+        };
+        format!(
+            "Start {} in {}\nRuns: {}\n{variables}",
+            project.name, project.directory, project.command
+        )
     } else {
         format!("Stop {}", project.name)
     };
@@ -274,6 +320,23 @@ fn free_port(source: &dyn Source, agent: u32, args: &Value) -> (Outcome, Verdict
         None,
     ) {
         return answer;
+    }
+    // Plan again: what stops must not be more than the dialog showed.
+    let now = match source.port_holders(port) {
+        Ok(now) => now,
+        Err(message) => return refused(&message, None),
+    };
+    for holder in &holders {
+        let grew = now
+            .iter()
+            .find(|h| h.pid == holder.pid)
+            .is_some_and(|h| h.children > holder.children || h.refusal.is_some());
+        if grew {
+            return refused(
+                "More processes would stop than the dialog showed, so nothing was stopped. Ask again to see the new list.",
+                None,
+            );
+        }
     }
     // Each stop checks again that the process still holds the port and that
     // the rules still allow it, so a recycled PID is never stopped.

@@ -56,6 +56,10 @@ pub struct ProjectView {
     pub id: String,
     pub name: String,
     pub directory: String,
+    /// The command line it runs, as the user wrote it.
+    pub command: String,
+    /// How many environment variables it sets.
+    pub variables: usize,
     /// Its newest session, if it has run.
     pub session: Option<SessionInfo>,
 }
@@ -98,6 +102,11 @@ pub trait Source: Send + Sync {
     /// The shell waits at an empty prompt with nothing running.
     fn ready_for_command(&self, _id: &str) -> bool {
         false
+    }
+    /// The programs running inside the session's shell (`ssh`, `wsl`, a
+    /// nested shell…), or `None` when that can't be told.
+    fn inner_programs(&self, _id: &str) -> Option<Vec<String>> {
+        None
     }
     /// Writes `line` and Enter, as block Rerun does.
     fn write_command(&self, _id: &str, _line: &str) -> Result<(), String> {
@@ -527,6 +536,7 @@ pub fn definitions() -> Value {
 }
 
 mod actions;
+pub use actions::programs_inside;
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -601,12 +611,16 @@ pub(crate) mod tests {
                     id: "a".into(),
                     name: "api".into(),
                     directory: r"C:\api".into(),
+                    command: "npm run dev".into(),
+                    variables: 0,
                     session: Some(failed),
                 },
                 ProjectView {
                     id: "b".into(),
                     name: "elevated".into(),
                     directory: r"C:\e".into(),
+                    command: "serve".into(),
+                    variables: 0,
                     session: Some(info(
                         "admin",
                         Permission::Administrator,

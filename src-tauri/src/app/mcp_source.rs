@@ -98,6 +98,8 @@ impl Source for McpSource {
                     id: project.id,
                     name: project.name,
                     directory: project.directory,
+                    command: project.command,
+                    variables: project.env.len(),
                     session,
                 }
             })
@@ -170,6 +172,15 @@ impl Source for McpSource {
         self.0
             .upgrade()
             .is_some_and(|app| app.engine.ready_for_command(id).unwrap_or(false))
+    }
+
+    fn inner_programs(&self, id: &str) -> Option<Vec<String>> {
+        let app = self.0.upgrade()?;
+        let shell = app.engine.list().into_iter().find(|s| s.id == id)?.pid?;
+        let table = platform::process_table();
+        // A shell that is gone from the table can't be checked.
+        table.iter().any(|e| e.pid == shell).then_some(())?;
+        Some(crate::mcp::tools::programs_inside(&table, shell))
     }
 
     fn write_command(&self, id: &str, line: &str) -> Result<(), String> {

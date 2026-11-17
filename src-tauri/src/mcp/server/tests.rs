@@ -145,6 +145,9 @@ impl Source for Asking {
     fn ready_for_command(&self, _: &str) -> bool {
         true
     }
+    fn inner_programs(&self, _: &str) -> Option<Vec<String>> {
+        Some(Vec::new())
+    }
     fn write_command(&self, _: &str, _: &str) -> Result<(), String> {
         Ok(())
     }

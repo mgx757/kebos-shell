@@ -24,6 +24,10 @@ enum User {
     Busy,
     /// The agent's last request was denied a moment ago.
     Paused,
+    /// Allows, but the user starts `ssh` in the tab meanwhile.
+    AllowsWhileSshStarts,
+    /// Allows, but the port's process starts another child meanwhile.
+    AllowsWhileTheTreeGrows,
 }
 
 struct Actions {
@@ -31,6 +35,10 @@ struct Actions {
     read_ssh: bool,
     user: User,
     ready: Mutex<bool>,
+    /// What runs inside the shell; `None` when it can't be told.
+    inner: Mutex<Option<Vec<String>>>,
+    /// Processes each port holder started.
+    children: Mutex<usize>,
     asked: Mutex<Vec<Request>>,
     written: Mutex<Vec<(String, String)>>,
     started: Mutex<Vec<String>>,
@@ -45,6 +53,8 @@ impl Actions {
             read_ssh: true,
             user,
             ready: Mutex::new(true),
+            inner: Mutex::new(Some(Vec::new())),
+            children: Mutex::new(2),
             asked: Mutex::default(),
             written: Mutex::default(),
             started: Mutex::default(),
@@ -85,12 +95,16 @@ impl Source for Actions {
                 id: "a".into(),
                 name: "api".into(),
                 directory: r"C:\api".into(),
+                command: "npm run dev -- --port 3000".into(),
+                variables: 2,
                 session: None,
             },
             ProjectView {
                 id: "w".into(),
                 name: "web".into(),
                 directory: r"C:\web".into(),
+                command: "npm start".into(),
+                variables: 0,
                 session: Some(running),
             },
         ]
@@ -121,6 +135,14 @@ impl Source for Actions {
                 *self.ready.lock() = false;
                 Decision::Allowed
             }
+            User::AllowsWhileSshStarts => {
+                *self.inner.lock() = Some(vec!["ssh.exe".into()]);
+                Decision::Allowed
+            }
+            User::AllowsWhileTheTreeGrows => {
+                *self.children.lock() += 1;
+                Decision::Allowed
+            }
             User::Ignores => {
                 let approvals =
                     Approvals::with_waits(Duration::from_millis(50), Duration::from_secs(5));
@@ -131,6 +153,9 @@ impl Source for Actions {
     }
     fn ready_for_command(&self, _: &str) -> bool {
         *self.ready.lock()
+    }
+    fn inner_programs(&self, _: &str) -> Option<Vec<String>> {
+        self.inner.lock().clone()
     }
     fn write_command(&self, id: &str, line: &str) -> Result<(), String> {
         self.written.lock().push((id.into(), line.into()));
@@ -147,7 +172,7 @@ impl Source for Actions {
             .map(|(pid, refusal)| Holder {
                 pid: *pid,
                 process: Some("node.exe".into()),
-                children: 2,
+                children: *self.children.lock(),
                 refusal: refusal.map(str::to_owned),
             })
             .collect())
@@ -353,6 +378,87 @@ fn projects_start_and_stop_by_name_only_when_that_makes_sense() {
         assert!(!verdict.allowed, "{tool} {args}");
     }
     assert_eq!(source.asked.lock().len(), 1);
+}
+
+#[test]
+fn a_shell_with_a_program_inside_is_refused_before_asking_and_before_writing() {
+    // ssh already runs in the tab: refused without a dialog.
+    let source = Actions::new(User::Allows);
+    *source.inner.lock() = Some(vec!["ssh.exe".into()]);
+    let (text, allowed) = run(&source, "user", "dir");
+    assert!(!allowed);
+    assert!(text.contains("inside this tab's shell"), "{text}");
+    assert!(source.asked.lock().is_empty());
+    // Unknown counts as refused.
+    *source.inner.lock() = None;
+    let (text, allowed) = run(&source, "user", "dir");
+    assert!(!allowed && text.contains("can't be checked"), "{text}");
+    // The user starts ssh while the dialog is open: nothing is written.
+    let source = Actions::new(User::AllowsWhileSshStarts);
+    let (text, allowed) = run(&source, "user", "dir");
+    assert!(!allowed, "{text}");
+    assert_eq!(source.asked.lock().len(), 1);
+    assert!(source.written.lock().is_empty());
+}
+
+#[test]
+fn programs_inside_a_shell_leave_out_the_shell_its_launcher_and_console_hosts() {
+    let entry = |pid, parent, name: &str| ProcessEntry {
+        pid,
+        parent,
+        threads: 1,
+        name: name.into(),
+    };
+    // PowerShell alone, with its console host.
+    let table = [entry(10, 1, "powershell.exe"), entry(11, 10, "conhost.exe")];
+    assert!(programs_inside(&table, 10).is_empty());
+    // Git Bash: the launcher, then the real bash. ssh under the real bash counts.
+    let table = [
+        entry(20, 1, "bash.exe"),
+        entry(21, 20, "bash.exe"),
+        entry(22, 21, "ssh.exe"),
+    ];
+    assert_eq!(programs_inside(&table, 20), ["ssh.exe"]);
+    assert!(programs_inside(&table[..2], 20).is_empty());
+    // A nested shell, wsl, sudo: anything below the shell.
+    let table = [
+        entry(30, 1, "pwsh.exe"),
+        entry(31, 30, "wsl.exe"),
+        entry(32, 30, "PowerShell.exe"),
+        entry(33, 32, "gsudo.exe"),
+    ];
+    let mut inside = programs_inside(&table, 30);
+    inside.sort();
+    assert_eq!(inside, ["PowerShell.exe", "gsudo.exe", "wsl.exe"]);
+    // A second same-name child of a shell that is not a launcher still counts:
+    // only one is taken for the shell itself.
+    let table = [
+        entry(40, 1, "bash.exe"),
+        entry(41, 40, "bash.exe"),
+        entry(42, 40, "bash.exe"),
+    ];
+    assert_eq!(programs_inside(&table, 40).len(), 1);
+}
+
+#[test]
+fn start_project_shows_the_command_and_its_variables() {
+    let source = Actions::new(User::Allows);
+    let (outcome, verdict) = call(&source, 7, "start_project", &json!({"name": "api"}));
+    assert!(verdict.allowed, "{}", message(outcome));
+    let detail = source.asked.lock()[0].detail.clone();
+    assert_eq!(
+        detail,
+        "Start api in C:\\api\nRuns: npm run dev -- --port 3000\nIts 2 environment variables apply."
+    );
+}
+
+#[test]
+fn free_port_stops_nothing_when_more_would_stop_than_was_shown() {
+    let source = Actions::new(User::AllowsWhileTheTreeGrows);
+    let (outcome, verdict) = call(&source, 7, "free_port", &json!({"port": 3000}));
+    assert!(!verdict.allowed);
+    assert!(message(outcome).contains("More processes would stop"));
+    assert!(source.stopped.lock().is_empty());
 }
 
 #[test]
