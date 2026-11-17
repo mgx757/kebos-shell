@@ -14,6 +14,7 @@ export type ErrorCode =
   | 'io'
   | 'ssh_not_installed'
   | 'pinned_sessions_running'
+  | 'update_while_elevated'
   | 'unsupported_platform';
 
 /** A rejected command, carrying the back end's error code. */
@@ -56,6 +57,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   'shell_unavailable',
   'ssh_not_installed',
   'pinned_sessions_running',
+  'update_while_elevated',
   'unsupported_platform',
   'io',
 ];

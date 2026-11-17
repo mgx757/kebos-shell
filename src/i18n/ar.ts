@@ -605,7 +605,8 @@ export const ar: Messages = {
         'المكان الذي تبدأ منه الجلسات الجديدة. اتركه فارغًا لاستخدام مجلدك الشخصي.',
       homeFolder: 'المجلد الشخصي',
       loadProfile: 'تحميل ملف تعريف PowerShell',
-      loadProfileNote: 'تشغيل سكربت ملف التعريف في جلسات PowerShell الجديدة.',
+      loadProfileNote:
+        'تشغيل سكربت ملف التعريف في جلسات PowerShell الجديدة. جلسات المسؤول لا تحمّله أبدًا.',
       restore: 'استعادة الجلسات',
       restoreNote:
         'إعادة فتح تبويباتك وتخطيطك عند بدء التطبيق في المرة القادمة.',
@@ -1132,6 +1133,8 @@ export const ar: Messages = {
       io: 'أبلغ Windows عن خطأ.',
       pinned_sessions_running:
         'ما زالت جلسات مثبّتة قيد التشغيل. أوقفها قبل تثبيت التحديث.',
+      update_while_elevated:
+        'أعد تشغيل OLUZA Shell بالطريقة العادية لتثبيت التحديث.',
       unsupported_platform: 'هذه الميزة غير متاحة على نظام التشغيل هذا بعد.',
     },
   },

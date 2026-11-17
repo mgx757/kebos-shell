@@ -135,20 +135,6 @@ fn an_elevated_pipe_refuses_unelevated_peers() {
         pipe_descriptor(&[sid], false),
         format!("D:P(A;;GA;;;{sid})")
     );
-    let text: Vec<u16> = high.encode_utf16().chain([0]).collect();
-    let mut parsed = std::ptr::null_mut();
-    // SAFETY: `text` is NUL-terminated; the result is freed right after.
-    let ok = unsafe {
-        windows_sys::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            text.as_ptr(),
-            1,
-            &mut parsed,
-            std::ptr::null_mut(),
-        )
-    };
-    assert_ne!(ok, 0, "the elevated descriptor must parse");
-    // SAFETY: allocated by the conversion above with LocalAlloc.
-    unsafe { windows_sys::Win32::Foundation::LocalFree(parsed as _) };
 }
 
 #[test]

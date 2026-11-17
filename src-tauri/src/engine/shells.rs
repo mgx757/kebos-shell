@@ -1,4 +1,4 @@
-use super::LaunchOptions;
+use super::{Integration, LaunchOptions};
 use crate::{
     error::{AppError, AppResult, ErrorCode},
     models::Shell,
@@ -17,6 +17,10 @@ pub(super) struct Launch<'a> {
     pub directory: &'a Path,
     pub session: &'a str,
     pub detected: &'a Detected,
+    /// This process runs as administrator, so the shell will too. It then
+    /// runs no file the unelevated user can write: no PowerShell profile, no
+    /// integration script by path.
+    pub elevated: bool,
 }
 
 /// The variable that marks a WSL session's Linux processes (see `linux_sweep`).
@@ -140,13 +144,31 @@ fn power_shell_enter(directory: &Path) -> String {
     )
 }
 
+/// Loads the integration: by path normally, but as fixed text when elevated,
+/// since an unelevated process could rewrite the file before a tab reads it.
+fn power_shell_integration(integration: &Integration, elevated: bool) -> String {
+    if elevated {
+        format!(
+            "; . ([scriptblock]::Create({}))",
+            power_shell_quoted(Integration::POWER_SHELL)
+        )
+    } else {
+        format!(
+            "; . {}",
+            power_shell_quoted(&integration.power_shell.to_string_lossy())
+        )
+    }
+}
+
 fn power_shell_args(
     command: Option<&str>,
     options: &LaunchOptions,
     directory: &Path,
+    elevated: bool,
 ) -> Vec<String> {
     let mut args: Vec<String> = vec!["-NoLogo".into()];
-    if !options.load_profile {
+    // The profile is a file the unelevated user owns.
+    if !options.load_profile || elevated {
         args.push("-NoProfile".into());
     }
     let enter = power_shell_enter(directory);
@@ -158,12 +180,7 @@ fn power_shell_args(
         let integration = options
             .integration
             .as_ref()
-            .map(|i| {
-                format!(
-                    "; . {}",
-                    power_shell_quoted(&i.power_shell.to_string_lossy())
-                )
-            })
+            .map(|i| power_shell_integration(i, elevated))
             .unwrap_or_default();
         let coloured = if options.coloured_prompt {
             POWER_SHELL_COLOURED_PROMPT
@@ -218,13 +235,17 @@ pub(super) fn shell_command(
         (Shell::Pwsh, Some(program)) => with_prompt_colour(
             plain(
                 program,
-                power_shell_args(command, options, launch.directory),
+                power_shell_args(command, options, launch.directory, launch.elevated),
             ),
             command,
             options,
         ),
         (Shell::GitBash, Some(program)) => {
-            let rc = options.integration.as_ref().filter(|_| command.is_none());
+            // bash reads its rc file by path only: none when elevated.
+            let rc = options
+                .integration
+                .as_ref()
+                .filter(|_| command.is_none() && !launch.elevated);
             let mut args: Vec<String> = match rc {
                 // The rc file reads the login files itself.
                 Some(rc) => vec![
@@ -261,7 +282,11 @@ pub(super) fn shell_command(
             wsl.env
                 .retain(|(name, _)| !name.eq_ignore_ascii_case("WSLENV"));
             wsl.env.push((SESSION_MARKER.into(), launch.session.into()));
-            if let Some(rc) = options.integration.as_ref().filter(|_| command.is_none()) {
+            if let Some(rc) = options
+                .integration
+                .as_ref()
+                .filter(|_| command.is_none() && !launch.elevated)
+            {
                 wsl.args
                     .extend(["--exec".into(), "sh".into(), "-c".into(), WSL_START.into()]);
                 wsl.env.push((
@@ -276,7 +301,7 @@ pub(super) fn shell_command(
         (Shell::Powershell, _) => with_prompt_colour(
             plain(
                 system_program(r"WindowsPowerShell\v1.0\powershell.exe"),
-                power_shell_args(command, options, launch.directory),
+                power_shell_args(command, options, launch.directory, launch.elevated),
             ),
             command,
             options,

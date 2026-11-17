@@ -159,6 +159,19 @@ impl Updates {
     /// Refused while pinned sessions run: their host locks the executable, and
     /// they are only ever stopped when the user agrees (see `stop_pinned_sessions`).
     pub fn install(&self, pinned: &[crate::models::SessionInfo]) -> AppResult<()> {
+        self.install_as(pinned, crate::security::is_elevated())
+    }
+
+    /// Refused while the app runs as administrator: the installer would start
+    /// elevated from a file an unelevated process may replace first. The
+    /// install is per-user, so it never needs elevation.
+    fn install_as(&self, pinned: &[crate::models::SessionInfo], elevated: bool) -> AppResult<()> {
+        if elevated {
+            return Err(AppError::new(
+                ErrorCode::UpdateWhileElevated,
+                "Restart OLUZA Shell normally to install the update.",
+            ));
+        }
         if !pinned.is_empty() {
             return Err(AppError::new(
                 ErrorCode::PinnedSessionsRunning,
@@ -375,5 +388,20 @@ mod tests {
         assert_eq!(error.code, ErrorCode::PinnedSessionsRunning);
         // With none left, the usual checks apply.
         assert_eq!(updates.install(&[]).unwrap_err().code, ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn an_elevated_app_refuses_to_install_and_asks_for_a_normal_restart() {
+        let updates = Updates::new(&std::env::temp_dir());
+        let error = updates.install_as(&[], true).unwrap_err();
+        assert_eq!(error.code, ErrorCode::UpdateWhileElevated);
+        assert_eq!(
+            error.message,
+            "Restart OLUZA Shell normally to install the update."
+        );
+        assert_eq!(
+            updates.install_as(&[], false).unwrap_err().code,
+            ErrorCode::NotFound
+        );
     }
 }

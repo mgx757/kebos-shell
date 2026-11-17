@@ -38,6 +38,9 @@ fn place(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 impl Integration {
+    /// The PowerShell script's text, for a shell that must not read the file.
+    pub const POWER_SHELL: &'static str = POWER_SHELL;
+
     pub fn install(folder: &Path) -> AppResult<Self> {
         let failed =
             |e: std::io::Error| AppError::io(format!("Cannot write the shell integration: {e}"));

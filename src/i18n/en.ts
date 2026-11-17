@@ -582,7 +582,8 @@ export const en = {
         'Where new sessions start. Leave empty for your home folder.',
       homeFolder: 'Home folder',
       loadProfile: 'Load PowerShell profile',
-      loadProfileNote: 'Run your profile script in new PowerShell sessions.',
+      loadProfileNote:
+        'Run your profile script in new PowerShell sessions. Administrator sessions never load it.',
       restore: 'Restore sessions',
       restoreNote: 'Reopen your tabs and layout the next time the app starts.',
       keepOutput: 'Keep terminal output after restart',
@@ -1093,6 +1094,8 @@ export const en = {
       io: 'Windows reported an error.',
       pinned_sessions_running:
         'Pinned sessions are still running. Stop them before installing the update.',
+      update_while_elevated:
+        'Restart OLUZA Shell normally to install the update.',
       unsupported_platform:
         'This is not available on this operating system yet.',
     },

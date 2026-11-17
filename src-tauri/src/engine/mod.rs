@@ -386,6 +386,7 @@ impl Engine {
                 directory: path,
                 session: &id,
                 detected: &self.shells.current(),
+                elevated: crate::security::is_elevated(),
             },
         )?;
         let sequence = self.counter.fetch_add(1, Ordering::Relaxed) + 1;

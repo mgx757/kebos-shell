@@ -680,6 +680,7 @@ fn launch_for<'a>(detected: &'a Detected) -> Launch<'a> {
         directory: Path::new(r"C:\work dir"),
         session: "session-id",
         detected,
+        elevated: false,
     }
 }
 
@@ -871,6 +872,85 @@ fn the_integration_is_loaded_by_path_in_interactive_sessions_only() {
         let line = format!("{} {:?} {:?}", run.args.join(" "), run.verbatim, run.env);
         assert!(!line.contains("oluza.") && !line.contains("133"), "{line}");
     }
+}
+
+/// An elevated shell runs no file the unelevated user can write: no profile,
+/// and the PowerShell integration as fixed text instead of by path.
+#[test]
+fn an_elevated_shell_reads_no_user_writable_file() {
+    let detected = every_shell();
+    let integration = Arc::new(Integration {
+        power_shell: r"C:\Users\O'Neil\oluza.ps1".into(),
+        bash: r"C:\Users\O'Neil\oluza.bash".into(),
+    });
+    let options = LaunchOptions {
+        load_profile: true,
+        integration: Some(integration),
+        ..LaunchOptions::default()
+    };
+    let elevated = Launch {
+        elevated: true,
+        ..launch_for(&detected)
+    };
+    let with = |shell: &Shell, command: Option<&str>| {
+        shells::shell_command(shell, command, &options, &elevated).unwrap()
+    };
+    for shell in [Shell::Powershell, Shell::Pwsh] {
+        for command in [None, Some("echo hi")] {
+            let run = with(&shell, command);
+            assert!(run.args.contains(&"-NoProfile".to_string()), "{shell:?}");
+            let line = format!("{} {:?} {:?}", run.args.join(" "), run.verbatim, run.env);
+            assert!(
+                !line.contains("oluza.ps1'") && !line.contains("O''Neil"),
+                "{line}"
+            );
+        }
+        let interactive = with(&shell, None).args.join(" ");
+        assert!(
+            interactive.contains("; . ([scriptblock]::Create('# OLUZA Shell integration"),
+            "{interactive}"
+        );
+        assert!(interactive.contains("$global:oluzaIntegration = $true"));
+        // Well within the 32,767-character command line.
+        assert!(interactive.len() < 8_000, "{}", interactive.len());
+    }
+    // bash reads its rc file by path only, so it goes without.
+    assert_eq!(with(&Shell::GitBash, None).args, ["--login", "-i"]);
+    let wsl = with(&Shell::Wsl("Ubuntu".into()), None);
+    let line = format!("{} {:?}", wsl.args.join(" "), wsl.env);
+    assert!(
+        !line.contains("oluza.bash") && !line.contains("OLUZA_BASH_RC"),
+        "{line}"
+    );
+    // The inline script really loads: Windows PowerShell runs the same
+    // arguments, with a check in place of the interactive prompt.
+    let folder = std::env::temp_dir();
+    let here = Launch {
+        directory: &folder,
+        ..elevated
+    };
+    let run = shells::shell_command(&Shell::Powershell, None, &options, &here).unwrap();
+    let mut args: Vec<String> = run.args.into_iter().filter(|a| a != "-NoExit").collect();
+    if let Some(last) = args.last_mut() {
+        last.push_str("; if ($global:oluzaIntegration -and ((Get-Command prompt).Definition -match '133;B')) { 'INLINE OK' }");
+    }
+    let output = std::process::Command::new(&run.program)
+        .args(&args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        text.contains("INLINE OK"),
+        "{text} {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    // cmd's marks are in its prompt text, not a file: they stay.
+    let cmd = with(&Shell::Cmd, None);
+    assert!(cmd
+        .env
+        .iter()
+        .any(|(name, value)| name == "PROMPT" && value.contains("133;B")));
 }
 
 #[test]

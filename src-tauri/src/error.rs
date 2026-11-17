@@ -33,6 +33,8 @@ pub enum ErrorCode {
     SshNotInstalled,
     /// An update can't install while pinned sessions run.
     PinnedSessionsRunning,
+    /// An update can't install while the app runs as administrator.
+    UpdateWhileElevated,
     /// This operating system has no implementation of the feature yet.
     UnsupportedPlatform,
 }
@@ -61,6 +63,7 @@ impl ErrorCode {
             Self::Io => "io",
             Self::SshNotInstalled => "ssh_not_installed",
             Self::PinnedSessionsRunning => "pinned_sessions_running",
+            Self::UpdateWhileElevated => "update_while_elevated",
             Self::UnsupportedPlatform => "unsupported_platform",
         }
     }
@@ -147,6 +150,7 @@ mod tests {
             (ErrorCode::Busy, "busy"),
             (ErrorCode::ShellUnavailable, "shell_unavailable"),
             (ErrorCode::Io, "io"),
+            (ErrorCode::UpdateWhileElevated, "update_while_elevated"),
             (ErrorCode::UnsupportedPlatform, "unsupported_platform"),
         ] {
             assert_eq!(serde_json::to_value(code).unwrap(), text);

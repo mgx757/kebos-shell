@@ -89,3 +89,27 @@ pub fn server_pid(pipe: &NamedPipeClient) -> io::Result<u32> {
     }
     Ok(pid)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Windows accepts the elevated descriptor, label included.
+    #[test]
+    fn the_elevated_descriptor_parses() {
+        let descriptor = wide(pipe_descriptor(&["S-1-5-21-1-2-3-1001"], true));
+        let mut parsed = std::ptr::null_mut();
+        // SAFETY: `descriptor` is NUL-terminated; the result is freed below.
+        let ok = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                descriptor.as_ptr(),
+                1,
+                &mut parsed,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(ok, 0, "{}", io::Error::last_os_error());
+        // SAFETY: allocated by the conversion above with LocalAlloc.
+        unsafe { LocalFree(parsed as _) };
+    }
+}
