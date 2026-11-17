@@ -1,13 +1,47 @@
-//! What the MCP tools read from the app. Nothing here filters: the tools hide
-//! administrator sessions and mask secrets (see `mcp::tools`).
+//! What the MCP tools read from the app, and the actions they may take once
+//! the user approves. Nothing here filters or asks: the tools hide
+//! administrator sessions, mask secrets and ask first (see `mcp::tools`).
 use super::AppState;
 use crate::{
     engine::Block,
-    mcp::tools::{PortView, ProjectView, SessionView, Source},
+    free_port,
+    mcp::{
+        approval::{Decision, Prompt, Request, Show},
+        audit::Entry,
+        tools::{Holder, PortView, ProjectView, SessionView, Source},
+    },
     models::Permission,
-    secrets,
+    platform, secrets,
 };
-use std::sync::Weak;
+use std::{collections::BTreeSet, sync::Weak};
+
+impl AppState {
+    /// Where approval requests go: the window, and a notification.
+    pub fn attach_mcp_prompt(&self, show: Show) {
+        self.mcp_approvals.attach(show);
+    }
+
+    /// The approval on screen, for a window that loads while one is open.
+    pub fn mcp_pending(&self) -> Option<Prompt> {
+        self.mcp_approvals.current()
+    }
+
+    /// The user's answer. False when that request is no longer open.
+    pub fn mcp_answer(&self, id: u64, allow: bool) -> bool {
+        self.mcp_approvals.answer(id, allow)
+    }
+
+    /// The last calls, newest first.
+    pub fn mcp_recent(&self) -> Vec<Entry> {
+        self.mcp_audit.recent()
+    }
+
+    /// Ends every agent's connection and denies what they wait for.
+    pub fn mcp_disconnect(&self) {
+        self.mcp.disconnect(self.get_settings().mcp_enabled);
+        tracing::info!("agents disconnected");
+    }
+}
 
 pub(super) struct McpSource(pub Weak<AppState>);
 
@@ -107,5 +141,86 @@ impl Source for McpSource {
         self.0
             .upgrade()
             .is_some_and(|app| app.get_settings().mcp_read_ssh)
+    }
+
+    fn actions_allowed(&self) -> bool {
+        self.0.upgrade().is_some_and(|app| {
+            let settings = app.get_settings();
+            settings.mcp_enabled && settings.mcp_actions
+        })
+    }
+
+    fn tab_of(&self, pid: u32) -> Option<String> {
+        let app = self.0.upgrade()?;
+        app.engine.list().into_iter().find_map(|session| {
+            let tree = app.engine.tree_usage(&session.id)?;
+            tree.pids.contains(&pid).then_some(session.name)
+        })
+    }
+
+    fn ask(&self, request: Request) -> Decision {
+        // Not while holding the app: the user may take a minute.
+        let Some(approvals) = self.0.upgrade().map(|app| app.mcp_approvals.clone()) else {
+            return Decision::Cancelled;
+        };
+        approvals.ask(request)
+    }
+
+    fn ready_for_command(&self, id: &str) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|app| app.engine.ready_for_command(id).unwrap_or(false))
+    }
+
+    fn write_command(&self, id: &str, line: &str) -> Result<(), String> {
+        let app = self.0.upgrade().ok_or("OLUZA Shell is closing.")?;
+        // The line and Enter in one write, exactly like block Rerun.
+        app.engine
+            .write(
+                id,
+                &format!(
+                    "{line}
+"
+                ),
+            )
+            .map_err(|e| e.message)
+    }
+
+    fn start_project(&self, id: &str) -> Result<(), String> {
+        let app = self.0.upgrade().ok_or("OLUZA Shell is closing.")?;
+        app.start_project(id).map(|_| ()).map_err(|e| e.message)
+    }
+
+    fn stop_project(&self, id: &str) -> Result<(), String> {
+        let app = self.0.upgrade().ok_or("OLUZA Shell is closing.")?;
+        app.stop_project(id).map_err(|e| e.message)
+    }
+
+    fn port_holders(&self, port: u16) -> Result<Vec<Holder>, String> {
+        let app = self.0.upgrade().ok_or("OLUZA Shell is closing.")?;
+        let pids: BTreeSet<u32> = platform::ports()
+            .listening()
+            .map_err(|_| "The list of open ports could not be read.".to_string())?
+            .into_iter()
+            .filter(|l| l.port == port)
+            .map(|l| l.pid)
+            .collect();
+        Ok(pids
+            .into_iter()
+            .map(|pid| {
+                let plan = app.plan_stop_port(pid);
+                Holder {
+                    pid,
+                    process: plan.process,
+                    children: plan.children.len(),
+                    refusal: plan.refusal.map(|r| free_port::refusal_text(r).to_owned()),
+                }
+            })
+            .collect())
+    }
+
+    fn stop_port_holder(&self, pid: u32, port: u16) -> Result<(), String> {
+        let app = self.0.upgrade().ok_or("OLUZA Shell is closing.")?;
+        app.stop_port_process(pid, port).map_err(|e| e.message)
     }
 }

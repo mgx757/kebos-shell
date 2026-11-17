@@ -46,7 +46,8 @@ use std::{
 /// files load with VS Code, no command and the branch shown.
 /// Version 22 added `mcpEnabled` and `mcpReadSsh`; older files load with AI
 /// agents refused and SSH sessions hidden from them.
-pub const SCHEMA_VERSION: u32 = 22;
+/// Version 23 added `mcpActions`; older files load with agents' actions off.
+pub const SCHEMA_VERSION: u32 = 23;
 
 /// Most changed shortcuts a file may hold, and the longest id or key text.
 const MAX_KEYBINDINGS: usize = 64;
@@ -203,6 +204,10 @@ pub struct Settings {
     /// machine's output is not handed to an agent unless the user says so.
     #[serde(default)]
     pub mcp_read_ssh: bool,
+    /// Agents may ask to run a command, start or stop a project or free a
+    /// port, each time with the user's approval. Off by default.
+    #[serde(default)]
+    pub mcp_actions: bool,
 }
 
 fn vscode() -> String {
@@ -257,6 +262,7 @@ impl Default for Settings {
             show_git_branch: true,
             mcp_enabled: false,
             mcp_read_ssh: false,
+            mcp_actions: false,
         }
     }
 }
@@ -509,7 +515,8 @@ mod tests {
                 "editorCommand": "",
                 "showGitBranch": true,
                 "mcpEnabled": false,
-                "mcpReadSsh": false
+                "mcpReadSsh": false,
+                "mcpActions": false
             })
         );
         assert!(!file.exists());
@@ -556,6 +563,7 @@ mod tests {
                 show_git_branch: false,
                 mcp_enabled: true,
                 mcp_read_ssh: true,
+                mcp_actions: true,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -821,12 +829,11 @@ mod tests {
         changed.editor_command = "notepad++".into();
         store.save(changed).unwrap();
         let saved = fs::read_to_string(&path).unwrap();
-        assert_eq!(SCHEMA_VERSION, 22);
-        assert!(saved.contains("\"schemaVersion\": 22"));
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         let reopened = SettingsStore::open(path).settings;
         assert!(!reopened.show_git_branch && reopened.editor_command == "notepad++");
-        // 20 → 22 in one step: the later fields take their defaults.
-        assert!(!reopened.mcp_enabled && !reopened.mcp_read_ssh);
+        // 20 → 23 in one step: the later fields take their defaults.
+        assert!(!reopened.mcp_enabled && !reopened.mcp_read_ssh && !reopened.mcp_actions);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -847,6 +854,26 @@ mod tests {
         let saved = fs::read_to_string(&path).unwrap();
         assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         assert!(SettingsStore::open(path).settings.mcp_enabled);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_22_file_loads_with_agent_actions_off() {
+        let root = folder();
+        let path = root.join("settings.json");
+        let old = r#"{"schemaVersion":22,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"mcpEnabled":true,"mcpReadSsh":true}}"#;
+        fs::write(&path, old).unwrap();
+        let mut store = SettingsStore::open(path.clone());
+        assert!(store.load_error.is_none());
+        let s = store.settings.clone();
+        assert!(s.mcp_enabled && s.mcp_read_ssh && !s.mcp_actions);
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        let mut changed = s;
+        changed.mcp_actions = true;
+        store.save(changed).unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("\"schemaVersion\": 23"));
+        assert!(SettingsStore::open(path).settings.mcp_actions);
         fs::remove_dir_all(root).unwrap();
     }
 

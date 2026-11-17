@@ -18,7 +18,7 @@ fn runtime() -> tokio::runtime::Runtime {
 }
 
 fn mcp(tag: &str) -> Arc<Mcp> {
-    Mcp::new(Arc::new(Fake), Arc::default(), tag.into())
+    Mcp::new(Arc::new(Fake), Arc::default(), Arc::default(), tag.into())
 }
 
 #[test]

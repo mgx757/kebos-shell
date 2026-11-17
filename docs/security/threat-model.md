@@ -101,7 +101,7 @@ Administrator and SSH sessions are never pinned in 1.7: the host runs at the app
 
 ### 3b. The MCP pipe (1.11)
 
-**Who's on the other side:** `oluza-shell.exe --mcp`, started by an AI agent (Claude Code, Codex) in one of the user's tabs, which relays the agent's MCP calls over the pipe. In 1.11 part A every tool is read-only.
+**Who's on the other side:** `oluza-shell.exe --mcp`, started by an AI agent (Claude Code, Codex) in one of the user's tabs, which relays the agent's MCP calls over the pipe. Six tools are read-only. Four are actions (`run_command`, `start_project`, `stop_project`, `free_port`) that need a second setting and the user's approval every time.
 
 **The real gate is the "Allow AI agents to connect (MCP)" setting.** It is off by default, and while it is off the pipe does not exist (`with_the_setting_off_there_is_no_pipe`). The pipe's checks are the same as 3a: the DACL names only this account, and the app checks that the peer is this executable. Those checks stop other accounts. They do not stop other programs of this user: any program the user runs can start `oluza-shell.exe --mcp` itself and read what the tools return. Turn the setting on only while you use an agent.
 
@@ -112,6 +112,23 @@ Administrator and SSH sessions are never pinned in 1.7: the host runs at the app
 | A secret reaches the agent | Project secrets are masked in every result. See the limits below |
 | A flood of calls | At most 20 calls a second per connection, one bridge per agent process, 256 KiB per response |
 | A malformed or oversized frame | As in 3a: capped frames, closed types, the connection ends |
+
+**Assets the actions reach.** The user's own sessions (a command runs with the user's token), their projects, and processes of this user that listen on a port.
+
+**Why every action needs approval.** The agent reads output, and output can carry prompt injection: a web page, a log line, a README or a program's message can tell the agent to run something. The agent may obey. The app can't tell an injected request from a real one, so the user decides each time, looking at the exact text that will run.
+
+| Threat | Mitigation |
+| --- | --- |
+| An injected or mistaken command runs | Nothing runs without **Allow once** in OLUZA Shell's own dialog. "Allow actions (with approval)" is a separate setting, off by default; the read-only setting alone allows no action (`with_actions_off_nothing_is_asked`). There is no "always allow" |
+| The user approves something they didn't read | The dialog shows the agent's tab (or "Not in an OLUZA Shell tab"), the action, its target and the exact command in a monospace box. Long text is cut only behind "Show all". **Deny** has focus, Enter never approves (`Enter never approves`, and the smoke test), and Allow ignores clicks for 0.7 s after the dialog opens |
+| A command hides what it does in the dialog | One line, at most 2,000 characters, no control characters and no bidirectional or line-separator characters (`multi_line_long_empty_and_disguised_commands_are_refused`) |
+| A command lands in a running program, or joins text the user typed | Only when the shell's marks say it waits at its prompt, nothing runs, and nothing was typed since the prompt; checked before asking and again after the answer (`a_busy_session_is_refused_before_the_user_is_asked`, `a_session_that_gets_busy_while_the_user_reads_is_refused`). A shell without marks (cmd) never takes one. The line and Enter are written in one go, like block Rerun |
+| A command runs elevated or on a remote machine | Administrator sessions can't be named; SSH sessions are refused even when agents may read them (`administrator_and_ssh_sessions_are_refused_even_with_ssh_reading_on`) |
+| An agent stops a system or elevated process | `free_port` uses Free port's refusal rules (system, service, elevated, OLUZA Shell itself), refuses before asking, and checks again that the PID still holds the port before stopping it |
+| Requests pile up or the user is away | One dialog at a time; others wait their turn (at most 5 minutes). No answer in 60 seconds denies (`no_answer_in_time_is_a_denial_and_the_dialog_closes`). A notification appears when the window isn't focused. **Disconnect agents**, turning actions off, and turning MCP off deny what is open or waiting (`cancelling_denies_what_is_open_and_what_waits`) |
+| The audit leaks a command | The log and "Recent calls" hold the time, tool, session id and verdict only, never arguments or output |
+
+**Residual risk.** Approval is only as good as the user's reading. A command that looks harmless can still do harm (`npm install` of a planted package, a script in the project that the agent edited first). Any program of this user can start the bridge and ask; the dialog's "Not in an OLUZA Shell tab" is the sign of that, and the user can deny and turn the setting off.
 
 **Limits of masking.** Masking is a best effort, not a guarantee:
 - Only project secrets are masked, and only those of 6 or more characters.
@@ -263,6 +280,7 @@ All five are locked for Tauri's Linux targets; `cargo tree --target x86_64-pc-wi
 | A project with `..` in its folder stops starting until it's edited | Such a path can't come from the picker, only from typing it or editing the file |
 | With MCP on, any program of this user can read what the agent tools return | The peer check proves the same executable and account, which any program of the user can satisfy by starting the bridge itself. The setting is the gate (see 3b) |
 | An agent may see a secret the masking misses, and output may carry prompt injection | See the limits of masking in 3b |
+| An approved agent action can still do harm | Prompt injection can make a harmful command look routine. Every action needs the user's approval in the app, with the exact text shown (see 3b) |
 
 ## `unsafe` blocks
 

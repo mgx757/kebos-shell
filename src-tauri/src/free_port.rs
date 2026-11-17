@@ -143,15 +143,20 @@ pub fn plan(pid: u32, machine: &Machine<'_>, probe: ProcessProbe) -> StopPlan {
     }
 }
 
-fn refused(reason: Refusal) -> AppError {
-    AppError::invalid(match reason {
+/// Why a process may not be stopped, in the user's words.
+pub fn refusal_text(reason: Refusal) -> &'static str {
+    match reason {
         Refusal::System => "This is a Windows system process and cannot be stopped.",
         Refusal::Service => "This process belongs to a Windows service and cannot be stopped here.",
         Refusal::AccessDenied => {
             "Access denied: this process belongs to another user or runs elevated."
         }
         Refusal::ThisApp => "This process belongs to OLUZA Shell and cannot be stopped here.",
-    })
+    }
+}
+
+fn refused(reason: Refusal) -> AppError {
+    AppError::invalid(refusal_text(reason))
 }
 
 /// Stops `pid` and its children, if it still listens on `port` and the rules

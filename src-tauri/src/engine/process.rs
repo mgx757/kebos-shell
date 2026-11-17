@@ -257,6 +257,11 @@ impl Process {
         self.command.lock().idle_at_prompt()
     }
 
+    /// At its prompt with nothing running and nothing typed.
+    pub(super) fn ready_for_command(&self) -> bool {
+        self.command.lock().ready_for_command()
+    }
+
     /// The tab shows the "!" of a program that waits for approval.
     pub(super) fn attention_raised(&self) -> bool {
         self.attention.lock().raised

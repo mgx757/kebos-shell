@@ -2,6 +2,7 @@
 //! one connection per agent process, checks every peer's account and image, and
 //! answers the tools. Follows 3a of the threat model (the pinned host's pipe).
 use super::{
+    approval::Approvals,
     audit::Audit,
     frame::{receive, send, FrameError},
     protocol::{Outcome, Request, Response},
@@ -139,7 +140,7 @@ async fn connection_task(
             let source = source.clone();
             let name = tool.clone();
             let ran =
-                tokio::task::spawn_blocking(move || tools::call(&*source, &name, &args)).await;
+                tokio::task::spawn_blocking(move || tools::call(&*source, pid, &name, &args)).await;
             match ran {
                 Ok((outcome, verdict)) => {
                     audit.record(
@@ -173,6 +174,7 @@ async fn connection_task(
 pub struct Mcp {
     source: Arc<dyn Source>,
     audit: Arc<Audit>,
+    approvals: Arc<Approvals>,
     tag: String,
     running: Mutex<Option<Running>>,
 }
@@ -183,10 +185,16 @@ struct Running {
 }
 
 impl Mcp {
-    pub fn new(source: Arc<dyn Source>, audit: Arc<Audit>, tag: String) -> Arc<Self> {
+    pub fn new(
+        source: Arc<dyn Source>,
+        audit: Arc<Audit>,
+        approvals: Arc<Approvals>,
+        tag: String,
+    ) -> Arc<Self> {
         Arc::new(Self {
             source,
             audit,
+            approvals,
             tag,
             running: Mutex::new(None),
         })
@@ -197,21 +205,39 @@ impl Mcp {
         self.running.lock().is_some()
     }
 
+    /// Ends every connected bridge and denies what they wait for; the pipe
+    /// stays open if the setting is on, so an agent may connect again.
+    pub fn disconnect(&self, enabled: bool) {
+        self.close();
+        self.set_enabled(enabled);
+    }
+
+    fn close(&self) {
+        // First, so a call blocked on the user returns and its task can end.
+        self.approvals.cancel_all();
+        if let Some(old) = self.running.lock().take() {
+            old.stop.notify_one();
+            let _ = old.thread.join();
+        }
+    }
+
     /// Opens the pipe, or closes it (and with it every connected bridge).
     pub fn set_enabled(&self, enabled: bool) {
+        if !enabled {
+            self.close();
+            return;
+        }
         let mut running = self.running.lock();
         if let Some(old) = running.take() {
             // A pipe thread that ended by itself (the name was taken) is restarted.
-            if enabled && !old.thread.is_finished() {
+            if !old.thread.is_finished() {
                 *running = Some(old);
                 return;
             }
             old.stop.notify_one();
             let _ = old.thread.join();
         }
-        if !enabled {
-            return;
-        }
+        self.approvals.reopen();
         let name = match pipe_name(&self.tag) {
             Ok(name) => name,
             Err(_) => {
@@ -234,6 +260,9 @@ impl Mcp {
                     if let Err(error) = runtime.block_on(serve(&name, source, audit, signal)) {
                         tracing::warn!("{error}");
                     }
+                    // A call still blocked in a tool must not hold the pipe
+                    // open; it ends by itself and its answer goes nowhere.
+                    runtime.shutdown_timeout(Duration::from_secs(1));
                 });
             });
         match spawned {

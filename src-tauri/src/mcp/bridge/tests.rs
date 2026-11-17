@@ -69,7 +69,7 @@ fn with_the_app_not_running_every_tool_says_so() {
 #[test]
 fn tools_list_and_list_sessions_travel_the_whole_way() {
     let tag = format!("{:016x}", uuid::Uuid::new_v4().as_u128() as u64);
-    let mcp = Mcp::new(Arc::new(Fake), Arc::default(), tag.clone());
+    let mcp = Mcp::new(Arc::new(Fake), Arc::default(), Arc::default(), tag.clone());
     mcp.set_enabled(true);
     let mut link = PipeLink::new(&tag).unwrap();
     let call = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_sessions","arguments":{}}}"#;

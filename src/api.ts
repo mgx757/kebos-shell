@@ -39,6 +39,8 @@ import type {
   DisconnectEvent,
   AttentionEvent,
   AgentStatus,
+  McpCall,
+  McpPrompt,
 } from './types';
 import { errorMessage as plainMessage, toAppError } from './errors';
 import { currentLanguage, t, type Language } from './i18n';
@@ -161,6 +163,12 @@ export const api = {
   ) => call<void>('open_file_link', { reference, cwd, line, col }),
   gitBranch: (directory: string, withDirty: boolean) =>
     call<BranchInfo | null>('git_branch', { directory, withDirty }),
+  mcpPendingApproval: () => call<McpPrompt | null>('mcp_pending_approval'),
+  answerMcpApproval: (id: number, allow: boolean) =>
+    call<boolean>('answer_mcp_approval', { id, allow }),
+  mcpRecentCalls: () => call<McpCall[]>('mcp_recent_calls'),
+  disconnectMcpAgents: () => call<void>('disconnect_mcp_agents'),
+  mcpBridgePath: () => call<string>('mcp_bridge_path'),
   listPorts: () => call<PortRow[]>('list_ports'),
   planStopPort: (pid: number) => call<StopPlan>('plan_stop_port', { pid }),
   stopPortProcess: (pid: number, port: number) =>
@@ -283,5 +291,14 @@ export async function connectEvents(
 export function onHealth(handler: (now: HealthNow) => void) {
   if (!desktop) return () => {};
   const stop = listen<HealthNow>('health', ({ payload }) => handler(payload));
+  return () => void stop.then((unlisten) => unlisten());
+}
+
+/** The agent action waiting for the user changes: shown, or gone (null). */
+export function onMcpApproval(handler: (prompt: McpPrompt | null) => void) {
+  if (!desktop) return () => {};
+  const stop = listen<McpPrompt | null>('mcp-approval', ({ payload }) =>
+    handler(payload),
+  );
   return () => void stop.then((unlisten) => unlisten());
 }

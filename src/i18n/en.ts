@@ -640,12 +640,6 @@ export const en = {
       showGitBranch: 'Show Git branch on tabs',
       showGitBranchNote:
         'Shows the branch of the tab’s folder, with a dot when files have uncommitted changes. Not for SSH or WSL tabs.',
-      mcpEnabled: 'Allow AI agents to connect (MCP)',
-      mcpEnabledNote:
-        'Lets Claude Code and Codex, running in your tabs, list your sessions, projects and ports and read output. Read-only; secret values are masked. Off by default.',
-      mcpReadSsh: 'Let agents read SSH sessions',
-      mcpReadSshNote:
-        'Shows SSH tabs to agents and lets them read their output, which comes from the remote machine. Off by default.',
       terminalUsage: 'Show system usage on the Terminal page',
       terminalUsageNote: 'CPU, RAM and GPU in the status bar.',
       projectsUsage: 'Show usage on the Projects page',
@@ -654,6 +648,35 @@ export const en = {
         'Show the folder in amber in PowerShell and cmd, unless your profile sets its own prompt. Applies to new sessions.',
       commandStatusNote:
         'Mark tabs while a command runs and when it succeeds or fails. Applies to new sessions.',
+    },
+    mcp: {
+      title: 'AI agents (MCP)',
+      enabled: 'Allow AI agents to connect (MCP)',
+      enabledNote:
+        'Lets Claude Code and Codex, running in your tabs, list your sessions, projects and ports and read output. Secret values are masked. Off by default.',
+      actions: 'Allow actions (with approval)',
+      actionsNote:
+        'Lets agents ask to run a command, start or stop a project, or free a port. You approve each one in a dialog; no answer in 60 seconds denies it. Off by default.',
+      readSsh: 'Let agents read SSH sessions',
+      readSshNote:
+        'Shows SSH tabs to agents and lets them read their output, which comes from the remote machine. Agents can never run commands in them. Off by default.',
+      setup: 'Set up an agent',
+      setupNote:
+        'Run the first command once in a terminal to add OLUZA Shell to Claude Code, or add the lines to ~/.codex/config.toml for Codex.',
+      copyClaude: 'Copy setup command for Claude Code',
+      copyCodex: 'Copy setup for Codex',
+      copied: 'Copied.',
+      recent: 'Recent calls',
+      recentNote:
+        'The last 50 calls since OLUZA Shell started: time, tool, session and whether it was allowed. Never the commands or output.',
+      refresh: 'Refresh recent calls',
+      noCalls: 'No calls yet.',
+      allowed: 'Allowed',
+      refused: 'Refused',
+      disconnect: 'Disconnect agents',
+      disconnectNote:
+        'Ends every agent’s connection now and denies what waits for approval. Agents can connect again while the setting is on.',
+      disconnected: 'Agents disconnected.',
     },
     permissions: {
       title: 'Session permissions',
@@ -1024,6 +1047,31 @@ export const en = {
       ended: 'Session ended',
       connect: 'Connect',
       reconnect: 'Reconnect',
+    },
+  },
+  mcp: {
+    tools: {
+      run_command: 'Run a command',
+      start_project: 'Start a project',
+      stop_project: 'Stop a project',
+      free_port: 'Free a port',
+    },
+    approval: {
+      title: 'An AI agent asks for approval',
+      subtitle: 'Read it in full. Allow it only if you expected it.',
+      agentTab: 'Agent’s tab',
+      outsideApp: 'Not in an OLUZA Shell tab',
+      action: 'Action',
+      target: 'On',
+      detail: 'Exactly what will run',
+      showAll: 'Show all',
+      showLess: 'Show less',
+      warning:
+        'Agents read program output, which can contain instructions planted by someone else. Deny anything you didn’t ask for.',
+      countdown: 'Denied automatically in {seconds} s.',
+      deny: 'Deny',
+      allowOnce: 'Allow once',
+      expired: 'That request had already timed out, so it was denied.',
     },
   },
   errors: {

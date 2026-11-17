@@ -116,6 +116,8 @@ pub enum Text<'a> {
     },
     /// The leak watch found the app's memory growing steadily.
     MemoryGrowing,
+    /// An agent asks to take an action; the window isn't focused.
+    McpApproval,
 }
 
 /// `text` in the current language.
@@ -148,6 +150,9 @@ fn english(text: Text) -> String {
         Text::MemoryGrowing => {
             "OLUZA Shell's memory has been growing steadily. Export the data and report it.".into()
         }
+        Text::McpApproval => {
+            "An AI agent asks for your approval. Open OLUZA Shell to allow or deny it within 60 seconds.".into()
+        }
     }
 }
 
@@ -169,6 +174,9 @@ fn arabic(text: Text) -> String {
         Text::RestoredOutput { .. } => english(text),
         Text::MemoryGrowing => {
             "ذاكرة OLUZA Shell تزداد باستمرار. صدّر البيانات وأبلغ عن المشكلة.".into()
+        }
+        Text::McpApproval => {
+            "يطلب وكيل ذكاء اصطناعي موافقتك. افتح OLUZA Shell للسماح أو الرفض خلال 60 ثانية.".into()
         }
     }
 }
@@ -203,6 +211,7 @@ mod tests {
             Text::RestartFailed { error: "boom" },
             Text::AttentionBell,
             Text::MemoryGrowing,
+            Text::McpApproval,
         ];
         for text in all {
             let (en, ar) = (in_lang(Lang::En, text), in_lang(Lang::Ar, text));

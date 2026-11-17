@@ -40,6 +40,7 @@ import SplitDividers from './components/SplitDividers';
 import TabBar from './components/TabBar';
 import SettingsPage from './components/SettingsPage';
 import SearchAll from './components/SearchAll';
+import McpApproval from './components/McpApproval';
 import TerminalView from './components/TerminalView';
 import {
   BrandMark,
@@ -655,6 +656,7 @@ export default function App() {
       ) : null}
       <StopPortDialog />
       <FreePortDialog />
+      <McpApproval />
       {state.pinChoice ? (
         <Modal
           title={t('pinned.busyTitle')}

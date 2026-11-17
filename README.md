@@ -135,6 +135,8 @@ Every update is verified against a public key built into the app, and its signat
 
 **Alerts.** The Alerts section of a project turns on Windows notifications for an unexpected exit, high CPU or high memory. Settings has a switch for all of them.
 
+**AI agents (MCP).** Claude Code and Codex, running in your tabs, can see your sessions, projects and ports and read output. Turn on Settings → AI agents (MCP) → "Allow AI agents to connect (MCP)", then **Copy setup command for Claude Code** (`claude mcp add oluza -- "<path to oluza-shell.exe>" --mcp`) and run it once, or **Copy setup for Codex** and add the lines to `~/.codex/config.toml`. To let agents act, also turn on "Allow actions (with approval)": an agent can then ask to run a command in an idle tab, start or stop a project, or free a port. Each request opens a dialog with the exact command. **Allow once** runs it; **Deny**, Esc or no answer in 60 seconds refuses it, and Enter never approves. Administrator and SSH tabs never take an agent's command. "Recent calls" lists the last 50 calls, and **Disconnect agents** ends every connection. Output an agent reads can contain instructions planted by others, so deny anything you didn't ask for.
+
 **Updates.** See [Updates](#updates).
 
 **Shortcuts.** See [Shortcuts](#shortcuts); Ctrl+Shift+P opens the command palette.

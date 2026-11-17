@@ -176,6 +176,8 @@ pub(super) struct CommandTracker {
     /// The shell marks command starts itself, so Enter isn't needed for that.
     marks_start: bool,
     last_input: Option<Instant>,
+    /// Something was typed since the prompt was drawn: the line may not be empty.
+    typed: bool,
     /// The session is the focused tab of the focused window.
     focused: bool,
     /// A timer thread will call [`Self::tick`].
@@ -187,6 +189,13 @@ impl CommandTracker {
     /// without marks (or one that hasn't drawn a prompt yet) is never idle here.
     pub(super) fn idle_at_prompt(&self) -> bool {
         self.at_prompt && self.run.is_none()
+    }
+
+    /// Idle at its prompt with nothing typed since the prompt was drawn, so a
+    /// line written now runs alone. Typing and erasing still counts as typed:
+    /// the tracker can't see the line, so it errs on the side of "not empty".
+    pub(super) fn ready_for_command(&self) -> bool {
+        self.idle_at_prompt() && !self.typed
     }
 
     /// The states that `bytes` of output lead to, in order.
@@ -204,6 +213,11 @@ impl CommandTracker {
     /// starts a command. Input ends a "waiting" (✓) mark.
     pub(super) fn input(&mut self, data: &str, now: Instant) -> Option<CommandState> {
         self.last_input = Some(now);
+        // A terminal's own reports (focus, cursor position) start with ESC and
+        // put nothing on the line; anything else may.
+        if self.at_prompt && !data.starts_with('\x1b') {
+            self.typed = true;
+        }
         if self.run.as_ref().is_some_and(|r| r.shown == Shown::Waiting) {
             return self.show(Shown::Quiet);
         }
@@ -321,6 +335,7 @@ impl CommandTracker {
             }
             Mark::InputStart => {
                 self.at_prompt = true;
+                self.typed = false;
                 None
             }
             Mark::CommandStart => {
@@ -459,6 +474,22 @@ mod tests {
             at(base, 900),
         );
         assert!(tracker.idle_at_prompt());
+    }
+
+    /// An agent's command is written only at an empty prompt.
+    #[test]
+    fn typing_at_the_prompt_means_not_ready_until_the_next_prompt() {
+        let base = Instant::now();
+        let mut tracker = CommandTracker::default();
+        tracker.output(b"\x1b]133;A\x07PS> \x1b]133;B\x07", base);
+        assert!(tracker.ready_for_command());
+        // The terminal's focus report types nothing.
+        tracker.input("\x1b[I", at(base, 5));
+        assert!(tracker.ready_for_command());
+        tracker.input("di", at(base, 10));
+        assert!(tracker.idle_at_prompt() && !tracker.ready_for_command());
+        tracker.output(b"\x1b]133;A\x07PS> \x1b]133;B\x07", at(base, 20));
+        assert!(tracker.ready_for_command());
     }
 
     #[test]

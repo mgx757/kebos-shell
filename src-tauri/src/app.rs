@@ -67,6 +67,12 @@ pub struct AppState {
     /// The pipe AI agents connect to while the setting is on.
     #[cfg(windows)]
     mcp: Arc<crate::mcp::server::Mcp>,
+    /// Agents' calls, for "Recent calls".
+    #[cfg(windows)]
+    mcp_audit: Arc<crate::mcp::audit::Audit>,
+    /// Agents' actions waiting for the user.
+    #[cfg(windows)]
+    mcp_approvals: Arc<crate::mcp::approval::Approvals>,
 }
 
 /// Output is kept only for tabs that come back.
@@ -119,6 +125,8 @@ impl AppState {
         layout.set_all_tabs(settings.settings.restore_sessions);
         let keep_output = keeps_output(&settings.settings);
         let supervisor = Supervisor::install(&engine, policy);
+        #[cfg(windows)]
+        let (mcp_audit, mcp_approvals) = (Arc::default(), Arc::default());
         let state = Arc::new_cyclic(|weak: &Weak<AppState>| Self {
             alerts: Arc::new(Alerts::new(Arc::new(AlertHost(weak.clone())))),
             notifier: OnceLock::new(),
@@ -145,9 +153,14 @@ impl AppState {
             #[cfg(windows)]
             mcp: crate::mcp::server::Mcp::new(
                 Arc::new(mcp_source::McpSource(weak.clone())),
-                Arc::default(),
+                Arc::clone(&mcp_audit),
+                Arc::clone(&mcp_approvals),
                 crate::pinned::tag_for(data),
             ),
+            #[cfg(windows)]
+            mcp_audit,
+            #[cfg(windows)]
+            mcp_approvals,
         });
         #[cfg(windows)]
         state.mcp.set_enabled(state.get_settings().mcp_enabled);
@@ -210,7 +223,8 @@ impl AppState {
     }
 
     pub fn save_settings(&self, settings: Settings) -> AppResult<Settings> {
-        let was_restoring = self.get_settings().restore_sessions;
+        let before = self.get_settings();
+        let was_restoring = before.restore_sessions;
         let saved = self.settings.lock().save(settings)?;
         let lang = i18n::apply(saved.language);
         self.layout.set_all_tabs(saved.restore_sessions);
@@ -222,7 +236,14 @@ impl AppState {
             self.layout.touch();
         }
         #[cfg(windows)]
-        self.mcp.set_enabled(saved.mcp_enabled);
+        {
+            // Turning actions off denies what waits for the user now.
+            if before.mcp_actions && !saved.mcp_actions {
+                self.mcp_approvals.cancel_all();
+                self.mcp_approvals.reopen();
+            }
+            self.mcp.set_enabled(saved.mcp_enabled);
+        }
         #[cfg(windows)]
         if let Some(host) = self.host.lock().as_ref().filter(|h| h.alive()) {
             host.set_language(language_code(lang));

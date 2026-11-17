@@ -25,6 +25,7 @@ import {
   type Check,
 } from '../keybindings';
 import AgentSettings from './AgentSettings';
+import McpSettings from './McpSettings';
 import { t } from '../i18n';
 import {
   activeScheme,
@@ -549,28 +550,6 @@ function TerminalSettings() {
             onChange={(showGitBranch) => save({ showGitBranch })}
           />
         </div>
-        <div className="settings-row settings-control">
-          <div>
-            <h3>{t('settings.terminal.mcpEnabled')}</h3>
-            <p>{t('settings.terminal.mcpEnabledNote')}</p>
-          </div>
-          <Switch
-            label={t('settings.terminal.mcpEnabled')}
-            checked={settings.mcpEnabled}
-            onChange={(mcpEnabled) => save({ mcpEnabled })}
-          />
-        </div>
-        <div className="settings-row settings-control">
-          <div>
-            <h3>{t('settings.terminal.mcpReadSsh')}</h3>
-            <p>{t('settings.terminal.mcpReadSshNote')}</p>
-          </div>
-          <Switch
-            label={t('settings.terminal.mcpReadSsh')}
-            checked={settings.mcpReadSsh}
-            onChange={(mcpReadSsh) => save({ mcpReadSsh })}
-          />
-        </div>
       </div>
       {error ? (
         <div className="inline-error settings-error" role="alert">
@@ -936,6 +915,8 @@ export default function SettingsPage() {
         <ShortcutSettings />
 
         <AgentSettings />
+
+        <McpSettings />
 
         <section className="settings-block">
           <h2 className="block-title">{t('settings.permissions.title')}</h2>

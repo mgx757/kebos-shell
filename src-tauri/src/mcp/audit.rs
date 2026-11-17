@@ -56,8 +56,7 @@ impl Audit {
         });
     }
 
-    /// The newest first. Read by tests until the settings page shows it.
-    #[cfg(test)]
+    /// The newest first, for the settings page's "Recent calls".
     pub fn recent(&self) -> Vec<Entry> {
         self.recent.lock().iter().rev().cloned().collect()
     }

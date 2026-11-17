@@ -1,7 +1,10 @@
-//! The tools an agent can call. Every one is read-only in 1.11 part A and shows
-//! only what the window already shows: administrator sessions are not listed
-//! and cannot be named, and every secret value is masked in what is returned.
+//! The tools an agent can call. The read-only ones show only what the window
+//! already shows: administrator sessions are not listed and cannot be named,
+//! and every secret value is masked in what is returned. The actions (see
+//! `actions`) also need the "Allow actions" setting and the user's approval
+//! each time.
 use super::{
+    approval::{Decision, Request},
     protocol::Outcome,
     text::{keep_tail, last_lines, mask, plain},
 };
@@ -23,14 +26,21 @@ const MAX_ROWS: usize = 500;
 /// The longest error line returned for a project, in characters.
 const ERROR_CHARS: usize = 200;
 
-pub const NAMES: [&str; 6] = [
+pub const NAMES: [&str; 10] = [
     "list_sessions",
     "read_output",
     "last_command",
     "last_failed_command",
     "list_projects",
     "list_ports",
+    "run_command",
+    "start_project",
+    "stop_project",
+    "free_port",
 ];
+
+/// The tools that change something; each needs the user's approval.
+pub const ACTIONS: [&str; 4] = ["run_command", "start_project", "stop_project", "free_port"];
 
 /// A session as the tools see it.
 pub struct SessionView {
@@ -70,7 +80,56 @@ pub trait Source: Send + Sync {
     fn secrets(&self) -> Vec<String>;
     /// The "Let agents read SSH sessions" setting.
     fn read_ssh(&self) -> bool;
+
+    // The actions. A source that doesn't override these refuses them all.
+
+    /// The "Allow actions (with approval)" setting.
+    fn actions_allowed(&self) -> bool {
+        false
+    }
+    /// The name of the tab whose processes include `pid`, the agent's bridge.
+    fn tab_of(&self, _pid: u32) -> Option<String> {
+        None
+    }
+    /// Asks the user; blocks until they answer or the request times out.
+    fn ask(&self, _request: Request) -> Decision {
+        Decision::Denied
+    }
+    /// The shell waits at an empty prompt with nothing running.
+    fn ready_for_command(&self, _id: &str) -> bool {
+        false
+    }
+    /// Writes `line` and Enter, as block Rerun does.
+    fn write_command(&self, _id: &str, _line: &str) -> Result<(), String> {
+        Err(NO_ACTIONS.into())
+    }
+    fn start_project(&self, _id: &str) -> Result<(), String> {
+        Err(NO_ACTIONS.into())
+    }
+    fn stop_project(&self, _id: &str) -> Result<(), String> {
+        Err(NO_ACTIONS.into())
+    }
+    /// The processes listening on `port`, each with why it may not be stopped.
+    fn port_holders(&self, _port: u16) -> Result<Vec<Holder>, String> {
+        Err(NO_ACTIONS.into())
+    }
+    /// Stops `pid` and its children through the Free port rules.
+    fn stop_port_holder(&self, _pid: u32, _port: u16) -> Result<(), String> {
+        Err(NO_ACTIONS.into())
+    }
 }
+
+/// A process that listens on a port, for `free_port`.
+pub struct Holder {
+    pub pid: u32,
+    pub process: Option<String>,
+    /// Processes it started that would stop with it.
+    pub children: usize,
+    /// Why the Free port rules refuse it, in the user's words.
+    pub refusal: Option<String>,
+}
+
+const NO_ACTIONS: &str = "Actions are not available.";
 
 /// Who may be seen: sessions of the user's own token only (an app that was
 /// started as administrator has none), and SSH sessions only when the setting
@@ -96,7 +155,7 @@ pub struct Verdict {
     pub session: Option<String>,
 }
 
-fn refused(message: &str, session: Option<String>) -> (Outcome, Verdict) {
+pub(super) fn refused(message: &str, session: Option<String>) -> (Outcome, Verdict) {
     (
         Outcome::Failed {
             message: message.into(),
@@ -108,7 +167,7 @@ fn refused(message: &str, session: Option<String>) -> (Outcome, Verdict) {
     )
 }
 
-fn done(text: String, session: Option<String>) -> (Outcome, Verdict) {
+pub(super) fn done(text: String, session: Option<String>) -> (Outcome, Verdict) {
     (
         Outcome::Done { text },
         Verdict {
@@ -118,7 +177,8 @@ fn done(text: String, session: Option<String>) -> (Outcome, Verdict) {
     )
 }
 
-pub fn call(source: &dyn Source, tool: &str, args: &Value) -> (Outcome, Verdict) {
+/// Answers one call from the bridge running as process `agent`.
+pub fn call(source: &dyn Source, agent: u32, tool: &str, args: &Value) -> (Outcome, Verdict) {
     match tool {
         "list_sessions" => no_arguments(args).map_or_else(
             || refused("This tool takes no arguments.", None),
@@ -135,6 +195,9 @@ pub fn call(source: &dyn Source, tool: &str, args: &Value) -> (Outcome, Verdict)
         "read_output" => read_output(source, args),
         "last_command" => last_command(source, args, false),
         "last_failed_command" => last_command(source, args, true),
+        "run_command" | "start_project" | "stop_project" | "free_port" => {
+            actions::call(source, agent, tool, args)
+        }
         _ => refused("Unknown tool.", None),
     }
 }
@@ -148,7 +211,7 @@ fn no_arguments(args: &Value) -> Option<()> {
 }
 
 /// The session id in `args`, with the other arguments `allowed` permits.
-fn session_arg<'a>(args: &'a Value, allowed: &[&str]) -> Option<&'a str> {
+pub(super) fn session_arg<'a>(args: &'a Value, allowed: &[&str]) -> Option<&'a str> {
     let map = args.as_object()?;
     if map
         .keys()
@@ -162,7 +225,7 @@ fn session_arg<'a>(args: &'a Value, allowed: &[&str]) -> Option<&'a str> {
 
 /// The session `id` if it exists and may be seen. A session that may not be
 /// seen looks exactly like one that does not exist.
-fn find(source: &dyn Source, id: &str) -> Option<SessionView> {
+pub(super) fn find(source: &dyn Source, id: &str) -> Option<SessionView> {
     let read_ssh = source.read_ssh();
     source
         .sessions()
@@ -170,7 +233,7 @@ fn find(source: &dyn Source, id: &str) -> Option<SessionView> {
         .find(|s| s.info.id == id && visible(&s.info, read_ssh))
 }
 
-const NO_SESSION: &str = "No such session.";
+pub(super) const NO_SESSION: &str = "No such session.";
 
 fn shell_kind(shell: &Shell) -> &'static str {
     match shell {
@@ -368,6 +431,14 @@ pub fn definitions() -> Value {
     });
     let none = json!({"type": "object", "properties": {}, "additionalProperties": false});
     let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
+    let project = json!({
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": "A project name from list_projects."}
+        },
+        "required": ["name"],
+        "additionalProperties": false
+    });
     json!([
         {
             "name": "list_sessions",
@@ -412,16 +483,62 @@ pub fn definitions() -> Value {
             "description": "List the listening TCP ports with their process and, if a session started it, the session and project.",
             "inputSchema": none,
             "annotations": read_only
+        },
+        {
+            "name": "run_command",
+            "description": "Run one command line in a session, as if typed at its prompt and Enter pressed. The user must approve each call in OLUZA Shell. Only in a session idle at an empty prompt; never in administrator or SSH sessions. One line, at most 2,000 characters. Read the result with read_output or last_command.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session_id": {"type": "string", "description": "An id from list_sessions."},
+                    "command": {"type": "string", "maxLength": 2000, "description": "One line, without the Enter."}
+                },
+                "required": ["session_id", "command"],
+                "additionalProperties": false
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
+        },
+        {
+            "name": "start_project",
+            "description": "Start a project by name. The user must approve each call in OLUZA Shell.",
+            "inputSchema": project,
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": true}
+        },
+        {
+            "name": "stop_project",
+            "description": "Stop a running project by name. The user must approve each call in OLUZA Shell.",
+            "inputSchema": project,
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "free_port",
+            "description": "Stop the process listening on a TCP port, with the processes it started, under the same rules as Free port in OLUZA Shell (never system, service, elevated or OLUZA Shell processes). The user must approve each call.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+                },
+                "required": ["port"],
+                "additionalProperties": false
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
         }
     ])
 }
+
+mod actions;
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use crate::models::{Containment, RestartState};
 
-    fn info(id: &str, permission: Permission, status: SessionStatus) -> SessionInfo {
+    /// A call from a bridge outside any tab.
+    pub(crate) fn call(source: &dyn Source, tool: &str, args: &Value) -> (Outcome, Verdict) {
+        super::call(source, 0, tool, args)
+    }
+
+    pub(crate) fn info(id: &str, permission: Permission, status: SessionStatus) -> SessionInfo {
         SessionInfo {
             id: id.into(),
             name: format!("tab {id}"),

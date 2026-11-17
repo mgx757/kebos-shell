@@ -80,6 +80,71 @@ async fn blocking<T: Send + 'static>(
     error::reported(command, result)
 }
 
+/// The agent action waiting for the user, if any. On the blocking pool, never
+/// the main thread, which the approvals may be waiting for.
+#[tauri::command]
+async fn mcp_pending_approval(
+    state: AppHandleState<'_>,
+) -> AppResult<Option<mcp::approval::Prompt>> {
+    blocking("mcp_pending_approval", state, |s| {
+        #[cfg(windows)]
+        return Ok(s.mcp_pending());
+        #[cfg(not(windows))]
+        {
+            let _ = s;
+            Ok(None)
+        }
+    })
+    .await
+}
+
+/// "Allow once" or "Deny". False when the request already timed out. On the
+/// blocking pool, never the main thread, which the approvals may be waiting for.
+#[tauri::command]
+async fn answer_mcp_approval(state: AppHandleState<'_>, id: u64, allow: bool) -> AppResult<bool> {
+    blocking("answer_mcp_approval", state, move |s| {
+        #[cfg(windows)]
+        return Ok(s.mcp_answer(id, allow));
+        #[cfg(not(windows))]
+        {
+            let _ = (s, id, allow);
+            Ok(false)
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+fn mcp_recent_calls(state: AppHandleState<'_>) -> Vec<mcp::audit::Entry> {
+    #[cfg(windows)]
+    return state.mcp_recent();
+    #[cfg(not(windows))]
+    {
+        let _ = state;
+        Vec::new()
+    }
+}
+
+#[tauri::command]
+async fn disconnect_mcp_agents(state: AppHandleState<'_>) -> AppResult<()> {
+    blocking("disconnect_mcp_agents", state, |s| {
+        #[cfg(windows)]
+        s.mcp_disconnect();
+        #[cfg(not(windows))]
+        let _ = s;
+        Ok(())
+    })
+    .await
+}
+
+/// This program's path, for the agents' setup commands.
+#[tauri::command]
+fn mcp_bridge_path() -> AppResult<String> {
+    std::env::current_exe()
+        .map(|path| path.to_string_lossy().into_owned())
+        .map_err(|_| AppError::io("The path of OLUZA Shell could not be read."))
+}
+
 #[tauri::command]
 fn bootstrap(state: AppHandleState<'_>) -> Bootstrap {
     state.bootstrap()
@@ -822,6 +887,21 @@ pub fn run() {
             })?;
             let handle = app.handle().clone();
             state.attach_notifier(Box::new(move |alert| toast::show(&handle, alert)));
+            #[cfg(windows)]
+            {
+                let handle = app.handle().clone();
+                state.attach_mcp_prompt(Box::new(move |prompt| {
+                    let _ = handle.emit_to("main", "mcp-approval", prompt);
+                    // Not under the approvals' lock: the focus check waits
+                    // for the main thread.
+                    if prompt.is_some() {
+                        let handle = handle.clone();
+                        let _ = threads::spawn("oluza-mcp-toast", move || {
+                            toast::mcp_approval(&handle);
+                        });
+                    }
+                }));
+            }
             let handle = app.handle().clone();
             state.attach_stack_sink(Box::new(move |status| {
                 let _ = handle.emit_to("main", "stack-changed", status);
@@ -928,6 +1008,11 @@ pub fn run() {
             list_ports,
             plan_stop_port,
             stop_port_process,
+            mcp_pending_approval,
+            answer_mcp_approval,
+            mcp_recent_calls,
+            disconnect_mcp_agents,
+            mcp_bridge_path,
             check_for_updates,
             pending_update,
             last_update_check,

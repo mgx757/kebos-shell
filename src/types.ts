@@ -322,6 +322,28 @@ export interface Settings {
   mcpEnabled: boolean;
   /** Agents may list and read SSH sessions. */
   mcpReadSsh: boolean;
+  /** Agents may ask to take actions, each needing the user's approval. */
+  mcpActions: boolean;
+}
+/** An agent's action waiting for the user, from `mcp-approval`. */
+export interface McpPrompt {
+  id: number;
+  /** The tab the agent runs in; null when it runs outside OLUZA Shell. */
+  tab: string | null;
+  tool: 'run_command' | 'start_project' | 'stop_project' | 'free_port';
+  /** The tab, project or port the action works on. */
+  target: string;
+  /** The exact command, or what the action does. */
+  detail: string;
+  /** Unix milliseconds by which it is denied. */
+  deadline: number;
+}
+/** One call in "Recent calls". */
+export interface McpCall {
+  at: number;
+  tool: string;
+  session: string | null;
+  allowed: boolean;
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
@@ -362,6 +384,7 @@ export const defaultSettings: Settings = {
   showGitBranch: true,
   mcpEnabled: false,
   mcpReadSsh: false,
+  mcpActions: false,
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */

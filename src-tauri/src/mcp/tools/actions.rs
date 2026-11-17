@@ -1,0 +1,251 @@
+//! The tools that change something: run a command, start or stop a project,
+//! free a port. Each one is checked, then shown to the user, then checked
+//! again before it runs, because the session or port may have changed while
+//! the user read the dialog. When in doubt, refuse.
+use super::{done, find, refused, session_arg, Source, Verdict, NO_SESSION};
+use crate::{
+    mcp::{
+        approval::{Decision, Request},
+        protocol::Outcome,
+    },
+    models::{Permission, SessionStatus},
+};
+use serde_json::Value;
+
+/// The longest command line, in characters.
+pub const MAX_COMMAND: usize = 2000;
+
+const ACTIONS_OFF: &str = "Actions are off. The user can turn on Settings > AI agents (MCP) > Allow actions (with approval) in OLUZA Shell.";
+const DENIED: &str = "Denied by the user.";
+const TIMED_OUT: &str = "Timed out: the user did not answer within 60 seconds, so it was denied.";
+const CANCELLED: &str =
+    "Cancelled: the user disconnected agents or turned actions off, so it was denied.";
+
+pub fn call(source: &dyn Source, agent: u32, tool: &str, args: &Value) -> (Outcome, Verdict) {
+    if !source.actions_allowed() {
+        return refused(ACTIONS_OFF, None);
+    }
+    match tool {
+        "run_command" => run_command(source, agent, args),
+        "start_project" => project(source, agent, args, true),
+        "stop_project" => project(source, agent, args, false),
+        _ => free_port(source, agent, args),
+    }
+}
+
+/// Characters that would hide or reorder what the dialog shows: bidirectional
+/// overrides and isolates, and line and paragraph separators.
+fn disguising(c: char) -> bool {
+    matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{2028}' | '\u{2029}')
+}
+
+/// Why `command` can't be written as one line, if it can't.
+pub fn command_problem(command: &str) -> Option<&'static str> {
+    if command.trim().is_empty() {
+        return Some("The command is empty.");
+    }
+    if command.chars().count() > MAX_COMMAND {
+        return Some("The command is longer than 2,000 characters.");
+    }
+    if command.contains(['\r', '\n']) {
+        return Some("The command must be a single line.");
+    }
+    if command.chars().any(|c| c.is_control() || disguising(c)) {
+        return Some("The command contains control or direction characters.");
+    }
+    None
+}
+
+/// Asks the user and turns anything but "Allow once" into the agent's answer.
+fn approve(
+    source: &dyn Source,
+    agent: u32,
+    tool: &str,
+    target: String,
+    detail: String,
+    session: Option<&str>,
+) -> Result<(), (Outcome, Verdict)> {
+    let request = Request {
+        tab: source.tab_of(agent),
+        tool: tool.into(),
+        target,
+        detail,
+    };
+    let message = match source.ask(request) {
+        // Actions turned off while the dialog was open win over the answer.
+        Decision::Allowed if source.actions_allowed() => return Ok(()),
+        Decision::Allowed => CANCELLED,
+        Decision::Denied => DENIED,
+        Decision::TimedOut => TIMED_OUT,
+        Decision::Cancelled => CANCELLED,
+    };
+    Err(refused(message, session.map(str::to_owned)))
+}
+
+/// Why the session can't take a command now, if it can't.
+fn session_problem(source: &dyn Source, id: &str) -> Option<&'static str> {
+    let Some(view) = find(source, id) else {
+        return Some(NO_SESSION);
+    };
+    // `find` already hides these; the checks stay in case that ever changes.
+    if view.info.permission != Permission::User {
+        return Some(NO_SESSION);
+    }
+    if view.info.shell.is_ssh() {
+        return Some("Commands can't be run in SSH sessions.");
+    }
+    if view.info.status != SessionStatus::Running {
+        return Some("The session has ended.");
+    }
+    if !source.ready_for_command(id) {
+        return Some(
+            "The session is busy, or something is typed at its prompt. A command can only run when the shell waits at an empty prompt.",
+        );
+    }
+    None
+}
+
+fn run_command(source: &dyn Source, agent: u32, args: &Value) -> (Outcome, Verdict) {
+    let (Some(id), Some(command)) = (
+        session_arg(args, &["command"]),
+        args.get("command").and_then(Value::as_str),
+    ) else {
+        return refused("Give session_id and command.", None);
+    };
+    if let Some(problem) = command_problem(command) {
+        return refused(problem, None);
+    }
+    if let Some(problem) = session_problem(source, id) {
+        return refused(problem, None);
+    }
+    let tab = find(source, id).map_or_else(String::new, |view| view.info.name);
+    if let Err(answer) = approve(source, agent, "run_command", tab, command.into(), Some(id)) {
+        return answer;
+    }
+    // The user took a while: the shell may have started something meanwhile.
+    if let Some(problem) = session_problem(source, id) {
+        return refused(problem, Some(id.into()));
+    }
+    match source.write_command(id, command) {
+        Ok(()) => done(
+            "The command was sent. Read its result with read_output or last_command.".into(),
+            Some(id.into()),
+        ),
+        Err(message) => refused(&message, Some(id.into())),
+    }
+}
+
+fn project(source: &dyn Source, agent: u32, args: &Value, start: bool) -> (Outcome, Verdict) {
+    let name = args
+        .as_object()
+        .filter(|map| map.len() == 1)
+        .and_then(|map| map.get("name"))
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty() && name.len() <= 200);
+    let Some(name) = name else {
+        return refused("Give the project's name.", None);
+    };
+    let matching: Vec<_> = source
+        .projects()
+        .into_iter()
+        .filter(|p| p.name == name)
+        .collect();
+    let project = match matching.as_slice() {
+        [] => return refused("No project has that name.", None),
+        [one] => one,
+        _ => return refused("More than one project has that name.", None),
+    };
+    let running = |source: &dyn Source| {
+        source.projects().into_iter().any(|p| {
+            p.id == project.id
+                && p.session.as_ref().is_some_and(|s| {
+                    matches!(s.status, SessionStatus::Running | SessionStatus::Starting)
+                })
+        })
+    };
+    let (tool, problem) = if start {
+        ("start_project", "The project is already running.")
+    } else {
+        ("stop_project", "The project isn't running.")
+    };
+    if running(source) == start {
+        return refused(problem, None);
+    }
+    let detail = if start {
+        format!("Start {} in {}", project.name, project.directory)
+    } else {
+        format!("Stop {}", project.name)
+    };
+    if let Err(answer) = approve(source, agent, tool, project.name.clone(), detail, None) {
+        return answer;
+    }
+    if running(source) == start {
+        return refused(problem, None);
+    }
+    let result = if start {
+        source.start_project(&project.id)
+    } else {
+        source.stop_project(&project.id)
+    };
+    match result {
+        Ok(()) if start => done("The project is starting.".into(), None),
+        Ok(()) => done("The project was stopped.".into(), None),
+        Err(message) => refused(&message, None),
+    }
+}
+
+fn free_port(source: &dyn Source, agent: u32, args: &Value) -> (Outcome, Verdict) {
+    let port = args
+        .as_object()
+        .filter(|map| map.len() == 1)
+        .and_then(|map| map.get("port"))
+        .and_then(Value::as_u64)
+        .and_then(|port| u16::try_from(port).ok())
+        .filter(|port| *port != 0);
+    let Some(port) = port else {
+        return refused("Give a port from 1 to 65535.", None);
+    };
+    let holders = match source.port_holders(port) {
+        Ok(holders) => holders,
+        Err(message) => return refused(&message, None),
+    };
+    if holders.is_empty() {
+        return refused("No process listens on that port.", None);
+    }
+    if let Some(reason) = holders.iter().find_map(|h| h.refusal.as_deref()) {
+        return refused(reason, None);
+    }
+    let detail = holders
+        .iter()
+        .map(|h| {
+            let name = h.process.as_deref().unwrap_or("A process");
+            match h.children {
+                0 => format!("Stop {name} (PID {})", h.pid),
+                1 => format!("Stop {name} (PID {}) and 1 process it started", h.pid),
+                n => format!("Stop {name} (PID {}) and {n} processes it started", h.pid),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    if let Err(answer) = approve(
+        source,
+        agent,
+        "free_port",
+        format!("Port {port}"),
+        detail,
+        None,
+    ) {
+        return answer;
+    }
+    // Each stop checks again that the process still holds the port and that
+    // the rules still allow it, so a recycled PID is never stopped.
+    for holder in &holders {
+        if let Err(message) = source.stop_port_holder(holder.pid, port) {
+            return refused(&message, None);
+        }
+    }
+    done(format!("Port {port} was freed."), None)
+}
+
+#[cfg(test)]
+mod tests;

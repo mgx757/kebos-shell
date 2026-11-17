@@ -64,6 +64,24 @@ pub fn attention(app: &AppHandle, event: &AttentionEvent) {
     });
 }
 
+/// An agent's action waits for approval while the window isn't focused: a
+/// notification that brings the window and its dialog forward. Shown even with
+/// notifications off, because an unseen request is denied in 60 seconds.
+#[cfg(windows)]
+pub fn mcp_approval(app: &AppHandle) {
+    let focused = app
+        .get_webview_window("main")
+        .and_then(|window| window.is_focused().ok())
+        .unwrap_or(false);
+    if focused {
+        return;
+    }
+    let handle = app.clone();
+    send(app, "OLUZA Shell", &tr(Text::McpApproval), move || {
+        focus_main(&handle);
+    });
+}
+
 fn send(app: &AppHandle, title: &str, body: &str, clicked: impl Fn() + Send + 'static) {
     let identifier = app.config().identifier.clone();
     let shown = crate::platform::notifier().notify(&identifier, title, body, Box::new(clicked));

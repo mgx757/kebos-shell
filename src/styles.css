@@ -3175,6 +3175,97 @@ kbd,
   overflow-wrap: anywhere;
   text-align: start;
 }
+
+/* AI agents (MCP): the approval dialog and the settings section. */
+.mcp-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0 0 10px;
+}
+.mcp-facts dt {
+  opacity: 0.7;
+}
+.mcp-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.mcp-detail {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 0 0 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--amber-line);
+  border-radius: var(--r-sm);
+  background: var(--ink-1);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.mcp-warning {
+  margin: 10px 0 4px;
+  color: var(--stop);
+}
+.mcp-countdown {
+  margin: 0 0 8px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+.mcp-approval [aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+.mcp-setup {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.mcp-setup .agent-change {
+  width: 100%;
+  min-height: 1.5em;
+  margin: 0;
+}
+.mcp-setup .button,
+.settings-control > .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mcp-calls-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.mcp-calls {
+  display: grid;
+  gap: 2px;
+  max-height: 260px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.mcp-calls li {
+  display: grid;
+  grid-template-columns: 90px 140px 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+.mcp-calls-empty {
+  margin: 0;
+  opacity: 0.7;
+}
+.mcp-call-time,
+.mcp-call-session {
+  font-family: var(--font-mono);
+  opacity: 0.75;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* Update banner ------------------------------------------------------------ */
 .update-banner {
   grid-row: 2;

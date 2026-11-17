@@ -23,6 +23,10 @@ const IDENTIFIER: &str = "com.oluza.shell";
 /// The longest line read from the agent.
 const MAX_LINE: u64 = 1024 * 1024;
 const WAIT: Duration = Duration::from_secs(15);
+/// An action waits for the user: its turn in the queue, then the answer.
+const ACTION_WAIT: Duration = Duration::from_secs(
+    super::approval::QUEUE_WAIT.as_secs() + super::approval::ANSWER_WAIT.as_secs() + 15,
+);
 const ERROR_FILE_NOT_FOUND: i32 = 2;
 const ERROR_PIPE_BUSY: i32 = 231;
 const ERROR_ACCESS_DENIED: i32 = 5;
@@ -123,8 +127,13 @@ impl PipeLink {
         };
         let lost = || "The connection to OLUZA Shell was lost.".to_string();
         send(pipe, &call).await.map_err(|_| lost())?;
+        let wait = if tools::ACTIONS.contains(&tool) {
+            ACTION_WAIT
+        } else {
+            WAIT
+        };
         loop {
-            match tokio::time::timeout(WAIT, receive::<Response>(pipe)).await {
+            match tokio::time::timeout(wait, receive::<Response>(pipe)).await {
                 Ok(Ok(Response::Reply { id: reply, outcome })) if reply == id => {
                     return Ok(outcome)
                 }

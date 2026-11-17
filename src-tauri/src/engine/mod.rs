@@ -656,6 +656,12 @@ impl Engine {
         Ok((process.at_prompt(), process.attention_raised()))
     }
 
+    /// Whether a line written now would run alone: the shell waits at an empty
+    /// prompt, as its marks say.
+    pub fn ready_for_command(&self, id: &str) -> AppResult<bool> {
+        Ok(self.process(id)?.ready_for_command())
+    }
+
     /// Starts a shell in the pinned-session host and attaches it here. `banner`
     /// is written above the shell's first output, in this window only.
     #[cfg(windows)]

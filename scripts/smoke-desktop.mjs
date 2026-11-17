@@ -218,6 +218,85 @@ try {
     'green idle dot on the tab',
   );
   checks.push('The tab dot is orange while a command runs, then green');
+  // An agent's command: the real `--mcp` bridge asks, the dialog shows it
+  // word for word, Enter on Allow does nothing, a click approves, and the
+  // command's output appears in the tab.
+  {
+    const settings = await ipc(page, 'get_settings');
+    await ipc(page, 'save_settings', {
+      settings: { ...settings, mcpEnabled: true, mcpActions: true },
+    });
+    const bridge = spawn(executable, ['--mcp'], {
+      env: appEnv,
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    let buffered = '';
+    const replies = new Map();
+    bridge.stdout.on('data', (chunk) => {
+      buffered += chunk;
+      let end;
+      while ((end = buffered.indexOf('\n')) >= 0) {
+        const reply = JSON.parse(buffered.slice(0, end));
+        buffered = buffered.slice(end + 1);
+        replies.set(reply.id, reply);
+      }
+    });
+    let next = 1;
+    const ask = async (method, params, timeout = 15000) => {
+      const id = next++;
+      bridge.stdin.write(
+        `${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`,
+      );
+      return waitFor(() => replies.get(id), `MCP ${method}`, timeout);
+    };
+    await ask('initialize', { protocolVersion: '2025-06-18' });
+    const sessions = await waitFor(async () => {
+      const reply = await ask('tools/call', {
+        name: 'list_sessions',
+        arguments: {},
+      });
+      return reply.result.isError
+        ? null
+        : JSON.parse(reply.result.content[0].text);
+    }, 'MCP list_sessions');
+    assert(sessions.some((s) => s.id === first.id && s.state === 'idle'));
+    const running = ask(
+      'tools/call',
+      {
+        name: 'run_command',
+        arguments: { session_id: first.id, command: 'echo mcp-ok' },
+      },
+      60000,
+    );
+    const dialog = page.getByRole('dialog', {
+      name: 'An AI agent asks for approval',
+    });
+    await dialog.waitFor();
+    assert.equal(
+      await dialog.getByLabel('Exactly what will run').textContent(),
+      'echo mcp-ok',
+    );
+    const allow = dialog.getByRole('button', {
+      name: 'Allow once',
+      exact: true,
+    });
+    await allow.focus();
+    await page.keyboard.press('Enter');
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    assert(await dialog.isVisible(), 'Enter must not approve');
+    await allow.click();
+    const reply = await running;
+    assert.equal(reply.result.isError, false, JSON.stringify(reply));
+    await waitFor(
+      // The output line, not the echoed command line.
+      async () => /\nmcp-ok\r\n/.test(await getText(page, first.id)),
+      'the approved command ran',
+    );
+    bridge.stdin.end();
+    await ipc(page, 'save_settings', { settings });
+    checks.push('An approved agent command runs; Enter does not approve');
+  }
   // A 5 MiB burst streams through the output channel and its last line shows
   // in the visible terminal.
   await ipc(page, 'write_terminal', {
