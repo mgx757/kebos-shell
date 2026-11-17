@@ -270,7 +270,7 @@ All five are locked for Tauri's Linux targets; `cargo tree --target x86_64-pc-wi
 | Risk | Why it stands |
 | --- | --- |
 | The install folder is writable by the user. Same-user malware could replace the executable or plant a DLL before the next UAC prompt | A per-user install has no admin step. An unsigned build makes the UAC prompt show an unknown publisher, the only warning. Code signing would help; it isn't part of 1.0 |
-| Same-user malware can type into a running elevated session | It can take over the app, which owns that session's input. Close elevated sessions when they aren't needed |
+| Same-user malware can type into a running elevated session | Input to an administrator session travels from the unelevated window, so anything that controls the window process controls that shell. This is the design's trade-off. Close elevated sessions when they aren't needed |
 | A secret stays in memory, and in the environment of the shell started for it | Any process of the same user can read it. The values aren't zeroed after use |
 | The live terminal isn't redacted | It shows exactly what programs print. Redacting it would also rewrite output the user needs to see |
 | Secrets under 6 characters aren't masked in run logs | Masking short strings would corrupt ordinary output |
