@@ -2,12 +2,16 @@
 //! because both ends are the same executable under the same account.
 use super::{
     host::{ring_len_for_test, serve, Options, Served},
-    pipe_name, same_account, Client, ConnectError, Launcher, SCROLLBACK,
+    pipe_name, same_account, same_elevation, Client, ConnectError, Launcher, SCROLLBACK,
 };
 use crate::{
     engine::{Engine, LaunchOptions},
     models::{SessionStatus, Shell},
-    platform::{peer, pipe::private_pipe, tray::count_text},
+    platform::{
+        peer,
+        pipe::{pipe_descriptor, private_pipe},
+        tray::count_text,
+    },
 };
 use std::{
     sync::{
@@ -111,6 +115,40 @@ fn the_pipe_refuses_another_account() {
     let name = format!(r"\\.\pipe\OLUZA.Shell.Test.{}", uuid::Uuid::new_v4());
     let _server = private_pipe(&name, &[&own], true, false).unwrap();
     assert!(ClientOptions::new().open(&name).is_ok());
+}
+
+#[test]
+fn an_elevated_pipe_refuses_unelevated_peers() {
+    // The peer check: elevation must match in both directions.
+    assert!(same_elevation(true, true).is_ok());
+    assert!(same_elevation(false, false).is_ok());
+    assert!(same_elevation(false, true).is_err());
+    assert!(same_elevation(true, false).is_err());
+    let (_, own_elevated) = peer::current_identity().unwrap();
+    assert_eq!(own_elevated, crate::security::is_elevated());
+    // The descriptor: an elevated creator labels the pipe high integrity, so
+    // Windows refuses medium clients; an unelevated one adds no label.
+    let sid = "S-1-5-21-1-2-3-1001";
+    let high = pipe_descriptor(&[sid], true);
+    assert_eq!(high, format!("D:P(A;;GA;;;{sid})S:(ML;;NW;;;HI)"));
+    assert_eq!(
+        pipe_descriptor(&[sid], false),
+        format!("D:P(A;;GA;;;{sid})")
+    );
+    let text: Vec<u16> = high.encode_utf16().chain([0]).collect();
+    let mut parsed = std::ptr::null_mut();
+    // SAFETY: `text` is NUL-terminated; the result is freed right after.
+    let ok = unsafe {
+        windows_sys::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            text.as_ptr(),
+            1,
+            &mut parsed,
+            std::ptr::null_mut(),
+        )
+    };
+    assert_ne!(ok, 0, "the elevated descriptor must parse");
+    // SAFETY: allocated by the conversion above with LocalAlloc.
+    unsafe { windows_sys::Win32::Foundation::LocalFree(parsed as _) };
 }
 
 #[test]

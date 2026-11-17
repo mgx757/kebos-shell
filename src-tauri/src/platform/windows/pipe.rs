@@ -1,6 +1,7 @@
 //! `HostTransport` on Windows: local named pipes with an explicit ACL, and the
 //! process at the other end of one.
 use super::elevation::wide;
+use crate::platform::Elevation;
 use std::{io, os::windows::io::AsRawHandle};
 use tokio::net::windows::named_pipe::{NamedPipeClient, NamedPipeServer, ServerOptions};
 use windows_sys::Win32::{
@@ -11,6 +12,18 @@ use windows_sys::Win32::{
     System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId},
 };
 
+/// The SDDL for a pipe the listed accounts can open. An elevated creator adds a
+/// high mandatory label, so Windows refuses medium-integrity clients even of
+/// the same account.
+pub(crate) fn pipe_descriptor(allowed: &[&str], elevated: bool) -> String {
+    let aces: String = allowed
+        .iter()
+        .map(|sid| format!("(A;;GA;;;{sid})"))
+        .collect();
+    let label = if elevated { "S:(ML;;NW;;;HI)" } else { "" };
+    format!("D:P{aces}{label}")
+}
+
 /// A local pipe that only the listed accounts (SIDs, or aliases like `SY`) can
 /// open, refusing remote clients. `first` fails if the name is already taken;
 /// `single` allows no second instance of the name.
@@ -20,11 +33,8 @@ pub fn private_pipe(
     first: bool,
     single: bool,
 ) -> io::Result<NamedPipeServer> {
-    let aces: String = allowed
-        .iter()
-        .map(|sid| format!("(A;;GA;;;{sid})"))
-        .collect();
-    let descriptor = wide(format!("D:P{aces}"));
+    let elevated = super::elevation::Uac.is_elevated();
+    let descriptor = wide(pipe_descriptor(allowed, elevated));
     let mut security_descriptor = std::ptr::null_mut();
     // SAFETY: `descriptor` is NUL-terminated and outlives the call; the returned
     // descriptor is freed below once the pipe has copied it.

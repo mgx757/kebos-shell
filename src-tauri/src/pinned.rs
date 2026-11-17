@@ -152,12 +152,26 @@ pub(crate) fn same_account(peer: &str, own: &str) -> Result<(), String> {
     }
 }
 
-/// Checks the process at the other end: alive, this executable, this account.
+/// Whether the peer runs at our elevation. An unelevated peer could otherwise
+/// drive an elevated host or app without a UAC prompt; an elevated peer of an
+/// unelevated app is refused too, so both ends always match.
+pub(crate) fn same_elevation(peer: bool, own: bool) -> Result<(), String> {
+    if peer == own {
+        Ok(())
+    } else {
+        Err("The pipe peer runs at a different elevation.".into())
+    }
+}
+
+/// Checks the process at the other end: alive, this executable, this account,
+/// this elevation.
 pub(crate) fn verify_peer(pid: u32) -> Result<(), String> {
     let process = peer::process_handle(pid)?;
     peer::verify_image(&process)?;
-    let (own, _) = peer::current_identity()?;
-    same_account(&peer::process_identity(&process)?.0, &own)
+    let (own, own_elevated) = peer::current_identity()?;
+    let (account, elevated) = peer::process_identity(&process)?;
+    same_account(&account, &own)?;
+    same_elevation(elevated, own_elevated)
 }
 
 pub enum ConnectError {
