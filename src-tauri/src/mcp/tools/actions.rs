@@ -18,6 +18,7 @@ pub const MAX_COMMAND: usize = 2000;
 const ACTIONS_OFF: &str = "Actions are off. The user can turn on Settings > AI agents (MCP) > Allow actions (with approval) in OLUZA Shell.";
 const DENIED: &str = "Denied by the user.";
 const TIMED_OUT: &str = "Timed out: the user did not answer within 60 seconds, so it was denied.";
+const QUEUE_FULL: &str = "Refused: three other requests already wait for the user's approval. Try again after they are answered.";
 const CANCELLED: &str =
     "Cancelled: the user disconnected agents or turned actions off, so it was denied.";
 
@@ -78,6 +79,7 @@ fn approve(
         Decision::Denied => DENIED,
         Decision::TimedOut => TIMED_OUT,
         Decision::Cancelled => CANCELLED,
+        Decision::QueueFull => QUEUE_FULL,
     };
     Err(refused(message, session.map(str::to_owned)))
 }

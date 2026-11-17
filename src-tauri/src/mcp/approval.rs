@@ -12,6 +12,9 @@ use std::{
 pub const ANSWER_WAIT: Duration = Duration::from_secs(60);
 /// How long a request may wait behind others before it gives up.
 pub const QUEUE_WAIT: Duration = Duration::from_secs(300);
+/// Requests that may wait behind the one on screen. More are refused at once,
+/// so many bridges can't hold the queue and bury the user in dialogs.
+pub const MAX_WAITING: usize = 3;
 
 /// What the dialog shows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -36,6 +39,8 @@ pub enum Decision {
     TimedOut,
     /// The pipe closed, actions were turned off, or agents were disconnected.
     Cancelled,
+    /// [`MAX_WAITING`] requests already wait; this one was never queued.
+    QueueFull,
 }
 
 /// Shows a prompt, or hides the dialog (`None`).
@@ -120,6 +125,10 @@ impl Approvals {
         let mut state = self.state.lock();
         if state.closed {
             return Decision::Cancelled;
+        }
+        // `waiting` holds the requests not yet shown.
+        if state.waiting.len() >= MAX_WAITING {
+            return Decision::QueueFull;
         }
         state.next += 1;
         let id = state.next;
@@ -306,6 +315,38 @@ mod tests {
         assert_eq!(second.join().unwrap(), Decision::Allowed);
         // Answered once only.
         assert!(!approvals.answer(open.id, true));
+    }
+
+    #[test]
+    fn at_most_three_wait_behind_the_open_one_and_the_rest_are_refused_at_once() {
+        let (approvals, shown) = approvals(10_000);
+        let ask = || {
+            let approvals = approvals.clone();
+            std::thread::spawn(move || approvals.ask(request("run_command", "dir")))
+        };
+        let open = ask();
+        wait_for(|| approvals.current().is_some());
+        let waiting: Vec<_> = (0..MAX_WAITING).map(|_| ask()).collect();
+        wait_for(|| approvals.state.lock().waiting.len() == MAX_WAITING);
+        // The fourth waiting request is refused without a dialog or a wait.
+        let started = Instant::now();
+        assert_eq!(
+            approvals.ask(request("run_command", "dir")),
+            Decision::QueueFull
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert_eq!(shown.lock().len(), 1);
+        // Once one moves up to the dialog, there is room again.
+        let first = approvals.current().unwrap();
+        assert!(approvals.answer(first.id, false));
+        assert_eq!(open.join().unwrap(), Decision::Denied);
+        wait_for(|| approvals.state.lock().waiting.len() == MAX_WAITING - 1);
+        let late = ask();
+        wait_for(|| approvals.state.lock().waiting.len() == MAX_WAITING);
+        approvals.cancel_all();
+        for handle in waiting.into_iter().chain([late]) {
+            assert_eq!(handle.join().unwrap(), Decision::Cancelled);
+        }
     }
 
     #[test]

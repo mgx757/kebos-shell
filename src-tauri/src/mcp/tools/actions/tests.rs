@@ -20,6 +20,8 @@ enum User {
     Ignores,
     /// Allows, but the shell starts a command meanwhile.
     AllowsWhileItGetsBusy,
+    /// Other requests fill the queue first.
+    Busy,
 }
 
 struct Actions {
@@ -111,6 +113,7 @@ impl Source for Actions {
         match self.user {
             User::Allows => Decision::Allowed,
             User::Denies => Decision::Denied,
+            User::Busy => Decision::QueueFull,
             User::AllowsWhileItGetsBusy => {
                 *self.ready.lock() = false;
                 Decision::Allowed
@@ -257,6 +260,15 @@ fn a_denial_says_so_and_nothing_runs() {
     let (text, allowed) = run(&source, "user", "dir");
     assert!(!allowed);
     assert_eq!(text, "Denied by the user.");
+    assert!(source.written.lock().is_empty());
+}
+
+#[test]
+fn a_full_queue_is_refused_with_a_clear_message_and_nothing_runs() {
+    let source = Actions::new(User::Busy);
+    let (text, allowed) = run(&source, "user", "dir");
+    assert!(!allowed);
+    assert!(text.contains("already wait"), "{text}");
     assert!(source.written.lock().is_empty());
 }
 
