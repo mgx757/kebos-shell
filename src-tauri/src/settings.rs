@@ -903,7 +903,7 @@ mod tests {
         changed.mcp_actions = true;
         store.save(changed).unwrap();
         let saved = fs::read_to_string(&path).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 23"));
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         assert!(SettingsStore::open(path).settings.mcp_actions);
         fs::remove_dir_all(root).unwrap();
     }
