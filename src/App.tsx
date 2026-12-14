@@ -12,6 +12,7 @@ import {
   ChevronDown,
   CircleQuestionMark,
   FolderKanban,
+  GitCompare,
   HeartPulse,
   Server,
   LoaderCircle,
@@ -40,6 +41,7 @@ import SplitDividers from './components/SplitDividers';
 import TabBar from './components/TabBar';
 import SettingsPage from './components/SettingsPage';
 import SearchAll from './components/SearchAll';
+import ChangesPanel from './components/ChangesPanel';
 import McpApproval from './components/McpApproval';
 import TerminalView from './components/TerminalView';
 import {
@@ -73,6 +75,16 @@ const paneArea = (layout: Layout, pane: number) => ({
   gridRow: layout === 4 ? Math.floor(pane / 2) + 1 : 1,
 });
 
+/** Whether the changes panel is open; kept per browser profile. */
+const CHANGES_KEY = 'oluza.changesPanel';
+function readChangesShown() {
+  try {
+    return localStorage.getItem(CHANGES_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
 export default function App() {
   const state = useWorkspace();
   // Re-renders the whole interface when the language changes.
@@ -81,6 +93,15 @@ export default function App() {
   const theme = state.settings.theme;
   useEffect(() => applyTheme(theme), [theme]);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [changesShown, setChangesShown] = useState(readChangesShown);
+  const showChanges = (shown: boolean) => {
+    setChangesShown(shown);
+    try {
+      localStorage.setItem(CHANGES_KEY, shown ? '1' : '0');
+    } catch {
+      // Storage can be unavailable; the choice then lasts until a reload.
+    }
+  };
   const [quitOpen, setQuitOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [maximized, setMaximized] = useState(false);
@@ -265,6 +286,16 @@ export default function App() {
           </span>
         ) : null}
         <div className="titlebar-drag" data-tauri-drag-region />
+        {onTerminal ? (
+          <IconButton
+            className={`changes-toggle ${changesShown ? 'pressed' : ''}`}
+            label={changesShown ? t('changes.hide') : t('changes.show')}
+            aria-pressed={changesShown}
+            onClick={() => showChanges(!changesShown)}
+          >
+            <GitCompare size={15} />
+          </IconButton>
+        ) : null}
         <div className="window-controls">
           <IconButton
             label={t('app.minimize')}
@@ -441,6 +472,12 @@ export default function App() {
                     colSplit={state.colSplit}
                     rowSplit={state.rowSplit}
                   />
+                  {changesShown && onTerminal ? (
+                    <ChangesPanel
+                      session={sessions.find((s) => s.id === activeId) ?? null}
+                      onHide={() => showChanges(false)}
+                    />
+                  ) : null}
                   {Array.from({ length: state.layout }, (_, pane) =>
                     !state.panes[pane] ? (
                       <div
