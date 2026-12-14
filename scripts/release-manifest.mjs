@@ -1,5 +1,5 @@
 // The update manifest `npm run release` publishes as latest.json.
-export const RELEASES = 'https://github.com/saleh0x1/oluza-shell-releases';
+export const RELEASES = 'https://github.com/mgx757/oluza-shell-releases';
 
 /** GitHub turns a space in an asset's name into a dot, so the name starts that way. */
 export function assetName(version) {

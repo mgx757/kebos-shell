@@ -465,7 +465,7 @@ function ProjectDialog({
               required
               value={directory}
               onChange={(event) => setDirectory(event.target.value)}
-              placeholder="D:\myprojects2\my-project"
+              placeholder="C:\projects\my-project"
               disabled={saving}
               className="mono"
               dir="ltr"

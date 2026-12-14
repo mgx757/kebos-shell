@@ -32,7 +32,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERDNzlFNzY4MjRCM0JDQjcKUldTM3ZMTWthT2Q1M0JJTzdMZEp3aE4yZVhONCtqNytlSXl6aU40SWI3dXJtVGlXRDFndnlRZEoK",
       "endpoints": [
-        "https://github.com/saleh0x1/oluza-shell-releases/releases/latest/download/latest.json"
+        "https://github.com/mgx757/oluza-shell-releases/releases/latest/download/latest.json"
       ],
       "requireSignedVersion": true,
       "windows": { "installMode": "passive" }
