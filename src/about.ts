@@ -4,8 +4,8 @@ export const about = {
   appName: 'OLUZA Shell',
   developer: 'Saleh Almalki',
   company: 'OLUZA Digital',
-  releasesUrl: 'https://github.com/saleh0x1/oluza-shell-releases/releases',
-  securityUrl: 'https://github.com/saleh0x1/oluza-shell-releases/security',
+  releasesUrl: 'https://github.com/mgx757/oluza-shell-releases/releases',
+  securityUrl: 'https://github.com/mgx757/oluza-shell-releases/security',
   credits: [
     { name: 'Space Grotesk', detail: 'about.credits.spaceGrotesk' },
     { name: 'IBM Plex Sans Arabic', detail: 'about.credits.plexArabic' },

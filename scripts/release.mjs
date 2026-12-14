@@ -9,6 +9,7 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assetName, manifest, notesFrom } from './release-manifest.mjs';
@@ -16,7 +17,7 @@ import { assetName, manifest, notesFrom } from './release-manifest.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const key =
   process.env.OLUZA_SHELL_UPDATER_KEY ??
-  'D:\\dev\\keys\\oluza-shell-updater.key';
+  path.join(homedir(), '.oluza', 'keys', 'oluza-shell-updater.key');
 
 function stop(message) {
   console.error(message);

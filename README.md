@@ -9,14 +9,12 @@ A Windows desktop terminal and local development project manager by OLUZA Digita
 Requirements: Windows 10 1809 or later / Windows 11, Node.js 22.12+, Rust stable **MSVC**, Visual Studio C++ Build Tools with a Windows SDK, and Microsoft Edge WebView2 Runtime.
 
 ```powershell
-cd D:\myprojects2\oluza-shell
+cd oluza-shell
 npm ci
 npm run desktop
 ```
 
 Or run `./start-dev.ps1` from PowerShell. This script checks the basic tools, installs locked dependencies if needed, and starts Tauri.
-
-This implementation lives in the assigned `D:\myprojects2\oluza-shell` workspace. The separate `D:\myprojects2\oluza-shell-v0.1` folder referenced by the specification already contains an earlier source copy, which has been preserved.
 
 ## Build a Windows installer
 
@@ -25,9 +23,9 @@ $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = '...'
 npm run release -- --notes "What changed"
 ```
 
-`npm run release` needs the update-signing key at `D:\dev\keys\oluza-shell-updater.key` and its password in `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Without `--notes` it takes the version's section from `CHANGELOG.md`. To build an installer without signing an update, use `npx tauri build`.
+`npm run release` needs the update-signing key at `%USERPROFILE%\.oluza\keys\oluza-shell-updater.key` (or the path in `OLUZA_SHELL_UPDATER_KEY`) and its password in `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Without `--notes` it takes the version's section from `CHANGELOG.md`. To build an installer without signing an update, use `npx tauri build`.
 
-The Windows executable is written to `src-tauri/target/release/oluza-shell.exe`. The current-user NSIS installer is written to `src-tauri/target/release/bundle/nsis/`. `release\` receives the installer, its `.sig` and `latest.json`, ready to publish in [oluza-shell-releases](https://github.com/saleh0x1/oluza-shell-releases). The installer has no Windows code signature. It installs WebView2 using the official bootstrapper if the runtime is missing (network access is required in that case).
+The Windows executable is written to `src-tauri/target/release/oluza-shell.exe`. The current-user NSIS installer is written to `src-tauri/target/release/bundle/nsis/`. `release\` receives the installer, its `.sig` and `latest.json`, ready to publish in [oluza-shell-releases](https://github.com/mgx757/oluza-shell-releases). The installer has no Windows code signature. It installs WebView2 using the official bootstrapper if the runtime is missing (network access is required in that case).
 
 ### Code signing
 

@@ -20,7 +20,7 @@ test('the manifest has the shape the updater reads', () => {
   assert.equal(signature, 'c2ln');
   assert.equal(
     url,
-    'https://github.com/saleh0x1/oluza-shell-releases/releases/download/v1.0.1/OLUZA.Shell_1.0.1_x64-setup.exe',
+    'https://github.com/mgx757/oluza-shell-releases/releases/download/v1.0.1/OLUZA.Shell_1.0.1_x64-setup.exe',
   );
 });
 
