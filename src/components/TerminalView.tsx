@@ -11,7 +11,9 @@ import {
   Plug,
   RotateCcw,
   RotateCw,
+  FileCode,
   Save,
+  Sparkles,
   SquareTerminal,
   TextSelect,
 } from 'lucide-react';
@@ -38,12 +40,13 @@ import { t } from '../i18n';
 import { activeScheme, xtermTheme } from '../theme';
 import { enableWebgl } from '../renderer';
 import { createWriteWatchdog, lastPageError } from '../watchdog';
-import { registerTerminal } from '../terminalRegistry';
+import { registerTerminal, terminalOf } from '../terminalRegistry';
 import { exportOutput } from '../exportOutput';
 import { linkProvider } from '../smartLinks';
 import { BLOCK_ACTIONS, isAppShortcut, matchesAction } from '../keybindings';
 import type { ActionId } from '../keybindings';
-import { BlockView, registerBlockView } from '../blockView';
+import { BlockView, blockViewOf, registerBlockView } from '../blockView';
+import { agentOf, blockMarkdown, fixPrompt, pickAgentTab } from '../askAgent';
 import { RtlLayer } from '../rtl';
 import type { BlockToolbar } from '../blockView';
 
@@ -75,8 +78,16 @@ export default function TerminalView({
   replay,
   note,
 }: Props) {
-  const { settings, searching, disconnects, sshMissing, reconnecting } =
-    useWorkspace();
+  const {
+    settings,
+    searching,
+    disconnects,
+    sshMissing,
+    reconnecting,
+    sessions,
+  } = useWorkspace();
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
   const {
     fontSize,
     scrollback,
@@ -627,6 +638,65 @@ export default function TerminalView({
                 terminalRef.current?.focus();
             }}
             onSelect={() => blocksRef.current?.selectBlock(toolbar.id)}
+            onMarkdown={() => {
+              const view = blocksRef.current;
+              if (!view) return;
+              void copyText(
+                blockMarkdown(
+                  view.command(toolbar.id),
+                  view.outputText(toolbar.id),
+                ),
+                t('blocks.markdownCopied'),
+              );
+            }}
+            onAskAgent={() => {
+              const view = blocksRef.current;
+              if (!view) return;
+              const folder = session.cwd ?? session.directory ?? null;
+              const command = view.command(toolbar.id);
+              const prompt = fixPrompt(
+                {
+                  command,
+                  output: view.outputText(toolbar.id),
+                  exitCode: toolbar.exitCode,
+                  folder,
+                  shell: session.shell,
+                },
+                {
+                  intro: t('blocks.agentIntro', {
+                    shell: session.shell,
+                    folder: folder ?? '?',
+                    code: toolbar.exitCode ?? '?',
+                  }),
+                  outputHeading: t('blocks.agentOutput'),
+                  outputCut: t('blocks.agentOutputCut'),
+                  noOutput: t('blocks.agentNoOutput'),
+                  ask: t('blocks.agentAsk'),
+                },
+              );
+              const tabs = sessionsRef.current.flatMap((s) => {
+                if (s.id === id || s.status !== 'running') return [];
+                const agent = agentOf(
+                  blockViewOf(s.id)?.runningCommand() ?? '',
+                );
+                return agent
+                  ? [{ id: s.id, agent, folder: s.cwd ?? s.directory }]
+                  : [];
+              });
+              const target = pickAgentTab(tabs, folder);
+              const term = target ? terminalOf(target.id) : null;
+              // Without bracketed paste, each line break would press Enter.
+              if (target && term?.modes.bracketedPasteMode) {
+                term.paste(prompt);
+                workspace.selectSession(target.id);
+                window.setTimeout(() => term.focus(), 60);
+                workspace.notify(
+                  t('blocks.sentToAgent', { agent: target.agent }),
+                );
+              } else {
+                void copyText(prompt, t('blocks.agentPromptCopied'));
+              }
+            }}
           />
         ) : null}
         {!readOnly ? (
@@ -766,6 +836,8 @@ function BlockBar({
   onSave,
   onRerun,
   onSelect,
+  onMarkdown,
+  onAskAgent,
 }: {
   toolbar: BlockToolbar;
   onCopyCommand: () => void;
@@ -773,6 +845,8 @@ function BlockBar({
   onSave: () => void;
   onRerun: () => void;
   onSelect: () => void;
+  onMarkdown: () => void;
+  onAskAgent: () => void;
 }) {
   return (
     <div
@@ -788,6 +862,15 @@ function BlockBar({
         aria-label={statusLabel(toolbar)}
         title={statusLabel(toolbar)}
       />
+      {toolbar.status === 'failed' ? (
+        <IconButton
+          className="block-ask-agent"
+          label={t('blocks.askAgent')}
+          onClick={onAskAgent}
+        >
+          <Sparkles size={14} />
+        </IconButton>
+      ) : null}
       <IconButton label={t('blocks.copyCommand')} onClick={onCopyCommand}>
         <SquareTerminal size={14} />
       </IconButton>
@@ -815,6 +898,13 @@ function BlockBar({
         }}
       >
         <RotateCw size={14} />
+      </IconButton>
+      <IconButton
+        label={t('blocks.copyMarkdown')}
+        onClick={onMarkdown}
+        disabled={toolbar.status === 'running'}
+      >
+        <FileCode size={14} />
       </IconButton>
       <IconButton label={t('blocks.select')} onClick={onSelect}>
         <TextSelect size={14} />

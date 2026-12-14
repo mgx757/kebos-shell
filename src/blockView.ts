@@ -195,6 +195,11 @@ export class BlockView {
     return this.find(id)?.command ?? '';
   }
 
+  /** The command running now, as typed; null at a prompt. */
+  runningCommand(): string | null {
+    return this.tracker.running?.command ?? null;
+  }
+
   /** The output rows of a block, for copy and save. */
   outputRange(id: number): [number, number] | null {
     const block = this.find(id);
