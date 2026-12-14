@@ -4157,3 +4157,32 @@ kbd,
 .diff-meta {
   color: var(--paper-4);
 }
+
+/* Right-to-left runs drawn again over their cells (rtl.ts): joined letters,
+   right to left, filling the run's cells from the right. */
+.rtl-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  overflow: hidden;
+}
+.rtl-run {
+  position: absolute;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  overflow: hidden;
+  white-space: pre;
+}
+.rtl-run span {
+  flex: none;
+  unicode-bidi: plaintext;
+  transform-origin: right center;
+}
+.rtl-run.rtl-after {
+  justify-content: flex-start;
+}
+.rtl-run.rtl-after span {
+  transform-origin: left center;
+}

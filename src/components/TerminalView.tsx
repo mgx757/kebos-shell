@@ -44,6 +44,7 @@ import { linkProvider } from '../smartLinks';
 import { BLOCK_ACTIONS, isAppShortcut, matchesAction } from '../keybindings';
 import type { ActionId } from '../keybindings';
 import { BlockView, registerBlockView } from '../blockView';
+import { RtlLayer } from '../rtl';
 import type { BlockToolbar } from '../blockView';
 
 interface Props {
@@ -228,6 +229,8 @@ export default function TerminalView({
       : null;
     term.open(container);
     terminalRef.current = term;
+    const rtl = new RtlLayer(term);
+    rtl.attach();
     blocks?.attach();
     blocks?.setEnabled(currentSettings().commandBlocks);
     blocksRef.current = blocks;
@@ -431,6 +434,7 @@ export default function TerminalView({
       bindRef.current = null;
       unsubscribe?.();
       blocks?.dispose();
+      rtl.dispose();
       blocksRef.current = null;
       setToolbar(null);
       input.dispose();
