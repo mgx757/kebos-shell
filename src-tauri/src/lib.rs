@@ -18,6 +18,7 @@ mod engine;
 mod envfile;
 mod error;
 mod free_port;
+mod git_changes;
 mod git_info;
 mod gpu;
 mod health;
@@ -664,6 +665,37 @@ async fn git_branch(
 }
 
 #[tauri::command]
+async fn git_changes(
+    state: AppHandleState<'_>,
+    directory: String,
+) -> AppResult<git_changes::Changes> {
+    blocking("git_changes", state, move |_| {
+        Ok(git_changes::changes(&directory, security::is_elevated()))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_file_diff(
+    state: AppHandleState<'_>,
+    directory: String,
+    path: String,
+    from: Option<String>,
+    untracked: bool,
+) -> AppResult<Option<git_changes::FileDiff>> {
+    blocking("git_file_diff", state, move |_| {
+        Ok(git_changes::file_diff(
+            &directory,
+            &path,
+            from.as_deref(),
+            untracked,
+            security::is_elevated(),
+        ))
+    })
+    .await
+}
+
+#[tauri::command]
 async fn list_ports(state: AppHandleState<'_>) -> AppResult<Vec<free_port::PortRow>> {
     blocking("list_ports", state, |s| s.list_ports()).await
 }
@@ -1005,6 +1037,8 @@ pub fn run() {
             check_file_link,
             open_file_link,
             git_branch,
+            git_changes,
+            git_file_diff,
             list_ports,
             plan_stop_port,
             stop_port_process,

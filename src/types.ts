@@ -235,6 +235,41 @@ export interface BranchInfo {
   dirty: boolean | null;
 }
 
+export type FileStatus =
+  | 'modified'
+  | 'added'
+  | 'deleted'
+  | 'renamed'
+  | 'untracked'
+  | 'conflicted';
+
+/** A file that differs from HEAD (`git_changes.rs`). */
+export interface ChangedFile {
+  path: string;
+  from: string | null;
+  status: FileStatus;
+  added: number | null;
+  removed: number | null;
+}
+
+export type Changes =
+  | { kind: 'notRepo' }
+  | { kind: 'elevated' }
+  | { kind: 'unavailable' }
+  | {
+      kind: 'repo';
+      root: string;
+      branch: string;
+      files: ChangedFile[];
+      more: number;
+    };
+
+export interface FileDiff {
+  text: string;
+  binary: boolean;
+  truncated: boolean;
+}
+
 export type PortRefusal = 'system' | 'service' | 'access_denied' | 'this_app';
 
 /** One listening TCP port, from `list_ports`. */
