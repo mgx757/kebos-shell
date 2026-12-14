@@ -183,7 +183,9 @@ export default function TerminalView({
       return true;
     });
     term.parser.registerCsiHandler({ final: 'J' }, (params) => {
-      if (params[0] === 2) {
+      const mode = typeof params[0] === 'number' ? params[0] : 0;
+      blocksRef.current?.erased(mode, mode === 2 && keepNextClear);
+      if (mode === 2) {
         if (term.options.scrollOnEraseInDisplay !== keepNextClear)
           term.options.scrollOnEraseInDisplay = keepNextClear;
         keepNextClear = false;
