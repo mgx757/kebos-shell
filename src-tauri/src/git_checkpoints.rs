@@ -340,7 +340,7 @@ mod tests {
 
     #[test]
     fn refs_parse_and_foreign_ones_are_skipped() {
-        let out = b"refs/oluza/checkpoints/1700000000000\0abc\01700000000\0before claude\nrefs/oluza/checkpoints/x\0def\01\0bad id\nrefs/heads/main\0ghi\01\0no\n";
+        let out = b"refs/oluza/checkpoints/1700000000000\0abc\x001700000000\0before claude\nrefs/oluza/checkpoints/x\0def\x001\0bad id\nrefs/heads/main\0ghi\x001\0no\n";
         let list = parse_refs(out);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].id, "1700000000000");
