@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn numstat_gives_counts_and_follows_renames() {
-        let output = b"3\t1\tsrc/a.rs\0-\t-\timage.png\02\t0\t\0old.rs\0new.rs\0";
+        let output = b"3\t1\tsrc/a.rs\0-\t-\timage.png\x002\t0\t\0old.rs\0new.rs\0";
         let rows = parse_numstat(output);
         assert_eq!(rows[0], ("src/a.rs".into(), Some(3), Some(1)));
         assert_eq!(rows[1], ("image.png".into(), None, None));
