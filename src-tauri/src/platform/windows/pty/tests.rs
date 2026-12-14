@@ -302,7 +302,20 @@ fn the_pseudo_console_sends_no_cursor_query() {
         let root = std::env::temp_dir().to_string_lossy().into_owned();
         let session = engine.spawn(shell, &root, None, None, None).unwrap();
         engine.write(&session.id, "echo CURSOR_DONE\r").unwrap();
-        let seen = wait_for_text(&output, "CURSOR_DONE\r\n", 15);
+        // Once as typed, once as printed. What follows the printed word depends
+        // on how this console version redraws, so no line ending is expected.
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let seen = loop {
+            let seen = String::from_utf8_lossy(&output.lock()).into_owned();
+            if seen.matches("CURSOR_DONE").count() >= 2 {
+                break seen;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "never saw CURSOR_DONE printed in: {seen}"
+            );
+            thread::sleep(Duration::from_millis(50));
+        };
         assert!(!seen.contains("\x1b[6n"), "cursor query in {seen:?}");
         engine.shutdown();
     }

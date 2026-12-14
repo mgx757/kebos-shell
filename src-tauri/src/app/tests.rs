@@ -13,6 +13,17 @@ impl Drop for Fixture {
     }
 }
 
+/// Sessions of an elevated app are administrator sessions: never saved, never
+/// pinned. Tests of saving and pinning skip there (CI runners are elevated);
+/// a skip is printed for the record.
+fn elevated_skip() -> bool {
+    let elevated = crate::security::is_elevated();
+    if elevated {
+        println!("SKIPPED: the test process is elevated");
+    }
+    elevated
+}
+
 fn fixture() -> Fixture {
     fixture_with(Policy::default())
 }
@@ -544,6 +555,9 @@ fn wait_for_text(state: &AppState, id: &str, text: &str) -> String {
 
 #[test]
 fn a_tab_comes_back_with_its_output_a_mode_reset_and_a_divider() {
+    if elevated_skip() {
+        return;
+    }
     let f = fixture();
     let data = f.root.join("data");
     let s = &f.state;
@@ -584,6 +598,9 @@ fn a_tab_comes_back_with_its_output_a_mode_reset_and_a_divider() {
 
 #[test]
 fn turning_kept_output_off_deletes_the_saved_files() {
+    if elevated_skip() {
+        return;
+    }
     let f = fixture();
     let s = &f.state;
     s.restore_sessions().unwrap();

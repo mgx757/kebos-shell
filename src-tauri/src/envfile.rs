@@ -343,6 +343,8 @@ mod tests {
             before in "(# c\n|\n|A_=1\n){0,2}",
             after in "(# c\n|\n|Z_=2\n){0,2}",
         ) {
+            // A name also used by the lines around it would be read back from them.
+            proptest::prop_assume!(name != "A_" && name != "Z_");
             let escaped = value
                 .replace('\\', "\\\\")
                 .replace('"', "\\\"")
