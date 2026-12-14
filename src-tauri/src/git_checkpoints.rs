@@ -27,6 +27,10 @@ pub const KEEP: usize = 30;
 /// Hashing every file of a big tree takes a while the first time.
 const SLOW: Duration = Duration::from_secs(60);
 const QUICK: Duration = Duration::from_secs(10);
+/// A checkpoint keeps each file's bytes as they are: with `core.autocrlf`
+/// on, LF files would come back as CRLF. Attributes and filters still apply,
+/// the same way in and out.
+const RAW: [&str; 2] = ["-c", "core.autocrlf=false"];
 /// The longest label stored.
 const MAX_LABEL: usize = 120;
 
@@ -161,7 +165,7 @@ fn snapshot(root: &Path, label: &str) -> AppResult<Checkpoint> {
     };
     run(read, QUICK, "read-tree")?;
     let mut add = index.on(git(root));
-    add.args(["add", "-A", "--", "."]);
+    add.args(RAW).args(["add", "-A", "--", "."]);
     run(add, SLOW, "add")?;
     let mut write = index.on(git(root));
     write.arg("write-tree");
@@ -296,7 +300,7 @@ pub fn restore(
     read.args(["read-tree", &target.commit]);
     run(read, QUICK, "read-tree")?;
     let mut checkout = index.on(git(&root));
-    checkout.args(["checkout-index", "-a", "-f"]);
+    checkout.args(RAW).args(["checkout-index", "-a", "-f"]);
     run(checkout, SLOW, "checkout-index")?;
     // Remove what was made since: files git sees now that the checkpoint
     // does not have.
