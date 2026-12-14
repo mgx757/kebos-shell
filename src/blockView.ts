@@ -142,6 +142,22 @@ export class BlockView {
     };
   }
 
+  /** Erase in display (ESC[2J or ESC[3J), seen before the terminal applies
+   * it. ESC[2J erases the screen unless it is pushed into the scrollback
+   * (`kept`), as does ESC[J with the cursor at the top left; ESC[3J erases
+   * the scrollback above it. Marks of commands that
+   * were on the erased rows go too, so `cls` leaves none behind. */
+  erased(mode: number, kept: boolean) {
+    const buffer = this.term.buffer.active;
+    const top = buffer.baseY;
+    // Home, then erase below: the other way a screen is cleared.
+    const fromHome = mode === 0 && buffer.cursorX === 0 && buffer.cursorY === 0;
+    if ((mode === 2 && !kept) || fromHome) this.tracker.erased(top, Infinity);
+    else if (mode === 3) this.tracker.erased(-Infinity, top);
+    else return;
+    this.schedule();
+  }
+
   dispose() {
     cancelAnimationFrame(this.frame);
     for (const d of this.disposables) d.dispose();

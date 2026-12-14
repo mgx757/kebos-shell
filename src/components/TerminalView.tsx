@@ -32,6 +32,7 @@ const ACK_EVERY_BYTES = 256 * 1024;
 /** The private OSC that ends restored output; `RESTORE_MARK` in scrollback.rs. */
 const RESTORE_MARK = 7701;
 import SearchBar from './SearchBar';
+import ActionMenu from './ActionMenu';
 import { IconButton } from './ui';
 import { t } from '../i18n';
 import { activeScheme, xtermTheme } from '../theme';
@@ -107,6 +108,23 @@ export default function TerminalView({
   const bindRef = useRef<((sessionId: string) => () => void) | null>(null);
   const runningRef = useRef(session.status === 'running');
   runningRef.current = session.status === 'running';
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    selection: string;
+  } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const pasteClipboard = useCallback(() => {
+    const term = terminalRef.current;
+    if (!term) return;
+    navigator.clipboard
+      .readText()
+      .then((text) => {
+        term.paste(text);
+        term.focus();
+      })
+      .catch(() => workspace.notify(t('terminal.clipboardDenied'), true));
+  }, []);
   const copy = useCallback(async () => {
     const selection = terminalRef.current?.getSelection();
     if (!selection) {
@@ -183,7 +201,9 @@ export default function TerminalView({
       return true;
     });
     term.parser.registerCsiHandler({ final: 'J' }, (params) => {
-      if (params[0] === 2) {
+      const mode = typeof params[0] === 'number' ? params[0] : 0;
+      blocksRef.current?.erased(mode, mode === 2 && keepNextClear);
+      if (mode === 2) {
         if (term.options.scrollOnEraseInDisplay !== keepNextClear)
           term.options.scrollOnEraseInDisplay = keepNextClear;
         keepNextClear = false;
@@ -535,7 +555,51 @@ export default function TerminalView({
         }}
         onMouseLeave={() => blocksRef.current?.hover(null)}
       >
-        <div className="terminal-content" dir="ltr" ref={containerRef} />
+        <div
+          className="terminal-content"
+          dir="ltr"
+          ref={containerRef}
+          onContextMenu={(event) => {
+            // Copy and paste live here, so Ctrl+C and Ctrl+V reach the shell.
+            event.preventDefault();
+            const selection = terminalRef.current?.getSelection() ?? '';
+            if (!selection && readOnly) return;
+            setMenu({ x: event.clientX, y: event.clientY, selection });
+          }}
+        />
+        {menu ? (
+          <ActionMenu
+            at={menu}
+            onClose={closeMenu}
+            items={[
+              ...(menu.selection
+                ? [
+                    {
+                      label: t('terminal.menuCopy'),
+                      run: () => {
+                        const text = menu.selection;
+                        navigator.clipboard
+                          .writeText(text)
+                          .then(() => {
+                            workspace.notify(t('terminal.copied'));
+                            terminalRef.current?.focus();
+                          })
+                          .catch(() =>
+                            workspace.notify(
+                              t('terminal.clipboardFailed'),
+                              true,
+                            ),
+                          );
+                      },
+                    },
+                  ]
+                : []),
+              ...(readOnly
+                ? []
+                : [{ label: t('terminal.menuPaste'), run: pasteClipboard }]),
+            ]}
+          />
+        ) : null}
         {toolbar && commandBlocks ? (
           <BlockBar
             toolbar={toolbar}

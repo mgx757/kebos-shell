@@ -403,7 +403,7 @@ export const defaultSettings: Settings = {
   commandStatus: true,
   colouredPrompt: true,
   promptColour: '#ffb000',
-  ctrlCopyPaste: true,
+  ctrlCopyPaste: false,
   zoomKeys: true,
   showTerminalUsage: true,
   showProjectsUsage: true,

@@ -266,3 +266,38 @@ test('durations read short', () => {
   assert.equal(durationLabel(65_000), '1m 05s');
   assert.equal(durationLabel(3_720_000), '1h 02m');
 });
+
+test('erased rows take the blocks that start on them, so cls leaves no marks', () => {
+  const { tracker, prompt, run, events } = setup();
+  prompt();
+  run('one', 'a\n');
+  run('two', 'b\n');
+  run('cls', '');
+  assert.equal(tracker.blocks.length, 3);
+  const [first, second, third] = tracker.blocks;
+  // Only the rows from the second block on were erased.
+  tracker.erased(second.prompt.line, Infinity);
+  assert.deepEqual(tracker.blocks, [first]);
+  assert.deepEqual(events.removed, [second, third]);
+  assert.ok(second.prompt.isDisposed && third.prompt.isDisposed);
+  // The scrollback above a row.
+  tracker.erased(-Infinity, first.prompt.line + 1);
+  assert.deepEqual(tracker.blocks, []);
+});
+
+test('a block still running when the screen is cleared is dropped and the next one works', () => {
+  const { tracker, prompt, term } = setup();
+  prompt();
+  term.write('cls\n');
+  tracker.handle('C');
+  tracker.erased(0, Infinity);
+  assert.equal(tracker.running, null);
+  prompt(0);
+  term.write('dir\n');
+  tracker.handle('C');
+  term.write('x\n');
+  prompt(0);
+  assert.equal(tracker.blocks.length, 1);
+  assert.equal(tracker.blocks[0].command, 'dir');
+  assert.equal(tracker.blocks[0].status, 'success');
+});

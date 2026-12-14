@@ -127,6 +127,15 @@ export class BlockTracker {
     return rows;
   }
 
+  /** The screen rows from `from` up to `to` were erased (a `cls` or a
+   * scrollback clear): the blocks that start there go with them. */
+  erased(from: number, to: number): void {
+    for (const block of [...this.blocks]) {
+      const line = block.prompt.line;
+      if (line >= from && line < to) this.remove(block);
+    }
+  }
+
   dispose(): void {
     for (const block of [...this.blocks]) this.remove(block);
     this.promptMark?.dispose();
