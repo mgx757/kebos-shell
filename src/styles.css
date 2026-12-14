@@ -4156,6 +4156,8 @@ kbd,
 }
 .diff-meta {
   color: var(--paper-4);
+}
+
 /* Right-to-left runs drawn again over their cells (rtl.ts): joined letters,
    right to left, filling the run's cells from the right. */
 .rtl-layer {
