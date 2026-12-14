@@ -359,6 +359,8 @@ export const ar: Messages = {
     note: 'إغلاق الجلسة ينهي عمليتها. لا تُستعاد الجلسات بعد إغلاق التطبيق.',
   },
   terminal: {
+    menuCopy: 'نسخ',
+    menuPaste: 'لصق',
     ctrlClickToOpen: 'انقر مع Ctrl للفتح',
     selectToCopy: 'حدّد نصًا من الطرفية لنسخه.',
     copied: 'تم نسخ التحديد.',
@@ -647,7 +649,7 @@ export const ar: Messages = {
       },
       copyPaste: 'النسخ واللصق بـ Ctrl+C / Ctrl+V',
       copyPasteNote:
-        'ينسخ Ctrl+C النص المحدد ويقاطع التنفيذ إن لم يكن هناك تحديد. عند الإيقاف يُرسل المفتاحان إلى الصدفة. يعمل Ctrl+Shift+C وCtrl+Shift+V دائمًا.',
+        'عند الإيقاف (الافتراضي) يُرسل المفتاحان إلى الصدفة. انقر بالزر الأيمن على الطرفية للنسخ واللصق، ويعمل Ctrl+Shift+C وCtrl+Shift+V دائمًا.',
       zoomKeys: 'تكبير خط الطرفية بـ Ctrl + / Ctrl − / Ctrl 0',
       zoomKeysNote:
         'يشمل Ctrl مع عجلة الفأرة. عند الإيقاف تُرسل المفاتيح إلى الصدفة.',

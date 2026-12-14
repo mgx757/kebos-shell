@@ -345,6 +345,8 @@ export const en = {
     note: 'Closing a session ends its process. Sessions aren’t restored after the app exits.',
   },
   terminal: {
+    menuCopy: 'Copy',
+    menuPaste: 'Paste',
     ctrlClickToOpen: 'Ctrl+click to open',
     selectToCopy: 'Select some terminal text to copy.',
     copied: 'Selection copied.',
@@ -623,7 +625,7 @@ export const en = {
       },
       copyPaste: 'Copy and paste with Ctrl+C / Ctrl+V',
       copyPasteNote:
-        'Ctrl+C copies selected text and interrupts otherwise. Off sends both keys to the shell. Ctrl+Shift+C and Ctrl+Shift+V always work.',
+        'Off (the default) sends both keys to the shell. Right-click the terminal to copy and paste; Ctrl+Shift+C and Ctrl+Shift+V always work.',
       zoomKeys: 'Zoom the terminal font with Ctrl + / Ctrl − / Ctrl 0',
       zoomKeysNote:
         'Includes Ctrl and the mouse wheel. Off sends the keys to the shell.',

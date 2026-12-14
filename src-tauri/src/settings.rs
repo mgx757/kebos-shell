@@ -47,7 +47,10 @@ use std::{
 /// Version 22 added `mcpEnabled` and `mcpReadSsh`; older files load with AI
 /// agents refused and SSH sessions hidden from them.
 /// Version 23 added `mcpActions`; older files load with agents' actions off.
-pub const SCHEMA_VERSION: u32 = 23;
+/// Version 24 turned `ctrlCopyPaste` off by default and for older files, so
+/// Ctrl+C and Ctrl+V reach the shell; copy and paste are on the right-click
+/// menu. It can still be turned on.
+pub const SCHEMA_VERSION: u32 = 24;
 
 /// Most changed shortcuts a file may hold, and the longest id or key text.
 const MAX_KEYBINDINGS: usize = 64;
@@ -154,8 +157,8 @@ pub struct Settings {
     /// The colour of that prompt, `#rrggbb`.
     #[serde(default = "amber")]
     pub prompt_colour: String,
-    /// Ctrl+C copies a selection and Ctrl+V pastes.
-    #[serde(default = "turned_on")]
+    /// Ctrl+C copies a selection and Ctrl+V pastes. Off by default.
+    #[serde(default)]
     pub ctrl_copy_paste: bool,
     /// Ctrl +, Ctrl − and Ctrl 0 (and Ctrl+wheel) zoom the terminal font.
     #[serde(default = "turned_on")]
@@ -246,7 +249,7 @@ impl Default for Settings {
             command_status: true,
             coloured_prompt: true,
             prompt_colour: amber(),
-            ctrl_copy_paste: true,
+            ctrl_copy_paste: false,
             zoom_keys: true,
             show_terminal_usage: true,
             show_projects_usage: true,
@@ -397,6 +400,9 @@ fn load(data: &[u8]) -> AppResult<Settings> {
     if found < 8 {
         file.settings.gpu_rendering = false;
     }
+    if found < 24 {
+        file.settings.ctrl_copy_paste = false;
+    }
     Ok(file.settings)
 }
 
@@ -500,7 +506,7 @@ mod tests {
                 "commandStatus": true,
                 "colouredPrompt": true,
                 "promptColour": "#ffb000",
-                "ctrlCopyPaste": true,
+                "ctrlCopyPaste": false,
                 "zoomKeys": true,
                 "showTerminalUsage": true,
                 "showProjectsUsage": true,
@@ -727,12 +733,37 @@ mod tests {
         assert!(store.load_error.is_none());
         let s = store.settings.clone();
         assert_eq!(s.prompt_colour, "#ffb000");
-        assert!(s.ctrl_copy_paste && s.zoom_keys);
+        // Version 24 turned Ctrl+C / Ctrl+V copying off for every older file.
+        assert!(!s.ctrl_copy_paste && s.zoom_keys);
         assert!(s.show_terminal_usage && s.show_projects_usage);
         store.save(s).unwrap();
         assert!(fs::read_to_string(&path)
             .unwrap()
             .contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_23_file_loads_with_ctrl_copy_and_paste_off_and_can_turn_it_on() {
+        let root = folder();
+        let path = root.join("settings.json");
+        let old = r#"{"schemaVersion":23,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"ctrlCopyPaste":true,"zoomKeys":false}}"#;
+        fs::write(&path, old).unwrap();
+        let mut store = SettingsStore::open(path.clone());
+        assert!(store.load_error.is_none());
+        let s = store.settings.clone();
+        assert!(!s.ctrl_copy_paste, "Ctrl+C and Ctrl+V go to the shell");
+        assert!(!s.zoom_keys, "other choices are kept");
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        store
+            .save(Settings {
+                ctrl_copy_paste: true,
+                ..s
+            })
+            .unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
+        assert!(SettingsStore::open(path).settings.ctrl_copy_paste);
         fs::remove_dir_all(root).unwrap();
     }
 
