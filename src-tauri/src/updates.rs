@@ -372,7 +372,7 @@ mod tests {
     #[test]
     fn nothing_installs_without_a_verified_package() {
         let updates = Updates::new(&std::env::temp_dir());
-        let error = updates.install(&[]).unwrap_err();
+        let error = updates.install_as(&[], false).unwrap_err();
         assert_eq!(error.code, crate::error::ErrorCode::NotFound);
     }
 
@@ -384,10 +384,13 @@ mod tests {
             r#"{"id":"p","name":"Pinned","shell":"cmd","directory":"C:\\","permission":"user","status":"running","pid":1,"projectId":null,"startedAt":1,"exitCode":null,"pinned":true,"hosted":true}"#,
         )
         .unwrap();
-        let error = updates.install(&[session]).unwrap_err();
+        let error = updates.install_as(&[session], false).unwrap_err();
         assert_eq!(error.code, ErrorCode::PinnedSessionsRunning);
         // With none left, the usual checks apply.
-        assert_eq!(updates.install(&[]).unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(
+            updates.install_as(&[], false).unwrap_err().code,
+            ErrorCode::NotFound
+        );
     }
 
     #[test]

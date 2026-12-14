@@ -553,6 +553,9 @@ fn a_session_folder_must_be_an_existing_absolute_folder() {
 
 #[test]
 fn pinning_is_refused_for_sessions_that_cannot_move_and_remembered_for_the_rest() {
+    if elevated_skip() {
+        return;
+    }
     let f = fixture();
     let s = &f.state;
     assert_eq!(

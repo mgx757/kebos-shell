@@ -35,5 +35,12 @@ jobs:
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - name: Frontend unit tests
         run: npm run test:unit
+      # The runner's default TEMP is a short 8.3 path (RUNNER~1); shells report
+      # the long one, so folder tests would compare two spellings of one folder.
+      - name: Use a long temp path
+        shell: pwsh
+        run: |
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - name: Core tests
         run: npm run test:core
