@@ -54,6 +54,8 @@ export const LABEL_AFTER_MS = 2000;
 
 export interface BlockEvents {
   changed?(): void;
+  /** A command started running (its start mark came). */
+  started?(block: Block): void;
   ended?(block: Block): void;
   removed?(block: Block): void;
 }
@@ -170,6 +172,7 @@ export class BlockTracker {
     this.open(cleanCommand(text), output, this.host.now());
     this.outputNext = output === null;
     this.phase = 'running';
+    if (this.current) this.events.started?.(this.current);
   }
 
   /** The terminal moved to a new line. */

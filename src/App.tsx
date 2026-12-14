@@ -42,6 +42,7 @@ import TabBar from './components/TabBar';
 import SettingsPage from './components/SettingsPage';
 import SearchAll from './components/SearchAll';
 import ChangesPanel from './components/ChangesPanel';
+import AgentsMenu from './components/AgentsMenu';
 import McpApproval from './components/McpApproval';
 import TerminalView from './components/TerminalView';
 import {
@@ -286,6 +287,7 @@ export default function App() {
           </span>
         ) : null}
         <div className="titlebar-drag" data-tauri-drag-region />
+        {onTerminal ? <AgentsMenu /> : null}
         {onTerminal ? (
           <IconButton
             className={`changes-toggle ${changesShown ? 'pressed' : ''}`}

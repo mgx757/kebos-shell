@@ -17,13 +17,13 @@ use std::{
 };
 
 /// How long one git call may run.
-const TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(5);
 /// Files listed at most; the rest are counted as cut.
 pub const MAX_FILES: usize = 500;
 /// The most of one diff (or untracked file) that is shown.
 pub const MAX_DIFF: usize = 512 * 1024;
 /// The most `git status` or `--numstat` output that is read.
-const MAX_LIST: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_LIST: usize = 4 * 1024 * 1024;
 
 const SAFE_ARGS: [&str; 6] = [
     "--no-optional-locks",
@@ -91,14 +91,23 @@ pub struct FileDiff {
 
 /// A local drive path such as `C:\x`; network and WSL shares are never read
 /// from here (slow, and touching `\\host` sends the user's credentials).
-fn on_local_drive(directory: &str) -> bool {
+pub(crate) fn on_local_drive(directory: &str) -> bool {
     let b = directory.as_bytes();
     b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')
 }
 
 /// Runs `command`, reading at most `max` bytes of its output. `None` when it
 /// could not start or did not finish within [`TIMEOUT`].
-fn capture(mut command: Command, max: usize) -> Option<(Vec<u8>, bool, Option<i32>)> {
+fn capture(command: Command, max: usize) -> Option<(Vec<u8>, bool, Option<i32>)> {
+    capture_for(command, max, TIMEOUT)
+}
+
+/// [`capture`] with its own time limit.
+pub(crate) fn capture_for(
+    mut command: Command,
+    max: usize,
+    timeout: Duration,
+) -> Option<(Vec<u8>, bool, Option<i32>)> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -113,7 +122,7 @@ fn capture(mut command: Command, max: usize) -> Option<(Vec<u8>, bool, Option<i3
         let read = out.take(limit).read_to_end(&mut bytes).is_ok();
         let _ = send.send(read.then_some(bytes));
     });
-    let bytes = receive.recv_timeout(TIMEOUT).ok().flatten();
+    let bytes = receive.recv_timeout(timeout).ok().flatten();
     // Cut output leaves git waiting on a full pipe; it is stopped either way.
     let status = match bytes {
         Some(ref b) if b.len() <= max => child.wait().ok().and_then(|s| s.code()),
@@ -129,7 +138,7 @@ fn capture(mut command: Command, max: usize) -> Option<(Vec<u8>, bool, Option<i3
     Some((bytes, cut, status))
 }
 
-fn git(root: &Path) -> Command {
+pub(crate) fn git(root: &Path) -> Command {
     let mut command = platform::low_priority_command("git");
     command.args(SAFE_ARGS).arg("-C").arg(root);
     command

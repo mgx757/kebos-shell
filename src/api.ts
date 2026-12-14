@@ -30,7 +30,9 @@ import type {
   UpdateInfo,
   BranchInfo,
   Changes,
+  Checkpoint,
   FileDiff,
+  Restored,
   PortRow,
   StopPlan,
   Notice,
@@ -179,6 +181,12 @@ export const api = {
       from,
       untracked,
     }),
+  gitCheckpoints: (directory: string) =>
+    call<Checkpoint[]>('git_checkpoints', { directory }),
+  gitCheckpointCreate: (directory: string, label: string) =>
+    call<Checkpoint>('git_checkpoint_create', { directory, label }),
+  gitCheckpointRestore: (directory: string, id: string, beforeLabel: string) =>
+    call<Restored>('git_checkpoint_restore', { directory, id, beforeLabel }),
   mcpPendingApproval: () => call<McpPrompt | null>('mcp_pending_approval'),
   answerMcpApproval: (id: number, allow: boolean) =>
     call<boolean>('answer_mcp_approval', { id, allow }),

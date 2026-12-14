@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diffLines, splitPath } from '../../src/changes.ts';
+import { diffLines, splitPath, timeAgo } from '../../src/changes.ts';
 
 test('a path splits into its folder and file name', () => {
   assert.deepEqual(splitPath('src/components/A.tsx'), [
@@ -45,4 +45,15 @@ test('an added-file diff made from an untracked file reads as added lines', () =
     diffLines(text).map((l) => l.kind),
     ['meta', 'meta', 'hunk', 'add', 'add'],
   );
+});
+
+test('checkpoint times read as time ago, in the app language', () => {
+  const now = 1_800_000_000_000;
+  const at = (s) => now / 1000 - s;
+  assert.equal(timeAgo(at(5), now, 'en'), '5 seconds ago');
+  assert.equal(timeAgo(at(0), now, 'en'), 'now');
+  assert.equal(timeAgo(at(180), now, 'en'), '3 minutes ago');
+  assert.equal(timeAgo(at(7200), now, 'en'), '2 hours ago');
+  assert.equal(timeAgo(at(86400), now, 'en'), 'yesterday');
+  assert.ok(timeAgo(at(180), now, 'ar').includes('دقائق'));
 });

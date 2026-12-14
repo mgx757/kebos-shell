@@ -29,3 +29,19 @@ export function diffLines(text: string) {
     return { line, kind: diffLineKind(line, inHeader) };
   });
 }
+
+/** How long ago `at` (seconds) was, for a checkpoint list: "5 minutes ago". */
+export function timeAgo(at: number, nowMs: number, lang: string): string {
+  const seconds = Math.round(at - nowMs / 1000);
+  const format = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' });
+  const steps: [Intl.RelativeTimeFormatUnit, number][] = [
+    ['day', 86400],
+    ['hour', 3600],
+    ['minute', 60],
+  ];
+  for (const [unit, size] of steps) {
+    if (Math.abs(seconds) >= size)
+      return format.format(Math.round(seconds / size), unit);
+  }
+  return format.format(Math.min(0, seconds), 'second');
+}

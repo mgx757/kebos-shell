@@ -212,6 +212,35 @@ export const en = {
       conflicted: 'Conflict',
     },
   },
+  agentTabs: {
+    label: 'Agents in tabs',
+    title: {
+      zero: 'Agents: none running',
+      one: 'Agents: {count} running',
+      other: 'Agents: {count} running',
+    },
+    none: 'No tab is running an agent. Start Claude, Codex or another agent in a tab and it shows here.',
+  },
+  checkpoints: {
+    title: 'Checkpoints',
+    note: 'Snapshots of this repository’s files. Restoring one saves the current state first, so it can be undone.',
+    save: 'Save checkpoint',
+    saved: 'Checkpoint saved.',
+    none: 'No checkpoints yet. One is saved when an agent starts in a tab here.',
+    restore: 'Restore',
+    cancel: 'Cancel',
+    confirm: 'Bring the files back to this point?',
+    restored: {
+      zero: 'Checkpoint restored. The state before was saved as a checkpoint.',
+      one: 'Checkpoint restored, and {count} newer file removed. The state before was saved as a checkpoint.',
+      other:
+        'Checkpoint restored, and {count} newer files removed. The state before was saved as a checkpoint.',
+    },
+    manualLabel: 'Saved by hand',
+    beforeAgent: 'Before {agent}: {command}',
+    beforeRestoreLabel: 'Before restoring “{label}”',
+    savedBeforeAgent: 'Checkpoint saved before {agent} started.',
+  },
   searchAll: {
     title: 'Search all sessions',
     label: 'Search all sessions',
