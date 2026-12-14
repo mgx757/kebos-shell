@@ -29,6 +29,8 @@ import type {
   CommandStateEvent,
   UpdateInfo,
   BranchInfo,
+  Changes,
+  FileDiff,
   PortRow,
   StopPlan,
   Notice,
@@ -163,6 +165,20 @@ export const api = {
   ) => call<void>('open_file_link', { reference, cwd, line, col }),
   gitBranch: (directory: string, withDirty: boolean) =>
     call<BranchInfo | null>('git_branch', { directory, withDirty }),
+  gitChanges: (directory: string) =>
+    call<Changes>('git_changes', { directory }),
+  gitFileDiff: (
+    directory: string,
+    path: string,
+    from: string | null,
+    untracked: boolean,
+  ) =>
+    call<FileDiff | null>('git_file_diff', {
+      directory,
+      path,
+      from,
+      untracked,
+    }),
   mcpPendingApproval: () => call<McpPrompt | null>('mcp_pending_approval'),
   answerMcpApproval: (id: number, allow: boolean) =>
     call<boolean>('answer_mcp_approval', { id, allow }),

@@ -179,6 +179,39 @@ export const en = {
     label: 'Rename {name}',
     menu: 'Rename',
   },
+  changes: {
+    title: 'Changes',
+    show: 'Show changes',
+    hide: 'Hide changes',
+    refresh: 'Refresh',
+    back: 'Back to files',
+    loading: 'Reading changes…',
+    clean: 'No changes since the last commit.',
+    notRepo: 'This folder is not in a Git repository.',
+    remote: 'Changes are shown for local folders only, not SSH or WSL.',
+    elevated: 'Changes are not read while OLUZA Shell runs as administrator.',
+    unavailable: 'Git could not read the changes. Is Git installed?',
+    noSession: 'Open a tab to see its changes.',
+    binary: 'Binary file: no text diff.',
+    noDiff: 'No difference to show.',
+    truncated: 'The diff is too long; only the start is shown.',
+    files: {
+      one: '{count} file',
+      other: '{count} files',
+    },
+    more: {
+      one: '{count} more file not listed.',
+      other: '{count} more files not listed.',
+    },
+    status: {
+      modified: 'Modified',
+      added: 'Added',
+      deleted: 'Deleted',
+      renamed: 'Renamed',
+      untracked: 'New',
+      conflicted: 'Conflict',
+    },
+  },
   searchAll: {
     title: 'Search all sessions',
     label: 'Search all sessions',
@@ -345,6 +378,8 @@ export const en = {
     note: 'Closing a session ends its process. Sessions aren’t restored after the app exits.',
   },
   terminal: {
+    menuCopy: 'Copy',
+    menuPaste: 'Paste',
     ctrlClickToOpen: 'Ctrl+click to open',
     selectToCopy: 'Select some terminal text to copy.',
     copied: 'Selection copied.',
@@ -623,7 +658,7 @@ export const en = {
       },
       copyPaste: 'Copy and paste with Ctrl+C / Ctrl+V',
       copyPasteNote:
-        'Ctrl+C copies selected text and interrupts otherwise. Off sends both keys to the shell. Ctrl+Shift+C and Ctrl+Shift+V always work.',
+        'Off (the default) sends both keys to the shell. Right-click the terminal to copy and paste; Ctrl+Shift+C and Ctrl+Shift+V always work.',
       zoomKeys: 'Zoom the terminal font with Ctrl + / Ctrl − / Ctrl 0',
       zoomKeysNote:
         'Includes Ctrl and the mouse wheel. Off sends the keys to the shell.',

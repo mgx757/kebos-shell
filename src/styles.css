@@ -3974,6 +3974,188 @@ kbd,
   gap: 12px;
 }
 
+/* Changes panel: files changed in the active tab's repository, over the top
+   right of the terminal (physical right in both languages, by request). */
+.changes-toggle.pressed {
+  color: var(--amber);
+}
+.changes-panel {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: min(460px, calc(100% - 24px));
+  max-height: min(70%, 640px);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--ink-3);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+}
+.changes-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 4px 4px 12px;
+  border-bottom: 1px solid var(--line);
+}
+[dir='rtl'] .changes-head {
+  padding: 4px 12px 4px 4px;
+}
+.changes-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.changes-title > bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.changes-title small {
+  color: var(--paper-3);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.changes-body {
+  overflow: auto;
+  min-height: 0;
+}
+.changes-note {
+  margin: 0;
+  padding: 12px;
+  color: var(--paper-3);
+  font-size: 12px;
+}
+.changes-files {
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+.changes-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--paper);
+  font-size: 12px;
+  text-align: start;
+  cursor: pointer;
+}
+.changes-file:hover,
+.changes-file:focus-visible {
+  background: var(--ink-4);
+}
+.changes-status {
+  flex: none;
+  width: 16px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  text-align: center;
+  color: var(--amber);
+}
+.changes-status.status-added,
+.changes-status.status-untracked {
+  color: var(--go);
+}
+.changes-status.status-deleted,
+.changes-status.status-conflicted {
+  color: var(--stop);
+}
+.changes-path {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.changes-name {
+  flex: none;
+  font-family: var(--font-mono);
+}
+.changes-folder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--paper-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.changes-count {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.changes-count .plus {
+  color: var(--go);
+  font-weight: 500;
+}
+.changes-count .minus {
+  color: var(--stop);
+  font-weight: 500;
+}
+.changes-diff {
+  padding: 4px 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+}
+.diff-line {
+  display: flex;
+  min-width: max-content;
+  padding: 0 10px;
+  white-space: pre;
+}
+.diff-line code {
+  font: inherit;
+  /* Each line picks its own direction, so Arabic text reads right to left
+     without moving the +/- column. */
+  unicode-bidi: plaintext;
+}
+.diff-sign {
+  flex: none;
+  width: 16px;
+  color: var(--paper-4);
+  user-select: none;
+}
+.diff-add {
+  background: var(--go-wash);
+}
+.diff-add .diff-sign {
+  color: var(--go);
+}
+.diff-del {
+  background: var(--stop-wash);
+}
+.diff-del .diff-sign {
+  color: var(--stop);
+}
+.diff-hunk {
+  margin-top: 4px;
+  color: var(--paper-3);
+  background: var(--tint-3);
+}
+.diff-meta {
+  color: var(--paper-4);
 /* Right-to-left runs drawn again over their cells (rtl.ts): joined letters,
    right to left, filling the run's cells from the right. */
 .rtl-layer {
