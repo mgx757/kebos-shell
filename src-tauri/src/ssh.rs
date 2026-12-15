@@ -191,10 +191,8 @@ pub fn problem(input: &HostInput) -> Option<String> {
         "The colour must be one of the 6 tints."
     } else if input.tmux.as_deref().is_some_and(|t| !valid_tmux(t)) {
         "The tmux session name may use letters, digits, _ and - (at most 32)."
-    } else if let Some(text) = forward_problem(&input.forwards) {
-        text
     } else {
-        return None;
+        forward_problem(&input.forwards)?
     };
     Some(text.into())
 }
