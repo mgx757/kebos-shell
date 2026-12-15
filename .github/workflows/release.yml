@@ -17,6 +17,10 @@ on:
         description: Publish the release (off builds and keeps the files only)
         type: boolean
         default: true
+      allow_unsigned:
+        description: Allow an installer without an Authenticode signature (no certificate yet)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -120,6 +124,18 @@ jobs:
           $env:OLUZA_SHELL_UPDATER_KEY = $key
           try { npm run release } finally { Remove-Item $key -Force -ErrorAction SilentlyContinue }
           if ($LASTEXITCODE -ne 0) { throw 'The release build failed.' }
+
+      - name: Check the installer's signature
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ALLOW_UNSIGNED: ${{ inputs.allow_unsigned }}
+        run: |
+          $exe = "release/OLUZA.Shell_${env:VERSION}_x64-setup.exe"
+          $status = (Get-AuthenticodeSignature $exe).Status
+          if ($status -eq 'Valid') { Write-Host 'The installer has a valid Authenticode signature.' }
+          elseif ($env:ALLOW_UNSIGNED -eq 'true') { Write-Host "::warning::The installer is not Authenticode-signed ($status). Allowed by the allow_unsigned input." }
+          else { throw "The installer is not Authenticode-signed ($status). Set OLUZA_SIGN_THUMBPRINT, or start the workflow with allow_unsigned on." }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
