@@ -1135,6 +1135,7 @@ export const en = {
       start_project: 'Start a project',
       stop_project: 'Stop a project',
       free_port: 'Free a port',
+      create_checkpoint: 'Save a checkpoint',
     },
     approval: {
       title: 'An AI agent asks for approval',

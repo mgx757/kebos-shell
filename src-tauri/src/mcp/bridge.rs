@@ -129,6 +129,8 @@ impl PipeLink {
         send(pipe, &call).await.map_err(|_| lost())?;
         let wait = if tools::ACTIONS.contains(&tool) {
             ACTION_WAIT
+        } else if tool == "wait_for_output" {
+            Duration::from_secs(tools::MAX_WAIT_SECONDS) + WAIT
         } else {
             WAIT
         };

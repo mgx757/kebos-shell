@@ -26,21 +26,40 @@ const MAX_ROWS: usize = 500;
 /// The longest error line returned for a project, in characters.
 const ERROR_CHARS: usize = 200;
 
-pub const NAMES: [&str; 10] = [
+pub const NAMES: [&str; 14] = [
     "list_sessions",
     "read_output",
     "last_command",
     "last_failed_command",
     "list_projects",
     "list_ports",
+    "wait_for_output",
+    "git_changes",
+    "list_checkpoints",
     "run_command",
     "start_project",
     "stop_project",
+    "create_checkpoint",
     "free_port",
 ];
 
 /// The tools that change something; each needs the user's approval.
-pub const ACTIONS: [&str; 4] = ["run_command", "start_project", "stop_project", "free_port"];
+pub const ACTIONS: [&str; 5] = [
+    "run_command",
+    "start_project",
+    "stop_project",
+    "free_port",
+    "create_checkpoint",
+];
+/// The longest `wait_for_output` waits, in seconds.
+pub const MAX_WAIT_SECONDS: u64 = 120;
+const DEFAULT_WAIT_SECONDS: u64 = 30;
+/// How often `wait_for_output` reads the session again.
+const WAIT_POLL: std::time::Duration = std::time::Duration::from_millis(250);
+/// The output `wait_for_output` looks through, from the end.
+const WAIT_TAIL: usize = 64 * 1024;
+/// The longest text `wait_for_output` waits for.
+const MAX_WAIT_TEXT: usize = 200;
 
 /// A session as the tools see it.
 pub struct SessionView {
@@ -84,6 +103,10 @@ pub trait Source: Send + Sync {
     fn secrets(&self) -> Vec<String>;
     /// The "Let agents read SSH sessions" setting.
     fn read_ssh(&self) -> bool;
+    /// The app runs as administrator: git is never run for agents then.
+    fn elevated(&self) -> bool {
+        false
+    }
 
     // The actions. A source that doesn't override these refuses them all.
 
@@ -202,9 +225,12 @@ pub fn call(source: &dyn Source, agent: u32, tool: &str, args: &Value) -> (Outco
             |()| list_ports(source),
         ),
         "read_output" => read_output(source, args),
+        "wait_for_output" => wait_for_output(source, args),
+        "git_changes" => git_changes(source, args),
+        "list_checkpoints" => list_checkpoints(source, args),
         "last_command" => last_command(source, args, false),
         "last_failed_command" => last_command(source, args, true),
-        "run_command" | "start_project" | "stop_project" | "free_port" => {
+        "run_command" | "start_project" | "stop_project" | "free_port" | "create_checkpoint" => {
             actions::call(source, agent, tool, args)
         }
         _ => refused("Unknown tool.", None),
@@ -330,6 +356,200 @@ fn last_command(source: &dyn Source, args: &Value, failed: bool) -> (Outcome, Ve
         "output": mask(&block.output, &secrets),
     });
     done(keep_tail(&value.to_string(), MAX_RESPONSE), Some(id.into()))
+}
+
+/// How many times `needle` appears in `hay`, ignoring case.
+pub fn count_matches(hay: &str, needle: &str) -> usize {
+    let needle = needle.to_lowercase();
+    if needle.is_empty() {
+        return 0;
+    }
+    hay.to_lowercase().matches(&needle).count()
+}
+
+/// The last line of `text` that has `needle` in it, ignoring case.
+fn line_with(text: &str, needle: &str) -> Option<String> {
+    let needle = needle.to_lowercase();
+    text.lines()
+        .rev()
+        .find(|l| l.to_lowercase().contains(&needle))
+        .map(|l| l.trim_end().to_owned())
+}
+
+/// Whether text new since `before` (the output then) has `needle`: more
+/// matches than before, or matches after the old output scrolled out of the
+/// window read.
+pub fn appeared(before: &str, now: &str, needle: &str) -> bool {
+    let count = count_matches(now, needle);
+    if count > count_matches(before, needle) {
+        return true;
+    }
+    let anchor: String = {
+        let chars: Vec<char> = before.chars().collect();
+        chars[chars.len().saturating_sub(256)..].iter().collect()
+    };
+    count > 0 && !anchor.is_empty() && !now.contains(&anchor)
+}
+
+/// Waits until new output of a session contains a text, its command ends or
+/// the time runs out.
+fn wait_for_output(source: &dyn Source, args: &Value) -> (Outcome, Verdict) {
+    let Some(id) = session_arg(args, &["text", "timeout_seconds"]) else {
+        return refused(
+            "Give session_id, text and, optionally, timeout_seconds.",
+            None,
+        );
+    };
+    let text = match args.get("text").and_then(Value::as_str) {
+        Some(t) if !t.trim().is_empty() && t.chars().count() <= MAX_WAIT_TEXT => t,
+        _ => return refused("text must be 1 to 200 characters.", None),
+    };
+    let seconds = match args.get("timeout_seconds") {
+        None | Some(Value::Null) => DEFAULT_WAIT_SECONDS,
+        Some(value) => match value.as_u64() {
+            Some(n) if (1..=MAX_WAIT_SECONDS).contains(&n) => n,
+            _ => {
+                return refused(
+                    "timeout_seconds must be a whole number from 1 to 120.",
+                    None,
+                )
+            }
+        },
+    };
+    let Some(view) = find(source, id) else {
+        return refused(NO_SESSION, None);
+    };
+    let read = |source: &dyn Source| source.output_tail(id, WAIT_TAIL).map(|tail| plain(&tail));
+    let Some(before) = read(source) else {
+        return refused(NO_SESSION, None);
+    };
+    let was_busy = !view.idle;
+    let started = std::time::Instant::now();
+    let limit = std::time::Duration::from_secs(seconds);
+    let secrets = source.secrets();
+    loop {
+        std::thread::sleep(WAIT_POLL);
+        let (Some(view), Some(now)) = (find(source, id), read(source)) else {
+            return refused("The session closed while waiting.", Some(id.into()));
+        };
+        let waited = started.elapsed().as_millis() as u64;
+        if appeared(&before, &now, text) {
+            let line = line_with(&now, text).unwrap_or_default();
+            let value = json!({
+                "found": true,
+                "line": mask(&line, &secrets),
+                "waitedMs": waited,
+            });
+            return done(value.to_string(), Some(id.into()));
+        }
+        let ended = was_busy && view.idle;
+        if ended || started.elapsed() >= limit {
+            let value = json!({
+                "found": false,
+                "reason": if ended { "commandEnded" } else { "timedOut" },
+                "waitedMs": waited,
+                "lastLines": mask(&last_lines(&now, 20), &secrets),
+            });
+            return done(value.to_string(), Some(id.into()));
+        }
+    }
+}
+
+/// The local folder a session is in; none for SSH and WSL, whose files git
+/// on Windows doesn't see.
+pub(super) fn local_folder(view: &SessionView) -> Option<String> {
+    if view.info.shell.is_ssh() || matches!(view.info.shell, Shell::Wsl(_)) {
+        return None;
+    }
+    view.info
+        .cwd
+        .clone()
+        .filter(|c| !c.is_empty())
+        .or_else(|| Some(view.info.directory.clone()))
+        .filter(|d| !d.is_empty())
+}
+
+const NOT_LOCAL: &str =
+    "This session is not in a local folder (SSH and WSL sessions have no Git view here).";
+
+/// The changed files of a session's repository, or one file's diff.
+fn git_changes(source: &dyn Source, args: &Value) -> (Outcome, Verdict) {
+    let Some(id) = session_arg(args, &["path"]) else {
+        return refused("Give session_id and, optionally, path.", None);
+    };
+    let path = match args.get("path") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(p)) if crate::git_changes::safe_relative(p).is_some() => {
+            Some(p.as_str())
+        }
+        Some(_) => {
+            return refused(
+                "path must be a path from the list, relative to the repository.",
+                None,
+            )
+        }
+    };
+    let Some(view) = find(source, id) else {
+        return refused(NO_SESSION, None);
+    };
+    let Some(folder) = local_folder(&view) else {
+        return refused(NOT_LOCAL, Some(id.into()));
+    };
+    let secrets = source.secrets();
+    let changes = crate::git_changes::changes(&folder, source.elevated());
+    let Some(path) = path else {
+        let text = serde_json::to_string(&changes).unwrap_or_default();
+        return done(
+            keep_tail(&mask(&text, &secrets), MAX_RESPONSE),
+            Some(id.into()),
+        );
+    };
+    let crate::git_changes::Changes::Repo { files, .. } = &changes else {
+        let text = serde_json::to_string(&changes).unwrap_or_default();
+        return done(text, Some(id.into()));
+    };
+    let Some(file) = files.iter().find(|f| f.path == path) else {
+        return refused("That path is not among the changed files.", Some(id.into()));
+    };
+    let untracked = file.status == crate::git_changes::FileStatus::Untracked;
+    match crate::git_changes::file_diff(
+        &folder,
+        &file.path,
+        file.from.as_deref(),
+        untracked,
+        source.elevated(),
+    ) {
+        Some(diff) => {
+            let value = json!({
+                "path": file.path,
+                "binary": diff.binary,
+                "truncated": diff.truncated,
+                "diff": mask(&diff.text, &secrets),
+            });
+            done(keep_tail(&value.to_string(), MAX_RESPONSE), Some(id.into()))
+        }
+        None => refused("Git could not read that file's diff.", Some(id.into())),
+    }
+}
+
+/// The checkpoints of a session's repository, newest first.
+fn list_checkpoints(source: &dyn Source, args: &Value) -> (Outcome, Verdict) {
+    let Some(id) = session_arg(args, &[]) else {
+        return refused("Give session_id.", None);
+    };
+    let Some(view) = find(source, id) else {
+        return refused(NO_SESSION, None);
+    };
+    let Some(folder) = local_folder(&view) else {
+        return refused(NOT_LOCAL, Some(id.into()));
+    };
+    match crate::git_checkpoints::list(&folder, source.elevated()) {
+        Ok(list) => {
+            let text = serde_json::to_string(&list).unwrap_or_default();
+            done(mask(&text, &source.secrets()), Some(id.into()))
+        }
+        Err(error) => refused(&error.message, Some(id.into())),
+    }
 }
 
 /// The last non-empty line of `tail`, as a project's error line.
@@ -494,6 +714,41 @@ pub fn definitions() -> Value {
             "annotations": read_only
         },
         {
+            "name": "wait_for_output",
+            "description": "Wait until a session prints a text (ignoring case) after this call starts, its running command ends, or the time runs out; for example, wait for a dev server's \"ready\" line after starting it. Returns found, the matching line, or the reason it stopped with the last 20 lines. Secret values are masked.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session_id": {"type": "string", "description": "An id from list_sessions."},
+                    "text": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Plain text to wait for, not a pattern."},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 120, "description": "How long to wait (default 30)."}
+                },
+                "required": ["session_id", "text"],
+                "additionalProperties": false
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "git_changes",
+            "description": "The files that differ from HEAD in the Git repository of a local session's folder (status, lines added and removed), as the Changes panel shows them; with path, that file's diff. Not for SSH or WSL sessions.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session_id": {"type": "string", "description": "An id from list_sessions."},
+                    "path": {"type": "string", "description": "A path from the list, to get its diff."}
+                },
+                "required": ["session_id"],
+                "additionalProperties": false
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "list_checkpoints",
+            "description": "List the checkpoints of a local session's Git repository, newest first: snapshots of its files the user can restore in OLUZA Shell.",
+            "inputSchema": session,
+            "annotations": read_only
+        },
+        {
             "name": "run_command",
             "description": "Run one command line in a session, as if typed at its prompt and Enter pressed. The user must approve each call in OLUZA Shell. Only in a session idle at an empty prompt; never in administrator or SSH sessions. One line, at most 2,000 characters. Read the result with read_output or last_command.",
             "inputSchema": {
@@ -518,6 +773,20 @@ pub fn definitions() -> Value {
             "description": "Stop a running project by name. The user must approve each call in OLUZA Shell.",
             "inputSchema": project,
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "create_checkpoint",
+            "description": "Save a checkpoint of a local session's Git repository before risky changes: a snapshot of every file Git would track, which the user can restore in OLUZA Shell. Leaves the branch, the index and the files as they are. The user must approve each call.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session_id": {"type": "string", "description": "An id from list_sessions."},
+                    "label": {"type": "string", "maxLength": 100, "description": "What is about to change, in a few words."}
+                },
+                "required": ["session_id"],
+                "additionalProperties": false
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
         },
         {
             "name": "free_port",
@@ -774,6 +1043,152 @@ pub(crate) mod tests {
             let (_, verdict) = call(&Fake, tool, &args);
             assert!(!verdict.allowed, "{tool} {args}");
         }
+    }
+
+    #[test]
+    fn new_output_is_told_from_old() {
+        assert_eq!(count_matches("Ready\nready on 3000", "READY"), 2);
+        assert_eq!(count_matches("x", ""), 0);
+        assert!(!appeared("server ready", "server ready", "ready"));
+        assert!(appeared(
+            "server ready",
+            "server ready\nready again",
+            "ready"
+        ));
+        assert!(appeared("", "compiled. ready", "ready"));
+        // The old output scrolled out of the window, and a match is there.
+        let old = "a".repeat(400);
+        assert!(appeared(&old, "b\nready", "ready"));
+        assert!(!appeared(&old, "b\nnothing", "ready"));
+        assert_eq!(
+            line_with("one\nIt is READY now\ntwo", "ready").unwrap(),
+            "It is READY now"
+        );
+    }
+
+    /// A session whose output grows by one line on every read.
+    struct Growing {
+        reads: std::sync::atomic::AtomicUsize,
+        busy_until: usize,
+    }
+
+    impl Source for Growing {
+        fn sessions(&self) -> Vec<SessionView> {
+            let n = self.reads.load(std::sync::atomic::Ordering::SeqCst);
+            vec![SessionView {
+                info: info("user", Permission::User, SessionStatus::Running),
+                idle: n >= self.busy_until,
+                attention: false,
+                branch: None,
+            }]
+        }
+        fn output_tail(&self, _: &str, _: usize) -> Option<Vec<u8>> {
+            let n = self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut text = String::from("starting\r\n");
+            for i in 0..n {
+                text.push_str(&format!("step {i}\r\n"));
+            }
+            if n >= 3 {
+                text.push_str(&format!("Server READY with {SECRET}\r\n"));
+            }
+            Some(text.into_bytes())
+        }
+        fn block(&self, _: &str, _: bool) -> Option<Block> {
+            None
+        }
+        fn projects(&self) -> Vec<ProjectView> {
+            Vec::new()
+        }
+        fn ports(&self) -> Result<Vec<PortView>, String> {
+            Ok(Vec::new())
+        }
+        fn secrets(&self) -> Vec<String> {
+            vec![SECRET.into()]
+        }
+        fn read_ssh(&self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn wait_for_output_finds_new_text_and_masks_it() {
+        let source = Growing {
+            reads: 0.into(),
+            busy_until: usize::MAX,
+        };
+        let args = json!({"session_id": "user", "text": "ready", "timeout_seconds": 5});
+        let (outcome, verdict) = call(&source, "wait_for_output", &args);
+        assert!(verdict.allowed);
+        let Outcome::Done { text } = outcome else {
+            panic!("refused");
+        };
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["found"], true);
+        assert!(value["line"].as_str().unwrap().contains("READY"));
+        assert!(!text.contains(SECRET));
+    }
+
+    #[test]
+    fn wait_for_output_stops_when_the_command_ends_or_time_runs_out() {
+        let ended = Growing {
+            reads: 0.into(),
+            busy_until: 2,
+        };
+        let args = json!({"session_id": "user", "text": "never printed", "timeout_seconds": 5});
+        let (Outcome::Done { text }, _) = call(&ended, "wait_for_output", &args) else {
+            panic!("refused");
+        };
+        assert!(text.contains("commandEnded"), "{text}");
+        let quiet = Growing {
+            reads: 0.into(),
+            busy_until: usize::MAX,
+        };
+        let args = json!({"session_id": "user", "text": "never printed", "timeout_seconds": 1});
+        let (Outcome::Done { text }, _) = call(&quiet, "wait_for_output", &args) else {
+            panic!("refused");
+        };
+        assert!(text.contains("timedOut"), "{text}");
+    }
+
+    #[test]
+    fn wait_for_output_checks_its_arguments_and_who_may_be_seen() {
+        for args in [
+            json!({"session_id": "user"}),
+            json!({"session_id": "user", "text": ""}),
+            json!({"session_id": "user", "text": "x".repeat(201)}),
+            json!({"session_id": "user", "text": "ok", "timeout_seconds": 0}),
+            json!({"session_id": "user", "text": "ok", "timeout_seconds": 121}),
+            json!({"session_id": "user", "text": "ok", "other": 1}),
+            json!({"session_id": "admin", "text": "ok", "timeout_seconds": 1}),
+        ] {
+            let (_, verdict) = call(&Fake, "wait_for_output", &args);
+            assert!(!verdict.allowed, "{args}");
+        }
+    }
+
+    #[test]
+    fn git_tools_refuse_remote_hidden_and_bad_paths() {
+        for (tool, args) in [
+            ("git_changes", json!({"session_id": "remote"})),
+            ("git_changes", json!({"session_id": "admin"})),
+            ("git_changes", json!({"session_id": "user", "path": "../x"})),
+            ("git_changes", json!({"session_id": "user", "path": 5})),
+            ("list_checkpoints", json!({"session_id": "remote"})),
+            ("list_checkpoints", json!({"session_id": "inherited"})),
+        ] {
+            let (_, verdict) = call(&Fake, tool, &args);
+            assert!(!verdict.allowed, "{tool} {args}");
+        }
+    }
+
+    #[test]
+    fn create_checkpoint_needs_actions_on() {
+        let (outcome, verdict) = call(&Fake, "create_checkpoint", &json!({"session_id": "user"}));
+        assert!(!verdict.allowed);
+        let Outcome::Failed { message } = outcome else {
+            panic!("allowed");
+        };
+        assert!(message.contains("Actions are off"), "{message}");
     }
 
     #[test]

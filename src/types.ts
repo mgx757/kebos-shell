@@ -379,7 +379,12 @@ export interface McpPrompt {
   id: number;
   /** The tab the agent runs in; null when it runs outside OLUZA Shell. */
   tab: string | null;
-  tool: 'run_command' | 'start_project' | 'stop_project' | 'free_port';
+  tool:
+    | 'run_command'
+    | 'start_project'
+    | 'stop_project'
+    | 'free_port'
+    | 'create_checkpoint';
   /** The tab, project or port the action works on. */
   target: string;
   /** The exact command, or what the action does. */

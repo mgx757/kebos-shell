@@ -1187,6 +1187,7 @@ export const ar: Messages = {
       start_project: 'تشغيل مشروع',
       stop_project: 'إيقاف مشروع',
       free_port: 'تحرير منفذ',
+      create_checkpoint: 'حفظ نقطة استرجاع',
     },
     approval: {
       title: 'وكيل ذكاء اصطناعي يطلب موافقتك',
