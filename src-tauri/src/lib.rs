@@ -29,6 +29,7 @@ mod i18n;
 mod links;
 mod logs;
 mod mcp;
+mod mcp_setup;
 mod models;
 mod monitor;
 mod output_export;
@@ -151,6 +152,16 @@ fn mcp_bridge_path() -> AppResult<String> {
     std::env::current_exe()
         .map(|path| path.to_string_lossy().into_owned())
         .map_err(|_| AppError::io("The path of OLUZA Shell could not be read."))
+}
+
+/// Connects Claude Code or Codex to OLUZA Shell's MCP bridge; what was done.
+#[tauri::command]
+async fn mcp_connect_agent(state: AppHandleState<'_>, agent: String) -> AppResult<String> {
+    blocking("mcp_connect_agent", state, move |_| {
+        let exe = mcp_bridge_path()?;
+        mcp_setup::connect(&agent, &exe, security::is_elevated())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1093,6 +1104,7 @@ pub fn run() {
             mcp_recent_calls,
             disconnect_mcp_agents,
             mcp_bridge_path,
+            mcp_connect_agent,
             check_for_updates,
             pending_update,
             last_update_check,

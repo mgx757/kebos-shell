@@ -149,6 +149,8 @@ struct State {
     shown: Option<Request>,
     grants: Vec<Grant>,
     rules: Vec<Rule>,
+    /// Agents whose last request was allowed by a grant or a rule.
+    granted: HashSet<u32>,
 }
 
 struct Strikes {
@@ -238,6 +240,7 @@ impl Approvals {
             || state.rules.iter().any(|r| r.allows(&request));
         if granted {
             state.strikes.remove(&agent);
+            state.granted.insert(agent);
             return Decision::Allowed;
         }
         if let Some(strikes) = state.strikes.get(&agent) {
@@ -370,6 +373,12 @@ impl Approvals {
             self.tell(None);
         }
         state.answers.insert(id, Decision::Cancelled);
+    }
+
+    /// Whether the agent's last request was allowed without a dialog; true
+    /// once, for the audit.
+    pub fn take_granted(&self, agent: u32) -> bool {
+        self.state.lock().granted.remove(&agent)
     }
 
     /// The rules the settings keep.

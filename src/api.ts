@@ -201,6 +201,8 @@ export const api = {
   mcpRecentCalls: () => call<McpCall[]>('mcp_recent_calls'),
   disconnectMcpAgents: () => call<void>('disconnect_mcp_agents'),
   mcpBridgePath: () => call<string>('mcp_bridge_path'),
+  mcpConnectAgent: (agent: 'claude' | 'codex') =>
+    call<string>('mcp_connect_agent', { agent }),
   listPorts: () => call<PortRow[]>('list_ports'),
   planStopPort: (pid: number) => call<StopPlan>('plan_stop_port', { pid }),
   stopPortProcess: (pid: number, port: number) =>

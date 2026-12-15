@@ -185,11 +185,12 @@ async fn connection_task(
             };
             match ran {
                 Ok((outcome, verdict)) => {
-                    audit.record(
+                    audit.record_call(
                         unix_millis(),
                         &tool,
                         verdict.session.as_deref(),
                         verdict.allowed,
+                        approvals.take_granted(pid),
                     );
                     outcome
                 }

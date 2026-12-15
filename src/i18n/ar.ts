@@ -781,6 +781,13 @@ export const ar: Messages = {
       copyClaude: 'نسخ أمر الإعداد لـ Claude Code',
       copyClaudeCmd: 'نسخ أمر الإعداد لـ Claude Code ‏(cmd)',
       copyCodex: 'نسخ الإعداد لـ Codex',
+      connectClaude: 'ربط Claude Code',
+      connectCodex: 'ربط Codex',
+      connectNote:
+        'زر الربط يسجّل OLUZA Shell في Claude Code لكل المجلدات (claude mcp add --scope user)، أو يكتبه في ‎~/.codex/config.toml مع حفظ الملف القديم باسم config.toml.before-oluza. ويمكنك بدلًا من ذلك نسخ الإعداد أدناه وتشغيله بنفسك.',
+      connectedClaude:
+        'تم ربط Claude Code. ابدأ جلسة Claude جديدة لتستخدم أدوات OLUZA Shell.',
+      connectedCodex: 'تم ربط Codex في {path}. ابدأ جلسة Codex جديدة.',
       copied: 'تم النسخ.',
       rules: 'الأوامر المسموح بها دائمًا',
       rulesNote:
@@ -789,11 +796,20 @@ export const ar: Messages = {
       removeRule: 'حذف هذا الأمر',
       recent: 'الاستدعاءات الأخيرة',
       recentNote:
-        'آخر 50 استدعاءً منذ تشغيل OLUZA Shell: الوقت والأداة والجلسة وهل سُمح به. لا تُحفظ الأوامر ولا المخرجات أبدًا.',
+        'آخر 200 استدعاء منذ تشغيل OLUZA Shell: الوقت والأداة والجلسة، وهل سُمح به، وهل سُمح به دون سؤال. لا تُحفظ الأوامر ولا المخرجات أبدًا.',
       refresh: 'تحديث الاستدعاءات الأخيرة',
       noCalls: 'لا توجد استدعاءات بعد.',
       allowed: 'مسموح',
       refused: 'مرفوض',
+      granted: 'دون سؤال',
+      exportCalls: 'نسخ الاستدعاءات المعروضة بصيغة CSV',
+      filter: 'عرض',
+      filters: {
+        all: 'الكل',
+        actions: 'العمليات',
+        granted: 'مسموح دون سؤال',
+        refused: 'مرفوض',
+      },
       disconnect: 'فصل الوكلاء',
       disconnectNote:
         'ينهي اتصال كل الوكلاء الآن ويرفض ما ينتظر الموافقة. يمكن للوكلاء الاتصال مجددًا ما دام الإعداد مفعّلًا.',

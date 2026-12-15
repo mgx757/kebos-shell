@@ -4446,3 +4446,42 @@ kbd,
   color: var(--paper-3);
   font-size: 12px;
 }
+
+/* Connect buttons and call filters, in Settings > AI agents. */
+.mcp-connect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.mcp-connect p {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--paper-3);
+  font-size: 12px;
+}
+.mcp-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+.mcp-filter button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--paper-3);
+  font-size: 12px;
+  cursor: pointer;
+}
+.mcp-filter button:hover {
+  color: var(--paper);
+}
+.mcp-filter button.on {
+  border-color: var(--amber-line);
+  background: var(--amber-wash);
+  color: var(--amber);
+}

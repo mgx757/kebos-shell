@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Copy, RefreshCw, Trash2, Unplug } from 'lucide-react';
+import { Copy, Download, Link2, RefreshCw, Trash2, Unplug } from 'lucide-react';
 import { api, desktop, errorMessage } from '../api';
 import type { McpCall, Settings } from '../types';
 import { useWorkspace, workspace } from '../workspace';
 import { Badge, IconButton, Switch } from './ui';
 import { t } from '../i18n';
 import { claudeSetup, codexSetup } from '../mcpApproval';
+import { callsCsv, filterCalls, type CallFilter } from '../mcpCalls';
 
 function time(at: number): string {
   return new Date(at).toLocaleTimeString();
@@ -17,6 +18,24 @@ export default function McpSettings() {
   const [error, setError] = useState<string | null>(null);
   const [exe, setExe] = useState('');
   const [calls, setCalls] = useState<McpCall[]>([]);
+  const [filter, setFilter] = useState<CallFilter>('all');
+  const [connecting, setConnecting] = useState<string | null>(null);
+  async function connect(agent: 'claude' | 'codex') {
+    setError(null);
+    setConnecting(agent);
+    try {
+      const where = await api.mcpConnectAgent(agent);
+      workspace.notify(
+        agent === 'claude'
+          ? t('settings.mcp.connectedClaude')
+          : t('settings.mcp.connectedCodex', { path: where }),
+      );
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setConnecting(null);
+    }
+  }
   function save(patch: Partial<Settings>) {
     setError(null);
     workspace.saveSettings(patch).catch((e) => setError(errorMessage(e)));
@@ -100,6 +119,27 @@ export default function McpSettings() {
             <p>{t('settings.mcp.setupNote')}</p>
           </div>
           <div className="mcp-setup">
+            <div className="mcp-connect">
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={!exe || connecting !== null}
+                onClick={() => void connect('claude')}
+              >
+                <Link2 size={14} />
+                {t('settings.mcp.connectClaude')}
+              </button>
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={!exe || connecting !== null}
+                onClick={() => void connect('codex')}
+              >
+                <Link2 size={14} />
+                {t('settings.mcp.connectCodex')}
+              </button>
+              <p>{t('settings.mcp.connectNote')}</p>
+            </div>
             <pre className="agent-change" dir="ltr">
               {claude}
             </pre>
@@ -177,14 +217,39 @@ export default function McpSettings() {
             <IconButton label={t('settings.mcp.refresh')} onClick={refresh}>
               <RefreshCw size={14} />
             </IconButton>
+            <IconButton
+              label={t('settings.mcp.exportCalls')}
+              disabled={!calls.length}
+              onClick={() => void copy(callsCsv(filterCalls(calls, filter)))}
+            >
+              <Download size={14} />
+            </IconButton>
           </div>
-          {calls.length ? (
+          <div
+            className="mcp-filter"
+            role="radiogroup"
+            aria-label={t('settings.mcp.filter')}
+          >
+            {(['all', 'actions', 'granted', 'refused'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                role="radio"
+                aria-checked={filter === f}
+                className={filter === f ? 'on' : ''}
+                onClick={() => setFilter(f)}
+              >
+                {t(`settings.mcp.filters.${f}`)}
+              </button>
+            ))}
+          </div>
+          {filterCalls(calls, filter).length ? (
             <ul
               className="mcp-calls"
               aria-label={t('settings.mcp.recent')}
               dir="ltr"
             >
-              {calls.map((call, i) => (
+              {filterCalls(calls, filter).map((call, i) => (
                 <li key={`${call.at}-${i}`}>
                   <span className="mcp-call-time">{time(call.at)}</span>
                   <code>{call.tool}</code>
@@ -196,6 +261,9 @@ export default function McpSettings() {
                       ? t('settings.mcp.allowed')
                       : t('settings.mcp.refused')}
                   </Badge>
+                  {call.granted ? (
+                    <Badge tone="warning">{t('settings.mcp.granted')}</Badge>
+                  ) : null}
                 </li>
               ))}
             </ul>
