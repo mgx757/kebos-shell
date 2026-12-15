@@ -745,6 +745,14 @@ export const en = {
       copyClaude: 'Copy setup command for Claude Code',
       copyClaudeCmd: 'Copy setup command for Claude Code (cmd)',
       copyCodex: 'Copy setup for Codex',
+      connectClaude: 'Connect Claude Code',
+      connectCodex: 'Connect Codex',
+      connectNote:
+        'Connect registers OLUZA Shell for Claude Code in every folder (claude mcp add --scope user), or writes it into ~/.codex/config.toml (the old file is kept as config.toml.before-oluza). Or copy the setup below and run it yourself.',
+      connectedClaude:
+        'Claude Code is connected. Start a new Claude session to use OLUZA Shell’s tools.',
+      connectedCodex:
+        'Codex is connected in {path}. Start a new Codex session.',
       copied: 'Copied.',
       rules: 'Always-allowed commands',
       rulesNote:
@@ -753,11 +761,20 @@ export const en = {
       removeRule: 'Remove this command',
       recent: 'Recent calls',
       recentNote:
-        'The last 50 calls since OLUZA Shell started: time, tool, session and whether it was allowed. Never the commands or output.',
+        'The last 200 calls since OLUZA Shell started: time, tool, session, whether it was allowed, and whether it was allowed without asking. Never the commands or output.',
       refresh: 'Refresh recent calls',
       noCalls: 'No calls yet.',
       allowed: 'Allowed',
       refused: 'Refused',
+      granted: 'Without asking',
+      exportCalls: 'Copy the shown calls as CSV',
+      filter: 'Show',
+      filters: {
+        all: 'All',
+        actions: 'Actions',
+        granted: 'Allowed without asking',
+        refused: 'Refused',
+      },
       disconnect: 'Disconnect agents',
       disconnectNote:
         'Ends every agent’s connection now and denies what waits for approval. Agents can connect again while the setting is on.',

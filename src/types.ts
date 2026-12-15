@@ -408,6 +408,8 @@ export interface McpCall {
   tool: string;
   session: string | null;
   allowed: boolean;
+  /** Allowed without a dialog: "Allow for 10 minutes" or "Always allow". */
+  granted: boolean;
 }
 /** A newer release, found by the back end. */
 export interface UpdateInfo {
