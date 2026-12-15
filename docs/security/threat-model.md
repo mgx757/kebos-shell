@@ -137,6 +137,64 @@ Administrator and SSH sessions are never pinned in 1.7: the host runs at the app
 - A password typed into a tab (at an `ssh`, `sudo` or database prompt) isn't a stored secret, so it is not masked if the program echoes it.
 - Output can carry prompt injection. A program, a web page or a file the user prints can include text aimed at the agent. The tools return output as plain text and the app doesn't filter it; the agent and the user must treat it as untrusted.
 
+### 3c. Remote access from the phone (planned; design only)
+
+**Status.** Nothing in this section exists yet. It is written before the listener, as the plan asks, so the code is built to it and the review afterwards has something to check against. Each row will name its test when the code lands.
+
+**Who's on the other side.** iShell, a native iPhone app, on the same network as this PC or reached through the user's own VPN. It is the first boundary where the peer is **another machine** and the transport is **not private to the account**: the pipes in 3a and 3b are closed to every other account by a DACL, while a TCP port is open to anything that can route to it. The pipes' peer check (same account, same executable) has no equivalent here, so the checks below do that work: a pinned certificate for the PC, a device key for the phone, and a signature for every action.
+
+**Decisions this section fixes (R0).**
+1. **Actions need a fresh signature each; the terminal has a write window.** `project.start`, `stop`, `restart` and `logs.read` each carry a new signature made with Face ID. Typing into a terminal can't ask for Face ID per key, so one signature opens a **write window** for one session: at most 5 minutes, ended early by the phone, by a disconnect or by revocation, and never carried over to another session or connection.
+2. **Pairing is approved on the PC.** The QR code only starts it. OLUZA Shell shows the device's name and a short code that the phone shows too, and registers the device only after the user presses Allow on the PC. A photographed QR code is therefore not enough.
+3. **LAN or VPN only in v1. No relay, no cloud.** The listener refuses peers whose address isn't private, loopback or link-local, or a VPN range the user chose. Away from home the user needs their own VPN.
+4. **Administrator and SSH sessions never appear on the phone**, with no setting to change that in v1. Secrets and environment values are never sent.
+
+**The real gate is the "Phone access" setting.** It is off by default, and while it is off there is **no listener at all**: no socket, no thread, no certificate use (`with_phone_access_off_nothing_listens`). Turning it on shows what Windows Firewall will ask, and says that OLUZA Shell changes no firewall rule itself. The listener binds one chosen port on the interfaces the user selected, not on every interface.
+
+**Three permission tiers, per device, each off until the user turns it on:**
+
+| Tier | Allows | Never allows |
+| --- | --- | --- |
+| Read | snapshot and events: projects, ports, health, sessions, alerts | output of any terminal, logs, any action |
+| Actions | `project.start`, `stop`, `restart`, `logs.list`, `logs.read` | anything outside projects; free-form commands |
+| Terminal | `output.attach` (view); with a separate setting, `input.write` and `resize` | administrator and SSH sessions |
+
+A tier a device doesn't hold is refused with `permission_denied`, and the connection stays open.
+
+**How the phone is known.**
+- The PC has one self-signed certificate, made once with a stored private key (a key stored through DPAPI, like other user data) and a long life. The QR code carries its SHA-256. The phone pins that value and refuses any other certificate, so a different PC or a man in the middle fails the TLS handshake. Making a new certificate is an explicit action that unpairs every device.
+- Each phone has a P-256 key in its Secure Enclave, which never leaves the phone. The PC stores only the public key (`devices.json`, versioned, with a migration test from the first version).
+- Every connection starts with a `challenge { nonce }` from the PC. The phone answers with a signature over the nonce, the certificate's SHA-256 and a connection label. A signature copied from one connection or one PC is worthless on another.
+- Every action carries a signature over a **fixed binary encoding** of: protocol version, device id, connection label, a counter that only goes up, the message type and its parameters. The PC verifies the bytes it received, not a re-serialised JSON, so field order and spacing can't change what was signed. A counter that isn't higher than the last one is refused, so a captured action can't be replayed.
+- The signature format is fixed in the protocol: 64 bytes, `r || s`, big-endian, low-`s` not required. The golden vectors hold public keys, messages and signatures, and both sides only **verify** them, because ECDSA signatures differ every time.
+- The phone's key is made with `.biometryCurrentSet`. If the user changes their enrolled faces, iOS invalidates the key and the device must be paired again. This is intended; the app says so.
+
+| Threat | Mitigation |
+| --- | --- |
+| Anything on the network connects and probes | Before authentication a connection gets 4 KiB frames, a 5-second handshake, 4 such connections at once, and is dropped after 3 failures, with the source blocked for 10 minutes. After authentication the limit is 1 MiB, as in `mcp/frame.rs` (`unauthenticated_frames_are_capped_at_4_kib`, `a_slow_handshake_is_dropped`) |
+| Someone photographs the pairing QR code | It is valid for 2 minutes and once; and the PC asks the user to allow the device by name and short code (`a_pairing_needs_allow_on_the_pc`, `a_pairing_token_works_once`, `a_pairing_token_expires`) |
+| A man in the middle | The phone pins the certificate's SHA-256 from the QR code and the challenge signs it (`a_different_certificate_fails_the_challenge`) |
+| A stolen phone | Face ID is needed for every action and to open a write window. The user can revoke the device on the PC, which ends its connection at once (`revoking_a_device_ends_its_connection`) |
+| A captured message is sent again | A counter that must rise, and a connection label inside the signature (`a_replayed_action_is_refused`, `a_signature_from_another_connection_is_refused`) |
+| A device gets more than it was given | Tiers are checked per message, from the stored device record, never from anything the phone says (`a_read_device_cannot_start_a_project`) |
+| A flood of messages | The same limiter as MCP: at most 20 messages a second per connection, 256 KiB per reply, and the connection ends after 5 minutes without traffic |
+| A malformed, oversized or unknown message | Capped frames and closed types. After authentication an unknown type gets `invalid_input` and the connection stays; before it, the connection ends (`an_unknown_type_before_auth_closes`, `an_unknown_type_after_auth_is_refused`) |
+| An administrator or SSH session is reached | They are not in any snapshot, event or output stream, and naming one gets the same answer as a session that doesn't exist (`administrator_and_ssh_sessions_are_not_visible_to_a_phone`) |
+| A secret is sent to the phone | Snapshots carry no environment values. Output goes through the same masking as MCP; its limits (3b) apply (`snapshots_hold_no_secret`) |
+| The phone's terminal view runs something on the phone | The app must not obey escape sequences that write the clipboard (OSC 52), open links without a tap, or answer queries with data; the protocol sends output as bytes and the phone's terminal turns these off. Checked by hand on the phone and written into the iShell tests |
+| The audit leaks a command | As in 3b, it holds time, device id, message type and verdict only. Typed input is never logged |
+| A device is added by editing `devices.json` | The file holds public keys only, so a planted entry lets in only whoever owns the matching private key, and that is the attacker's own phone. Writing the file takes the user's own account, which is out of scope (see the start of this file). The window has no file system access to it |
+
+**What the user sees on the PC.** A toast for every connection and every action, an entry for each device in Phone settings with its last connection, and one button to revoke each. Actions from the phone don't open the MCP approval dialog: the Face ID signature is the approval, and the toast and the log are the record.
+
+**Residual risk.**
+- Anyone on the same network can see that the port is open, and the PC's name and address from the certificate.
+- Terminal output on the phone is as sensitive as the terminal; the screen is not redacted (see the residual risks).
+- A phone that is unlocked, with Face ID satisfied by its owner, can start and stop projects. That is the point of the feature.
+- iOS closes the connection soon after the app goes to the background, so alerts only reach an open app until a push service exists (a later decision, not part of v1).
+
+**Dependencies to audit when added:** `tokio-rustls` (with `rustls`, already present through the updater), `rcgen`, `p256`, and a QR generator. Each goes through `cargo audit` and a look at what else it pulls in.
+
 ### 4. Credential Manager
 
 **Who's on the other side:** Windows, which protects the values with the user's logon.
