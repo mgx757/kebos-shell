@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Copy, RefreshCw, Unplug } from 'lucide-react';
+import { Copy, RefreshCw, Trash2, Unplug } from 'lucide-react';
 import { api, desktop, errorMessage } from '../api';
 import type { McpCall, Settings } from '../types';
 import { useWorkspace, workspace } from '../workspace';
@@ -137,6 +137,36 @@ export default function McpSettings() {
               {t('settings.mcp.copyCodex')}
             </button>
           </div>
+        </div>
+        <div className="settings-row settings-control settings-stacked">
+          <div>
+            <h3>{t('settings.mcp.rules')}</h3>
+            <p>{t('settings.mcp.rulesNote')}</p>
+          </div>
+          {settings.mcpRules.length === 0 ? (
+            <p className="mcp-rules-none">{t('settings.mcp.rulesNone')}</p>
+          ) : (
+            <ul className="mcp-rules" aria-label={t('settings.mcp.rules')}>
+              {settings.mcpRules.map((rule) => (
+                <li key={`${rule.folder}\n${rule.command}`}>
+                  <div>
+                    <code dir="ltr">{rule.command}</code>
+                    <small dir="ltr">{rule.folder}</small>
+                  </div>
+                  <IconButton
+                    label={t('settings.mcp.removeRule')}
+                    onClick={() =>
+                      save({
+                        mcpRules: settings.mcpRules.filter((r) => r !== rule),
+                      })
+                    }
+                  >
+                    <Trash2 size={14} />
+                  </IconButton>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
         <div className="settings-row settings-control settings-stacked">
           <div className="mcp-calls-head">

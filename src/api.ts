@@ -188,8 +188,16 @@ export const api = {
   gitCheckpointRestore: (directory: string, id: string, beforeLabel: string) =>
     call<Restored>('git_checkpoint_restore', { directory, id, beforeLabel }),
   mcpPendingApproval: () => call<McpPrompt | null>('mcp_pending_approval'),
-  answerMcpApproval: (id: number, allow: boolean) =>
-    call<boolean>('answer_mcp_approval', { id, allow }),
+  answerMcpApproval: (
+    id: number,
+    allow: boolean,
+    remember?: 'tenMinutes' | 'always',
+  ) =>
+    call<boolean>('answer_mcp_approval', {
+      id,
+      allow,
+      remember: remember ?? null,
+    }),
   mcpRecentCalls: () => call<McpCall[]>('mcp_recent_calls'),
   disconnectMcpAgents: () => call<void>('disconnect_mcp_agents'),
   mcpBridgePath: () => call<string>('mcp_bridge_path'),

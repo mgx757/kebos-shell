@@ -100,16 +100,22 @@ async fn mcp_pending_approval(
     .await
 }
 
-/// "Allow once" or "Deny". False when the request already timed out. On the
+/// "Deny", or allow once, for 10 minutes (`remember: "tenMinutes"`) or
+/// always (`"always"`). False when the request already timed out. On the
 /// blocking pool, never the main thread, which the approvals may be waiting for.
 #[tauri::command]
-async fn answer_mcp_approval(state: AppHandleState<'_>, id: u64, allow: bool) -> AppResult<bool> {
+async fn answer_mcp_approval(
+    state: AppHandleState<'_>,
+    id: u64,
+    allow: bool,
+    remember: Option<String>,
+) -> AppResult<bool> {
     blocking("answer_mcp_approval", state, move |s| {
         #[cfg(windows)]
-        return Ok(s.mcp_answer(id, allow));
+        return Ok(s.mcp_answer(id, allow, remember.as_deref()));
         #[cfg(not(windows))]
         {
-            let _ = (s, id, allow);
+            let _ = (s, id, allow, remember);
             Ok(false)
         }
     })

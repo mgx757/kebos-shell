@@ -3,6 +3,11 @@
 //! and so is the agent closing its pipe, turning actions off or "Disconnect
 //! agents". After a denial or a timeout the agent must wait (see [`PAUSES`])
 //! before it may ask again.
+//!
+//! The user can also allow more than once: the same action of the same agent
+//! on the same tab, project or port for [`GRANT_FOR`] (until the agent
+//! disconnects or actions are turned off), or one exact command in one
+//! folder for good ([`Rule`], kept in the settings and listed there).
 use parking_lot::{Condvar, Mutex, MutexGuard};
 use serde::Serialize;
 use std::{
@@ -26,6 +31,51 @@ pub const PAUSES: [Duration; 3] = [
 ];
 /// Denials or timeouts in a row after which the agent's connection is closed.
 pub const STRIKES_OUT: u32 = 3;
+/// How long "Allow for 10 minutes" lasts.
+pub const GRANT_FOR: Duration = Duration::from_secs(600);
+
+/// A command the user always allows in one folder.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rule {
+    pub command: String,
+    pub folder: String,
+}
+
+/// Folders compare without case and trailing separators, as Windows does.
+fn same_folder(a: &str, b: &str) -> bool {
+    let trim = |s: &str| s.trim_end_matches(['\\', '/']).to_lowercase();
+    trim(a) == trim(b)
+}
+
+impl Rule {
+    /// Whether this rule allows `request` without asking.
+    pub fn allows(&self, request: &Request) -> bool {
+        request.tool == "run_command"
+            && request.detail == self.command
+            && request
+                .folder
+                .as_deref()
+                .is_some_and(|f| same_folder(f, &self.folder))
+    }
+}
+
+/// How the user allowed a request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Remember {
+    Once,
+    /// The same action, agent and target for [`GRANT_FOR`].
+    TenMinutes,
+    /// This exact command in this folder, for good.
+    Always,
+}
+
+struct Grant {
+    agent: u32,
+    tool: String,
+    scope: String,
+    until: Instant,
+}
 
 /// What the dialog shows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -41,6 +91,8 @@ pub struct Prompt {
     pub detail: String,
     /// Unix milliseconds by which the request is denied.
     pub deadline: u64,
+    /// The folder a command would run in, when "Always allow" is offered.
+    pub folder: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,7 +115,7 @@ pub enum Decision {
 pub type Show = Box<dyn Fn(Option<&Prompt>) + Send + Sync>;
 
 /// What an agent asks to do.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Request {
     /// The process ID of the agent's bridge.
     pub agent: u32,
@@ -71,6 +123,10 @@ pub struct Request {
     pub tool: String,
     pub target: String,
     pub detail: String,
+    /// What a 10-minute grant covers: a session id, a project or a port.
+    pub scope: String,
+    /// The local folder a command runs in; "Always allow" needs one.
+    pub folder: Option<String>,
 }
 
 #[derive(Default)]
@@ -89,6 +145,10 @@ struct State {
     gone: HashSet<u32>,
     /// The pipe is closing: anything asked now is cancelled at once.
     closed: bool,
+    /// The request behind the prompt on screen, for the grant it may leave.
+    shown: Option<Request>,
+    grants: Vec<Grant>,
+    rules: Vec<Rule>,
 }
 
 struct Strikes {
@@ -168,6 +228,18 @@ impl Approvals {
         if state.closed || state.gone.contains(&agent) {
             return Decision::Cancelled;
         }
+        // Allowed before, for a while or for good: not asked again.
+        let now = Instant::now();
+        state.grants.retain(|g| g.until > now);
+        let granted = state
+            .grants
+            .iter()
+            .any(|g| g.agent == agent && g.tool == request.tool && g.scope == request.scope)
+            || state.rules.iter().any(|r| r.allows(&request));
+        if granted {
+            state.strikes.remove(&agent);
+            return Decision::Allowed;
+        }
         if let Some(strikes) = state.strikes.get(&agent) {
             let left = strikes.until.saturating_duration_since(Instant::now());
             if !left.is_zero() {
@@ -219,14 +291,17 @@ impl Approvals {
             let mine = state.open.as_ref().is_some_and(|(p, _)| p.id == id);
             if !mine && state.open.is_none() && state.queue.front() == Some(&id) {
                 if let Some(waiting) = state.waiting.remove(&id) {
+                    let always = waiting.tool == "run_command" && waiting.folder.is_some();
                     let prompt = Prompt {
                         id,
-                        tab: waiting.tab,
-                        tool: waiting.tool,
-                        target: waiting.target,
-                        detail: waiting.detail,
+                        tab: waiting.tab.clone(),
+                        tool: waiting.tool.clone(),
+                        target: waiting.target.clone(),
+                        detail: waiting.detail.clone(),
                         deadline: unix_millis_after(self.answer_wait),
+                        folder: if always { waiting.folder.clone() } else { None },
                     };
+                    state.shown = Some(waiting);
                     self.tell(Some(&prompt));
                     state.open = Some((prompt, Instant::now()));
                 }
@@ -241,6 +316,7 @@ impl Approvals {
                 state.waiting.remove(&id);
                 if mine {
                     state.open = None;
+                    state.shown = None;
                     self.tell(None);
                 }
                 self.changed.notify_all();
@@ -256,6 +332,7 @@ impl Approvals {
     pub fn cancel_agent(&self, agent: u32) {
         let mut state = self.state.lock();
         state.gone.insert(agent);
+        state.grants.retain(|g| g.agent != agent);
         let ids: Vec<u64> = state
             .owners
             .iter()
@@ -289,18 +366,67 @@ impl Approvals {
         state.waiting.remove(&id);
         if state.open.as_ref().is_some_and(|(p, _)| p.id == id) {
             state.open = None;
+            state.shown = None;
             self.tell(None);
         }
         state.answers.insert(id, Decision::Cancelled);
     }
 
+    /// The rules the settings keep.
+    pub fn set_rules(&self, rules: Vec<Rule>) {
+        self.state.lock().rules = rules;
+    }
+
     /// The user's answer to the prompt on screen. An answer to anything else
-    /// (a prompt that already timed out) is ignored.
-    pub fn answer(&self, id: u64, allow: bool) -> bool {
+    /// (a prompt that already timed out) is ignored. Allowed with
+    /// [`Remember::Always`], it returns the rule for the settings to keep.
+    pub fn answer_remembering(
+        &self,
+        id: u64,
+        allow: bool,
+        remember: Remember,
+    ) -> (bool, Option<Rule>) {
         let mut state = self.state.lock();
         if !state.open.as_ref().is_some_and(|(p, _)| p.id == id) {
-            return false;
+            return (false, None);
         }
+        let mut rule = None;
+        if let (true, Some(request)) = (allow, state.shown.take()) {
+            match remember {
+                Remember::Once => {}
+                Remember::TenMinutes => state.grants.push(Grant {
+                    agent: request.agent,
+                    tool: request.tool.clone(),
+                    scope: request.scope.clone(),
+                    until: Instant::now() + GRANT_FOR,
+                }),
+                Remember::Always => {
+                    if let (true, Some(folder)) =
+                        (request.tool == "run_command", request.folder.clone())
+                    {
+                        let new = Rule {
+                            command: request.detail.clone(),
+                            folder,
+                        };
+                        if !state.rules.contains(&new) {
+                            state.rules.push(new.clone());
+                        }
+                        rule = Some(new);
+                    }
+                }
+            }
+        }
+        (self.close_answered(&mut state, id, allow), rule)
+    }
+
+    /// The user's answer, allowing once.
+    #[cfg(test)]
+    pub fn answer(&self, id: u64, allow: bool) -> bool {
+        self.answer_remembering(id, allow, Remember::Once).0
+    }
+
+    fn close_answered(&self, state: &mut MutexGuard<'_, State>, id: u64, allow: bool) -> bool {
+        state.shown = None;
         state.open = None;
         state.queue.retain(|q| *q != id);
         let decision = if allow {
@@ -327,11 +453,13 @@ impl Approvals {
     pub fn cancel_all(&self) {
         let mut state = self.state.lock();
         state.closed = true;
+        state.grants.clear();
         let ids: Vec<u64> = state.queue.drain(..).collect();
         for id in ids {
             state.answers.insert(id, Decision::Cancelled);
         }
         state.waiting.clear();
+        state.shown = None;
         if state.open.take().is_some() {
             self.tell(None);
         }
@@ -370,7 +498,14 @@ mod tests {
             tool: tool.into(),
             target: "target".into(),
             detail: detail.into(),
+            ..Default::default()
         }
+    }
+
+    /// The id of the prompt on screen, once one is.
+    fn wait_for_prompt(approvals: &Approvals) -> u64 {
+        wait_for(|| approvals.current().is_some());
+        approvals.current().map(|p| p.id).unwrap_or_default()
     }
 
     fn wait_for(what: impl Fn() -> bool) {
@@ -619,5 +754,118 @@ mod tests {
     fn the_real_pauses_are_ten_seconds_thirty_seconds_and_two_minutes() {
         assert_eq!(PAUSES.map(|p| p.as_secs()), [10, 30, 120]);
         assert_eq!(STRIKES_OUT, 3);
+    }
+
+    #[test]
+    fn ten_minutes_allows_the_same_action_on_the_same_target_without_asking() {
+        let (approvals, shown) = approvals(5000);
+        let ask = |approvals: &Arc<Approvals>, scope: &str, tool: &str| {
+            let approvals = approvals.clone();
+            let request = Request {
+                agent: 9,
+                tool: tool.into(),
+                detail: "npm test".into(),
+                scope: scope.into(),
+                ..Default::default()
+            };
+            std::thread::spawn(move || approvals.ask(request))
+        };
+        let first = ask(&approvals, "tab-1", "run_command");
+        let id = wait_for_prompt(&approvals);
+        let (open, rule) = approvals.answer_remembering(id, true, Remember::TenMinutes);
+        assert!(open && rule.is_none());
+        assert_eq!(first.join().unwrap(), Decision::Allowed);
+        let before = shown.lock().len();
+        // Same agent, tool and tab: allowed at once, nothing shown.
+        assert_eq!(
+            ask(&approvals, "tab-1", "run_command").join().unwrap(),
+            Decision::Allowed
+        );
+        assert_eq!(shown.lock().len(), before);
+        // Another tab or another tool is asked again.
+        let other = ask(&approvals, "tab-2", "run_command");
+        let id = wait_for_prompt(&approvals);
+        approvals.answer(id, false);
+        assert_eq!(other.join().unwrap(), Decision::Denied);
+        // Disconnecting ends the grant.
+        approvals.cancel_all();
+        approvals.reopen();
+        let again = ask(&approvals, "tab-1", "run_command");
+        let id = wait_for_prompt(&approvals);
+        approvals.answer(id, false);
+        assert_eq!(again.join().unwrap(), Decision::Denied);
+    }
+
+    #[test]
+    fn always_keeps_an_exact_command_in_its_folder() {
+        let (approvals, _shown) = approvals(5000);
+        let ask = |approvals: &Arc<Approvals>, command: &str, folder: &str| {
+            let approvals = approvals.clone();
+            let request = Request {
+                agent: 4,
+                tool: "run_command".into(),
+                detail: command.into(),
+                scope: "tab".into(),
+                folder: Some(folder.into()),
+                ..Default::default()
+            };
+            std::thread::spawn(move || approvals.ask(request))
+        };
+        let first = ask(&approvals, "npm test", r"C:\app");
+        let id = wait_for_prompt(&approvals);
+        assert_eq!(
+            approvals.current().unwrap().folder.as_deref(),
+            Some(r"C:\app")
+        );
+        let (_, rule) = approvals.answer_remembering(id, true, Remember::Always);
+        assert_eq!(
+            rule,
+            Some(Rule {
+                command: "npm test".into(),
+                folder: r"C:\app".into()
+            })
+        );
+        assert_eq!(first.join().unwrap(), Decision::Allowed);
+        // The same command in the same folder, written differently: allowed.
+        assert_eq!(
+            ask(&approvals, "npm test", r"c:\APP\").join().unwrap(),
+            Decision::Allowed
+        );
+        // Anything else is asked.
+        for (command, folder) in [("npm test ", r"C:\app"), ("npm test", r"C:\other")] {
+            let other = ask(&approvals, command, folder);
+            let id = wait_for_prompt(&approvals);
+            approvals.answer(id, false);
+            assert_eq!(other.join().unwrap(), Decision::Denied);
+            approvals.reopen();
+        }
+        // Rules from the settings replace these.
+        approvals.set_rules(Vec::new());
+        let gone = ask(&approvals, "npm test", r"C:\app");
+        let id = wait_for_prompt(&approvals);
+        approvals.answer(id, false);
+        assert_eq!(gone.join().unwrap(), Decision::Denied);
+    }
+
+    #[test]
+    fn always_is_only_kept_for_commands_with_a_folder() {
+        let (approvals, _shown) = approvals(5000);
+        let waiting = {
+            let approvals = approvals.clone();
+            std::thread::spawn(move || {
+                approvals.ask(Request {
+                    agent: 2,
+                    tool: "free_port".into(),
+                    detail: "3000".into(),
+                    scope: "3000".into(),
+                    ..Default::default()
+                })
+            })
+        };
+        let id = wait_for_prompt(&approvals);
+        assert_eq!(approvals.current().unwrap().folder, None);
+        let (_, rule) = approvals.answer_remembering(id, true, Remember::Always);
+        assert_eq!(rule, None);
+        assert_eq!(waiting.join().unwrap(), Decision::Allowed);
     }
 }

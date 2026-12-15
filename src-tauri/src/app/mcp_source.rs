@@ -26,9 +26,32 @@ impl AppState {
         self.mcp_approvals.current()
     }
 
-    /// The user's answer. False when that request is no longer open.
-    pub fn mcp_answer(&self, id: u64, allow: bool) -> bool {
-        self.mcp_approvals.answer(id, allow)
+    /// The user's answer: deny, allow once, for 10 minutes, or always (that
+    /// command in that folder, kept in the settings). False when that request
+    /// is no longer open.
+    pub fn mcp_answer(&self, id: u64, allow: bool, remember: Option<&str>) -> bool {
+        use crate::mcp::approval::Remember;
+        let remember = match remember {
+            Some("tenMinutes") => Remember::TenMinutes,
+            Some("always") => Remember::Always,
+            _ => Remember::Once,
+        };
+        let (open, rule) = self.mcp_approvals.answer_remembering(id, allow, remember);
+        if let Some(rule) = rule {
+            let mut settings = self.get_settings();
+            if !settings.mcp_rules.contains(&rule)
+                && settings.mcp_rules.len() < crate::settings::MAX_MCP_RULES
+            {
+                settings.mcp_rules.push(rule);
+                if let Err(error) = self.save_settings(settings) {
+                    tracing::warn!(
+                        "could not keep the always-allowed command: {}",
+                        error.message
+                    );
+                }
+            }
+        }
+        open
     }
 
     /// The last calls, newest first.

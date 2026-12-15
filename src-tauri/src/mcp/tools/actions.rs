@@ -96,6 +96,21 @@ pub fn command_problem(command: &str) -> Option<&'static str> {
 }
 
 /// Asks the user and turns anything but "Allow once" into the agent's answer.
+/// What a 10-minute grant covers, and the folder an "Always" rule keeps.
+struct Scope {
+    key: String,
+    folder: Option<String>,
+}
+
+impl Scope {
+    fn of(key: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            folder: None,
+        }
+    }
+}
+
 fn approve(
     source: &dyn Source,
     agent: u32,
@@ -103,6 +118,7 @@ fn approve(
     target: String,
     detail: String,
     session: Option<&str>,
+    scope: Scope,
 ) -> Result<(), (Outcome, Verdict)> {
     let request = Request {
         agent,
@@ -110,6 +126,8 @@ fn approve(
         tool: tool.into(),
         target,
         detail,
+        scope: scope.key,
+        folder: scope.folder,
     };
     let message = match source.ask(request) {
         // Actions turned off while the dialog was open win over the answer.
@@ -168,6 +186,7 @@ fn checkpoint(source: &dyn Source, agent: u32, args: &Value) -> (Outcome, Verdic
         folder.clone(),
         shown.to_owned(),
         Some(id),
+        Scope::of(format!("session:{id}")),
     ) {
         return answer;
     }
@@ -262,8 +281,22 @@ fn run_command(source: &dyn Source, agent: u32, args: &Value) -> (Outcome, Verdi
     if let Some(problem) = session_problem(source, id) {
         return refused(problem, None);
     }
-    let tab = find(source, id).map_or_else(String::new, |view| view.info.name);
-    if let Err(answer) = approve(source, agent, "run_command", tab, command.into(), Some(id)) {
+    let view = find(source, id);
+    let folder = view.as_ref().and_then(super::local_folder);
+    let tab = view.map_or_else(String::new, |view| view.info.name);
+    let scope = Scope {
+        key: format!("session:{id}"),
+        folder,
+    };
+    if let Err(answer) = approve(
+        source,
+        agent,
+        "run_command",
+        tab,
+        command.into(),
+        Some(id),
+        scope,
+    ) {
         return answer;
     }
     // The user took a while: the shell may have started something meanwhile.
@@ -328,7 +361,16 @@ fn project(source: &dyn Source, agent: u32, args: &Value, start: bool) -> (Outco
     } else {
         format!("Stop {}", project.name)
     };
-    if let Err(answer) = approve(source, agent, tool, project.name.clone(), detail, None) {
+    let scope = Scope::of(format!("project:{}", project.id));
+    if let Err(answer) = approve(
+        source,
+        agent,
+        tool,
+        project.name.clone(),
+        detail,
+        None,
+        scope,
+    ) {
         return answer;
     }
     if running(source) == start {
@@ -386,6 +428,7 @@ fn free_port(source: &dyn Source, agent: u32, args: &Value) -> (Outcome, Verdict
         format!("Port {port}"),
         detail,
         None,
+        Scope::of(format!("port:{port}")),
     ) {
         return answer;
     }
