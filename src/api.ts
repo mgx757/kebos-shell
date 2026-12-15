@@ -38,6 +38,7 @@ import type {
   Notice,
   Host,
   HostCheck,
+  SftpListing,
   HostInput,
   ConfigImport,
   ImportedHost,
@@ -94,6 +95,12 @@ export const api = {
   addHost: (host: HostInput) => call<Host[]>('add_host', { host }),
   updateHost: (host: Host) => call<Host[]>('update_host', { host }),
   sshCheckHost: (id: string) => call<HostCheck>('ssh_check_host', { id }),
+  sftpList: (id: string, path: string) =>
+    call<SftpListing>('sftp_list', { id, path }),
+  sftpDownload: (id: string, remote: string, local: string) =>
+    call<void>('sftp_download', { id, remote, local }),
+  sftpUpload: (id: string, local: string, remoteFolder: string) =>
+    call<void>('sftp_upload', { id, local, remoteFolder }),
   sshTrustHost: (id: string, keyType: string, key: string) =>
     call<void>('ssh_trust_host', { id, keyType, key }),
   sshGenerateKey: (id: string) => call<string>('ssh_generate_key', { id }),
@@ -340,6 +347,15 @@ export function onMcpApproval(handler: (prompt: McpPrompt | null) => void) {
   if (!desktop) return () => {};
   const stop = listen<McpPrompt | null>('mcp-approval', ({ payload }) =>
     handler(payload),
+  );
+  return () => void stop.then((unlisten) => unlisten());
+}
+
+/** Files dropped on the window, as paths. Returns the unsubscribe function. */
+export function onFilesDropped(handler: (paths: string[]) => void) {
+  if (!desktop) return () => {};
+  const stop = listen<{ paths: string[] }>('tauri://drag-drop', ({ payload }) =>
+    handler(payload.paths ?? []),
   );
   return () => void stop.then((unlisten) => unlisten());
 }

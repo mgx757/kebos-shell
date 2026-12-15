@@ -377,6 +377,22 @@ export interface Settings {
   mcpRules: McpRule[];
 }
 /** An agent's action waiting for the user, from `mcp-approval`. */
+/** A file or folder on an SSH host (`sftp.rs`). */
+export interface SftpEntry {
+  name: string;
+  folder: boolean;
+  link: boolean;
+  size: number;
+  modified: string;
+  permissions: string;
+}
+
+export interface SftpListing {
+  path: string;
+  entries: SftpEntry[];
+  more: number;
+}
+
 /** A key an SSH host offers (`ssh_trust.rs`). */
 export interface HostKey {
   keyType: string;
