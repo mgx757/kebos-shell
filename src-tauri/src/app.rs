@@ -164,6 +164,9 @@ impl AppState {
         });
         #[cfg(windows)]
         state.mcp.set_enabled(state.get_settings().mcp_enabled);
+        state
+            .mcp_approvals
+            .set_rules(state.get_settings().mcp_rules);
         supervisor.attach_host(Arc::new(AppHost(Arc::downgrade(&state))));
         let alerts = state.alerts.clone();
         let engine = Arc::downgrade(&state.engine);
@@ -243,6 +246,8 @@ impl AppState {
                 self.mcp_approvals.reopen();
             }
             self.mcp.set_enabled(saved.mcp_enabled);
+            // Rules removed in Settings stop allowing at once.
+            self.mcp_approvals.set_rules(saved.mcp_rules.clone());
         }
         #[cfg(windows)]
         if let Some(host) = self.host.lock().as_ref().filter(|h| h.alive()) {

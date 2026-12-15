@@ -50,7 +50,9 @@ use std::{
 /// Version 24 turned `ctrlCopyPaste` off by default and for older files, so
 /// Ctrl+C and Ctrl+V reach the shell; copy and paste are on the right-click
 /// menu. It can still be turned on.
-pub const SCHEMA_VERSION: u32 = 24;
+/// Version 25 added `mcpRules`: commands the user always allows an agent to
+/// run in one folder. Older files load with none.
+pub const SCHEMA_VERSION: u32 = 25;
 
 /// Most changed shortcuts a file may hold, and the longest id or key text.
 const MAX_KEYBINDINGS: usize = 64;
@@ -211,6 +213,10 @@ pub struct Settings {
     /// port, each time with the user's approval. Off by default.
     #[serde(default)]
     pub mcp_actions: bool,
+    /// Commands an agent may run in a folder without asking ("Always allow"
+    /// in the approval dialog). Removed one by one in Settings.
+    #[serde(default)]
+    pub mcp_rules: Vec<crate::mcp::approval::Rule>,
 }
 
 fn vscode() -> String {
@@ -266,6 +272,7 @@ impl Default for Settings {
             mcp_enabled: false,
             mcp_read_ssh: false,
             mcp_actions: false,
+            mcp_rules: Vec::new(),
         }
     }
 }
@@ -278,6 +285,9 @@ struct SettingsFile {
 }
 
 /// Everything but whether the default directory exists right now.
+/// The most "Always allow" rules kept.
+pub const MAX_MCP_RULES: usize = 50;
+
 fn validate_values(settings: &Settings) -> AppResult<()> {
     if !FONT_SIZE.contains(&settings.font_size) {
         return Err(AppError::invalid("Font size must be between 10 and 24."));
@@ -289,6 +299,21 @@ fn validate_values(settings: &Settings) -> AppResult<()> {
     }
     if let Some(scheme) = &settings.custom_scheme {
         validate_scheme(scheme)?;
+    }
+    if settings.mcp_rules.len() > MAX_MCP_RULES {
+        return Err(AppError::invalid(
+            "At most 50 always-allowed agent commands.",
+        ));
+    }
+    for rule in &settings.mcp_rules {
+        let bad = |t: &str, max: usize| {
+            t.trim().is_empty() || t.chars().count() > max || t.chars().any(char::is_control)
+        };
+        if bad(&rule.command, 2000) || bad(&rule.folder, 1024) {
+            return Err(AppError::invalid(
+                "An always-allowed agent command is not valid.",
+            ));
+        }
     }
     if !["vscode", "custom", "system"].contains(&settings.open_files_with.as_str()) {
         return Err(AppError::invalid("Unknown way to open files."));
@@ -522,7 +547,8 @@ mod tests {
                 "showGitBranch": true,
                 "mcpEnabled": false,
                 "mcpReadSsh": false,
-                "mcpActions": false
+                "mcpActions": false,
+                "mcpRules": []
             })
         );
         assert!(!file.exists());
@@ -741,6 +767,55 @@ mod tests {
             .unwrap()
             .contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_24_file_loads_with_no_always_allowed_commands_and_keeps_new_ones() {
+        let root = folder();
+        let path = root.join("settings.json");
+        let old = r#"{"schemaVersion":24,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"mcpActions":true}}"#;
+        fs::write(&path, old).unwrap();
+        let mut store = SettingsStore::open(path.clone());
+        assert!(store.load_error.is_none());
+        let s = store.settings.clone();
+        assert!(s.mcp_rules.is_empty());
+        assert!(s.mcp_actions, "other choices are kept");
+        let rule = crate::mcp::approval::Rule {
+            command: "npm test".into(),
+            folder: r"C:\app".into(),
+        };
+        store
+            .save(Settings {
+                mcp_rules: vec![rule.clone()],
+                ..s
+            })
+            .unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
+        assert_eq!(SettingsStore::open(path).settings.mcp_rules, vec![rule]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn always_allowed_commands_are_checked() {
+        let rule = |command: &str, folder: &str| crate::mcp::approval::Rule {
+            command: command.into(),
+            folder: folder.into(),
+        };
+        let with = |rules| Settings {
+            mcp_rules: rules,
+            ..Settings::default()
+        };
+        assert!(validate(&with(vec![rule("npm test", r"C:\a")])).is_ok());
+        for bad in [
+            rule("", r"C:\a"),
+            rule("x", ""),
+            rule("a\nb", r"C:\a"),
+            rule(&"x".repeat(2001), r"C:\a"),
+        ] {
+            assert!(validate(&with(vec![bad])).is_err());
+        }
+        assert!(validate(&with(vec![rule("x", r"C:\a"); MAX_MCP_RULES + 1])).is_err());
     }
 
     #[test]

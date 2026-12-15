@@ -56,9 +56,9 @@ function ApprovalDialog({
       window.clearInterval(tick);
     };
   }, []);
-  function answer(allow: boolean) {
+  function answer(allow: boolean, remember?: 'tenMinutes' | 'always') {
     done();
-    api.answerMcpApproval(prompt.id, allow).then(
+    api.answerMcpApproval(prompt.id, allow, remember).then(
       (taken) => {
         if (!taken) workspace.notify(t('mcp.approval.expired'), true);
       },
@@ -89,6 +89,12 @@ function ApprovalDialog({
           <dd>{t(`mcp.tools.${prompt.tool}`)}</dd>
           <dt>{t('mcp.approval.target')}</dt>
           <dd dir="auto">{prompt.target}</dd>
+          {prompt.folder ? (
+            <>
+              <dt>{t('mcp.approval.folder')}</dt>
+              <dd dir="ltr">{prompt.folder}</dd>
+            </>
+          ) : null}
         </dl>
         <pre
           className="mcp-detail"
@@ -112,6 +118,32 @@ function ApprovalDialog({
           >
             {t('mcp.approval.deny')}
           </button>
+          <button
+            type="button"
+            data-allow="true"
+            className="button button-secondary"
+            aria-disabled={!armed}
+            title={t('mcp.approval.allowTenMinutesNote')}
+            onClick={() => {
+              if (armed) answer(true, 'tenMinutes');
+            }}
+          >
+            {t('mcp.approval.allowTenMinutes')}
+          </button>
+          {prompt.folder ? (
+            <button
+              type="button"
+              data-allow="true"
+              className="button button-secondary"
+              aria-disabled={!armed}
+              title={t('mcp.approval.allowAlwaysNote')}
+              onClick={() => {
+                if (armed) answer(true, 'always');
+              }}
+            >
+              {t('mcp.approval.allowAlways')}
+            </button>
+          ) : null}
           <button
             type="button"
             data-allow="true"

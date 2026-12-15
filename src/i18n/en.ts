@@ -746,6 +746,11 @@ export const en = {
       copyClaudeCmd: 'Copy setup command for Claude Code (cmd)',
       copyCodex: 'Copy setup for Codex',
       copied: 'Copied.',
+      rules: 'Always-allowed commands',
+      rulesNote:
+        'Commands an agent may run in a folder without asking, added with "Always allow here". Each one must match exactly.',
+      rulesNone: 'None yet.',
+      removeRule: 'Remove this command',
       recent: 'Recent calls',
       recentNote:
         'The last 50 calls since OLUZA Shell started: time, tool, session and whether it was allowed. Never the commands or output.',
@@ -1150,6 +1155,13 @@ export const en = {
       countdown: 'Denied automatically in {seconds} s.',
       deny: 'Deny',
       allowOnce: 'Allow once',
+      allowTenMinutes: 'Allow for 10 minutes',
+      allowTenMinutesNote:
+        'This agent may do the same kind of action on the same tab, project or port for 10 minutes without asking, until it disconnects or actions are turned off.',
+      allowAlways: 'Always allow here',
+      allowAlwaysNote:
+        'Any agent may run exactly this command in this folder without asking. Remove it in Settings > AI agents (MCP).',
+      folder: 'Folder',
       expired: 'That request had already timed out, so it was denied.',
     },
   },

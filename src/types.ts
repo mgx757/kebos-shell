@@ -373,8 +373,16 @@ export interface Settings {
   mcpReadSsh: boolean;
   /** Agents may ask to take actions, each needing the user's approval. */
   mcpActions: boolean;
+  /** Commands an agent may run in a folder without asking. */
+  mcpRules: McpRule[];
 }
 /** An agent's action waiting for the user, from `mcp-approval`. */
+/** A command the user always allows an agent to run in one folder. */
+export interface McpRule {
+  command: string;
+  folder: string;
+}
+
 export interface McpPrompt {
   id: number;
   /** The tab the agent runs in; null when it runs outside OLUZA Shell. */
@@ -387,6 +395,8 @@ export interface McpPrompt {
     | 'create_checkpoint';
   /** The tab, project or port the action works on. */
   target: string;
+  /** The folder a command would run in, when "Always allow" is offered. */
+  folder: string | null;
   /** The exact command, or what the action does. */
   detail: string;
   /** Unix milliseconds by which it is denied. */
@@ -439,6 +449,7 @@ export const defaultSettings: Settings = {
   mcpEnabled: false,
   mcpReadSsh: false,
   mcpActions: false,
+  mcpRules: [],
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */
