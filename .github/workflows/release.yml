@@ -4,7 +4,7 @@ name: Release
 # needs the signing key. Runs only when started by hand (Actions > Release >
 # Run workflow), for the version in package.json.
 #
-# Repository secrets it needs:
+# Secrets it needs (store them in the `release` environment):
 #   TAURI_SIGNING_PRIVATE_KEY           the updater key file's contents
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
 #   RELEASES_TOKEN                      a fine-grained token with Contents:
@@ -27,6 +27,11 @@ concurrency:
 
 jobs:
   release:
+    # A copy of this file on another branch could be edited to print the key, so
+    # this check is only a guard against mistakes. The real protection is the
+    # `release` environment: set "Deployment branches" to main only, add a required
+    # reviewer, and keep the three secrets there, not in the repository's secrets.
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     environment: release
     # Only the last step needs write access: it pushes the version tag.
@@ -44,9 +49,8 @@ jobs:
         with:
           components: clippy, rustfmt
           targets: x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: src-tauri
+      # No build cache here: CI writes the same cache on every push, and this job
+      # builds with the signing key in its environment.
       - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
         with:
           tool: cargo-audit@0.23.0
