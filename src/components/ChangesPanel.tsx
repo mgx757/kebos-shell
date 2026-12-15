@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, History, RefreshCw, Save, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  FileDiff as FileDiffIcon,
+  History,
+  RefreshCw,
+  Save,
+  X,
+} from 'lucide-react';
 import { api } from '../api';
 import { currentLanguage, t } from '../i18n';
 import type {
@@ -210,22 +217,24 @@ function Checkpoints({
   );
 }
 
+export interface RepoChanges {
+  changes: Changes | null;
+  directory: string | null;
+  remote: boolean;
+  refresh: () => Promise<void>;
+}
+
 /**
- * Files changed in the active tab's repository, over the top right of the
- * terminal. Read from git, so it shows the work of any agent or command.
+ * The changes of the active tab's repository, read every few seconds while
+ * the terminal is in view and when a command ends: the panel opens by itself
+ * when there are some, so they are read even while it is closed.
  */
-export default function ChangesPanel({
-  session,
-  onHide,
-}: {
-  session: Session | null;
-  onHide: () => void;
-}) {
+export function useRepoChanges(
+  session: Session | null,
+  active: boolean,
+): RepoChanges {
   const { commandStates } = useWorkspace();
   const [changes, setChanges] = useState<Changes | null>(null);
-  const [open, setOpen] = useState<ChangedFile | null>(null);
-  const [diff, setDiff] = useState<FileDiff | null | 'loading'>(null);
-  const [history, setHistory] = useState(false);
   const reading = useRef(false);
   const remote = session ? isSsh(session.shell) || isWsl(session.shell) : false;
   const directory = session ? (session.cwd ?? session.directory) : null;
@@ -243,19 +252,83 @@ export default function ChangesPanel({
     }
   }, [directory, remote]);
 
-  // A new folder starts from the list.
-  useEffect(() => {
-    setChanges(null);
-    setOpen(null);
-  }, [directory]);
+  // A new folder starts empty.
+  useEffect(() => setChanges(null), [directory]);
 
   useEffect(() => {
+    if (!active) return;
     void refresh();
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void refresh();
     }, CHANGES_EVERY_MS);
     return () => window.clearInterval(timer);
-  }, [refresh, command]);
+  }, [refresh, command, active]);
+
+  return { changes, directory, remote, refresh };
+}
+
+/** What the changed files are now: the panel opens again when it differs
+ * from what was dismissed. Empty when there are none. */
+export function changesKey(changes: Changes | null): string {
+  if (changes?.kind !== 'repo' || changes.files.length === 0) return '';
+  return `${changes.root}\n${changes.files
+    .map((f) => `${f.status}:${f.path}:${f.added ?? ''}:${f.removed ?? ''}`)
+    .join('\n')}`;
+}
+
+/** The title-bar button: how many files changed, and opens the panel. */
+export function ChangesButton({
+  changes,
+  shown,
+  onClick,
+}: {
+  changes: Changes | null;
+  shown: boolean;
+  onClick: () => void;
+}) {
+  const count =
+    changes?.kind === 'repo' ? changes.files.length + changes.more : 0;
+  return (
+    <button
+      type="button"
+      className={`title-pill ${shown ? 'pressed' : ''} ${count ? 'has-count' : ''}`}
+      aria-pressed={shown}
+      aria-label={shown ? t('changes.hide') : t('changes.show')}
+      title={
+        count
+          ? `${t('changes.title')} · ${t('changes.files', { count })}`
+          : shown
+            ? t('changes.hide')
+            : t('changes.show')
+      }
+      onClick={onClick}
+    >
+      <FileDiffIcon size={15} strokeWidth={1.8} />
+      {count ? <span className="title-pill-count">{count}</span> : null}
+    </button>
+  );
+}
+
+/**
+ * Files changed in the active tab's repository, over the top right of the
+ * terminal. Read from git, so it shows the work of any agent or command.
+ */
+export default function ChangesPanel({
+  session,
+  repo,
+  onHide,
+}: {
+  session: Session | null;
+  repo: RepoChanges;
+  onHide: () => void;
+}) {
+  const { changes, directory, remote, refresh } = repo;
+  const [open, setOpen] = useState<ChangedFile | null>(null);
+  const [diff, setDiff] = useState<FileDiff | null | 'loading'>(null);
+  const [history, setHistory] = useState(false);
+
+  // A new folder starts from the list.
+  useEffect(() => setOpen(null), [directory]);
 
   // The open file's diff follows the list.
   useEffect(() => {
@@ -339,7 +412,7 @@ export default function ChangesPanel({
     );
   }
 
-  const repo = changes?.kind === 'repo' ? changes : null;
+  const listed = changes?.kind === 'repo' ? changes : null;
   return (
     <aside className="changes-panel" aria-label={t('changes.title')}>
       <header className="changes-head">
@@ -356,19 +429,19 @@ export default function ChangesPanel({
           ) : (
             <>
               <strong>{t('changes.title')}</strong>
-              {repo ? (
+              {listed ? (
                 <small>
-                  <bdi dir="ltr">{repo.branch}</bdi>
+                  <bdi dir="ltr">{listed.branch}</bdi>
                   {' · '}
                   {t('changes.files', {
-                    count: repo.files.length + repo.more,
+                    count: listed.files.length + listed.more,
                   })}
                 </small>
               ) : null}
             </>
           )}
         </div>
-        {repo ? (
+        {listed ? (
           <IconButton
             className={history ? 'pressed' : ''}
             label={history ? t('changes.title') : t('checkpoints.title')}
