@@ -46,6 +46,7 @@ import ChangesPanel, {
   useRepoChanges,
 } from './components/ChangesPanel';
 import AgentsMenu from './components/AgentsMenu';
+import HostKeyDialog from './components/HostKeyDialog';
 import McpApproval from './components/McpApproval';
 import TerminalView from './components/TerminalView';
 import {
@@ -694,6 +695,7 @@ export default function App() {
       <StopPortDialog />
       <FreePortDialog />
       <McpApproval />
+      <HostKeyDialog />
       {state.pinChoice ? (
         <Modal
           title={t('pinned.busyTitle')}

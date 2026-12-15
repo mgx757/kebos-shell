@@ -37,6 +37,7 @@ import type {
   StopPlan,
   Notice,
   Host,
+  HostCheck,
   HostInput,
   ConfigImport,
   ImportedHost,
@@ -92,6 +93,12 @@ export const api = {
   listHosts: () => call<Host[]>('list_hosts'),
   addHost: (host: HostInput) => call<Host[]>('add_host', { host }),
   updateHost: (host: Host) => call<Host[]>('update_host', { host }),
+  sshCheckHost: (id: string) => call<HostCheck>('ssh_check_host', { id }),
+  sshTrustHost: (id: string, keyType: string, key: string) =>
+    call<void>('ssh_trust_host', { id, keyType, key }),
+  sshGenerateKey: (id: string) => call<string>('ssh_generate_key', { id }),
+  sshInstallKeyCommand: (id: string, publicKeyFile: string) =>
+    call<string>('ssh_install_key_command', { id, publicKeyFile }),
   removeHost: (id: string) => call<Host[]>('remove_host', { id }),
   importSshConfig: () => call<ConfigImport>('import_ssh_config'),
   addImportedHosts: (entries: ImportedHost[]) =>

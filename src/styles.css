@@ -4485,3 +4485,71 @@ kbd,
   background: var(--amber-wash);
   color: var(--amber);
 }
+
+/* SSH host key check and key setup. */
+.host-key-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-family: var(--font-mono);
+  color: var(--go);
+}
+.host-key-changed .host-key-name {
+  color: var(--stop);
+}
+.host-key dl {
+  margin: 0 0 12px;
+  display: grid;
+  gap: 6px;
+}
+.host-key dl > div {
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--ink-2);
+}
+.host-key dt {
+  color: var(--paper-3);
+  font-size: 11px;
+  font-family: var(--font-mono);
+}
+.host-key dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.host-key dd code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--paper);
+}
+.host-key-changed dl > div {
+  border-color: var(--stop);
+}
+.host-key-howto code {
+  display: block;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: var(--ink-2);
+  font-family: var(--font-mono);
+}
+.key-setup {
+  display: grid;
+  gap: 16px;
+}
+.key-setup section {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.key-setup h3 {
+  margin: 0;
+  font-size: 13px;
+}
+.key-setup p {
+  margin: 0;
+  color: var(--paper-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

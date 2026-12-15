@@ -11,6 +11,7 @@ import {
   Plus,
   Server,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { api, desktop, errorMessage } from '../api';
@@ -434,9 +435,108 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** A key for a host: make a new pair in ~/.ssh and use it, then put its
+ * public half on the server from a terminal (ssh asks for the password once). */
+function KeySetup({ host, onClose }: { host: Host; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function create() {
+    setBusy(true);
+    setError(null);
+    try {
+      const file = await api.sshGenerateKey(host.id);
+      await workspace.saveHost(
+        {
+          name: host.name,
+          host: host.host,
+          port: host.port,
+          user: host.user,
+          identityFile: file,
+          jumpHost: host.jumpHost,
+          groupColor: host.groupColor,
+        },
+        host.id,
+      );
+      workspace.notify(t('hosts.keys.created'));
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function install() {
+    if (!host.identityFile) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const line = await api.sshInstallKeyCommand(
+        host.id,
+        `${host.identityFile}.pub`,
+      );
+      await navigator.clipboard.writeText(line);
+      onClose();
+      workspace.navigate('terminal');
+      await workspace.createSession('powershell');
+      workspace.notify(t('hosts.keys.installCopied'));
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      title={t('hosts.keys.title', { name: host.name })}
+      subtitle={t('hosts.keys.note')}
+      onClose={onClose}
+    >
+      <div className="key-setup">
+        <section>
+          <h3>{t('hosts.keys.createTitle')}</h3>
+          <p>{t('hosts.keys.createNote')}</p>
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={busy || !desktop}
+            onClick={() => void create()}
+          >
+            <KeyRound size={14} />
+            {t('hosts.keys.create')}
+          </button>
+        </section>
+        <section>
+          <h3>{t('hosts.keys.installTitle')}</h3>
+          <p>
+            {host.identityFile ? (
+              <bdi dir="ltr">{host.identityFile}.pub</bdi>
+            ) : (
+              t('hosts.keys.noKey')
+            )}
+          </p>
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={busy || !desktop || !host.identityFile}
+            onClick={() => void install()}
+          >
+            <Upload size={14} />
+            {t('hosts.keys.install')}
+          </button>
+        </section>
+        {error ? (
+          <div className="inline-error" role="alert">
+            {error}
+          </div>
+        ) : null}
+      </div>
+    </Modal>
+  );
+}
+
 export default function HostsPage() {
   const { hosts, sshMissing, creating } = useWorkspace();
   const [dialog, setDialog] = useState<Host | 'new' | null>(null);
+  const [keys, setKeys] = useState<Host | null>(null);
   const [importing, setImporting] = useState(false);
   const [remove, setRemove] = useState<Host | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -533,6 +633,12 @@ export default function HostsPage() {
                     {t('hosts.connect')}
                   </button>
                   <IconButton
+                    label={t('hosts.keys.title', { name: host.name })}
+                    onClick={() => setKeys(host)}
+                  >
+                    <KeyRound size={15} />
+                  </IconButton>
+                  <IconButton
                     label={t('hosts.edit', { name: host.name })}
                     onClick={() => setDialog(host)}
                   >
@@ -564,6 +670,12 @@ export default function HostsPage() {
         ) : null}
         {importing ? (
           <ImportDialog onClose={() => setImporting(false)} />
+        ) : null}
+        {keys ? (
+          <KeySetup
+            host={hosts.find((h) => h.id === keys.id) ?? keys}
+            onClose={() => setKeys(null)}
+          />
         ) : null}
         {remove ? (
           <Modal
