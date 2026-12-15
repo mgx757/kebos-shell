@@ -26,6 +26,8 @@ export interface BlockViewOptions {
   live(): boolean;
   /** Writes text to the session, as typing would. */
   write(text: string): void;
+  /** A command started running. */
+  started?(command: string): void;
 }
 
 /** The OSC that carries the shell integration's marks. */
@@ -90,6 +92,7 @@ export class BlockView {
     this.options = options;
     this.tracker = new BlockTracker(hostOf(term), {
       changed: () => this.schedule(),
+      started: (block) => this.options.started?.(block.command),
       ended: (block) => this.label(block),
       removed: (block) => {
         this.unlabel(block.id);

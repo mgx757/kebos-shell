@@ -264,6 +264,20 @@ export type Changes =
       more: number;
     };
 
+/** A snapshot of a repository's files (`git_checkpoints.rs`). */
+export interface Checkpoint {
+  id: string;
+  commit: string;
+  /** Seconds since the Unix epoch. */
+  at: number;
+  label: string;
+}
+
+export interface Restored {
+  before: Checkpoint;
+  removed: number;
+}
+
 export interface FileDiff {
   text: string;
   binary: boolean;

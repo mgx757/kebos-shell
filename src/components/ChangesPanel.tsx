@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, RefreshCw, X } from 'lucide-react';
+import { ArrowLeft, History, RefreshCw, Save, X } from 'lucide-react';
 import { api } from '../api';
-import { t } from '../i18n';
+import { currentLanguage, t } from '../i18n';
 import type {
   ChangedFile,
   Changes,
+  Checkpoint,
   FileDiff,
   FileStatus,
   Session,
 } from '../types';
 import { isSsh, isWsl } from '../types';
-import { useWorkspace } from '../workspace';
+import { useWorkspace, workspace } from '../workspace';
+import { errorMessage } from '../api';
 import { IconButton } from './ui';
-import { diffLines, splitPath } from '../changes';
+import { diffLines, splitPath, timeAgo } from '../changes';
 
 /** How often the list is read again while the panel is open: agents edit
  * files without a command ending, so a finished command is not enough. */
@@ -89,6 +91,125 @@ function DiffView({ diff }: { diff: FileDiff }) {
   );
 }
 
+function Checkpoints({
+  directory,
+  onRestored,
+}: {
+  directory: string;
+  onRestored: () => void;
+}) {
+  const [list, setList] = useState<Checkpoint[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    api
+      .gitCheckpoints(directory)
+      .then((next) => {
+        setList(next);
+        setFailed(null);
+      })
+      .catch((error) => setFailed(errorMessage(error)));
+  }, [directory]);
+  useEffect(load, [load]);
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.gitCheckpointCreate(directory, t('checkpoints.manualLabel'));
+      workspace.notify(t('checkpoints.saved'));
+      load();
+    } catch (error) {
+      workspace.notify(errorMessage(error), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const restore = async (cp: Checkpoint) => {
+    setBusy(true);
+    setConfirming(null);
+    try {
+      const done = await api.gitCheckpointRestore(
+        directory,
+        cp.id,
+        t('checkpoints.beforeRestoreLabel', { label: cp.label }),
+      );
+      workspace.notify(t('checkpoints.restored', { count: done.removed }));
+      load();
+      onRestored();
+    } catch (error) {
+      workspace.notify(errorMessage(error), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (failed) return <p className="changes-note">{failed}</p>;
+  if (!list) return <p className="changes-note">{t('changes.loading')}</p>;
+  const now = Date.now();
+  return (
+    <div className="checkpoints">
+      <div className="checkpoints-bar">
+        <p>{t('checkpoints.note')}</p>
+        <button
+          type="button"
+          className="button button-quiet"
+          disabled={busy}
+          onClick={() => void save()}
+        >
+          <Save size={13} />
+          {t('checkpoints.save')}
+        </button>
+      </div>
+      {list.length === 0 ? (
+        <p className="changes-note">{t('checkpoints.none')}</p>
+      ) : (
+        <ul className="checkpoint-list">
+          {list.map((cp) => (
+            <li key={cp.id} className="checkpoint">
+              <div className="checkpoint-text">
+                <bdi>{cp.label}</bdi>
+                <small title={new Date(cp.at * 1000).toLocaleString()}>
+                  {timeAgo(cp.at, now, currentLanguage())}
+                </small>
+              </div>
+              {confirming === cp.id ? (
+                <div className="checkpoint-confirm" role="group">
+                  <span>{t('checkpoints.confirm')}</span>
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    disabled={busy}
+                    onClick={() => void restore(cp)}
+                  >
+                    {t('checkpoints.restore')}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-quiet"
+                    onClick={() => setConfirming(null)}
+                  >
+                    {t('checkpoints.cancel')}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="button button-quiet"
+                  disabled={busy}
+                  onClick={() => setConfirming(cp.id)}
+                >
+                  {t('checkpoints.restore')}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /**
  * Files changed in the active tab's repository, over the top right of the
  * terminal. Read from git, so it shows the work of any agent or command.
@@ -104,6 +225,7 @@ export default function ChangesPanel({
   const [changes, setChanges] = useState<Changes | null>(null);
   const [open, setOpen] = useState<ChangedFile | null>(null);
   const [diff, setDiff] = useState<FileDiff | null | 'loading'>(null);
+  const [history, setHistory] = useState(false);
   const reading = useRef(false);
   const remote = session ? isSsh(session.shell) || isWsl(session.shell) : false;
   const directory = session ? (session.cwd ?? session.directory) : null;
@@ -172,6 +294,16 @@ export default function ChangesPanel({
     body = <p className="changes-note">{t('changes.elevated')}</p>;
   } else if (changes.kind === 'unavailable') {
     body = <p className="changes-note">{t('changes.unavailable')}</p>;
+  } else if (history && directory) {
+    body = (
+      <Checkpoints
+        directory={directory}
+        onRestored={() => {
+          setOpen(null);
+          void refresh();
+        }}
+      />
+    );
   } else if (open) {
     body =
       diff === 'loading' ? (
@@ -211,13 +343,15 @@ export default function ChangesPanel({
   return (
     <aside className="changes-panel" aria-label={t('changes.title')}>
       <header className="changes-head">
-        {open ? (
+        {open && !history ? (
           <IconButton label={t('changes.back')} onClick={() => setOpen(null)}>
             <ArrowLeft size={14} className="flip-rtl" />
           </IconButton>
         ) : null}
         <div className="changes-title">
-          {open ? (
+          {history ? (
+            <strong>{t('checkpoints.title')}</strong>
+          ) : open ? (
             <bdi dir="ltr">{open.path}</bdi>
           ) : (
             <>
@@ -234,6 +368,16 @@ export default function ChangesPanel({
             </>
           )}
         </div>
+        {repo ? (
+          <IconButton
+            className={history ? 'pressed' : ''}
+            label={history ? t('changes.title') : t('checkpoints.title')}
+            aria-pressed={history}
+            onClick={() => setHistory((h) => !h)}
+          >
+            <History size={14} />
+          </IconButton>
+        ) : null}
         <IconButton label={t('changes.refresh')} onClick={() => void refresh()}>
           <RefreshCw size={13} />
         </IconButton>

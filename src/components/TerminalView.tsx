@@ -27,6 +27,7 @@ import {
   containmentNote,
   isNotConnected,
   isSsh,
+  isWsl,
 } from '../types';
 
 /** Acknowledge written output about this often (flow control, see api.ts). */
@@ -236,6 +237,24 @@ export default function TerminalView({
       ? new BlockView(term, {
           live: () => runningRef.current,
           write: send,
+          started: (command) => {
+            // An agent about to edit files: save a checkpoint to go back to.
+            const agent = agentOf(command);
+            const current = sessionRef.current;
+            if (!agent || isSsh(current.shell) || isWsl(current.shell)) return;
+            const folder = current.cwd ?? current.directory;
+            if (!folder) return;
+            api
+              .gitCheckpointCreate(
+                folder,
+                t('checkpoints.beforeAgent', { agent, command }),
+              )
+              .then(() =>
+                workspace.notify(t('checkpoints.savedBeforeAgent', { agent })),
+              )
+              // Not a repository, or git is missing: nothing to save.
+              .catch(() => undefined);
+          },
         })
       : null;
     term.open(container);

@@ -19,6 +19,7 @@ mod envfile;
 mod error;
 mod free_port;
 mod git_changes;
+mod git_checkpoints;
 mod git_info;
 mod gpu;
 mod health;
@@ -696,6 +697,42 @@ async fn git_file_diff(
 }
 
 #[tauri::command]
+async fn git_checkpoints(
+    state: AppHandleState<'_>,
+    directory: String,
+) -> AppResult<Vec<git_checkpoints::Checkpoint>> {
+    blocking("git_checkpoints", state, move |_| {
+        git_checkpoints::list(&directory, security::is_elevated())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_checkpoint_create(
+    state: AppHandleState<'_>,
+    directory: String,
+    label: String,
+) -> AppResult<git_checkpoints::Checkpoint> {
+    blocking("git_checkpoint_create", state, move |_| {
+        git_checkpoints::create(&directory, &label, security::is_elevated())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_checkpoint_restore(
+    state: AppHandleState<'_>,
+    directory: String,
+    id: String,
+    before_label: String,
+) -> AppResult<git_checkpoints::Restored> {
+    blocking("git_checkpoint_restore", state, move |_| {
+        git_checkpoints::restore(&directory, &id, &before_label, security::is_elevated())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn list_ports(state: AppHandleState<'_>) -> AppResult<Vec<free_port::PortRow>> {
     blocking("list_ports", state, |s| s.list_ports()).await
 }
@@ -1039,6 +1076,9 @@ pub fn run() {
             git_branch,
             git_changes,
             git_file_diff,
+            git_checkpoints,
+            git_checkpoint_create,
+            git_checkpoint_restore,
             list_ports,
             plan_stop_port,
             stop_port_process,
