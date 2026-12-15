@@ -420,6 +420,7 @@ impl Approvals {
     }
 
     /// The user's answer, allowing once.
+    #[cfg(test)]
     pub fn answer(&self, id: u64, allow: bool) -> bool {
         self.answer_remembering(id, allow, Remember::Once).0
     }

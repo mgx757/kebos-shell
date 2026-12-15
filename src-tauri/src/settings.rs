@@ -596,6 +596,7 @@ mod tests {
                 mcp_enabled: true,
                 mcp_read_ssh: true,
                 mcp_actions: true,
+                mcp_rules: Vec::new(),
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
