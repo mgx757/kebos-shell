@@ -433,6 +433,19 @@ export const ar: Messages = {
     outputCopied: 'تم نسخ الإخراج.',
     noOutput: 'لم يطبع هذا الأمر أي إخراج.',
     noFailed: 'لا يوجد أمر فاشل في هذا التبويب.',
+    askAgent: 'اطلب من الوكيل الشرح والإصلاح',
+    copyMarkdown: 'نسخ بصيغة Markdown',
+    markdownCopied: 'تم نسخ الأمر وإخراجه بصيغة Markdown.',
+    sentToAgent: 'أُرسل إلى {agent} ولم يُنفَّذ بعد. راجعه ثم اضغط Enter هناك.',
+    agentPromptCopied:
+      'لا يوجد تبويب وكيل ينتظر الإدخال، فنُسخ الطلب. الصقه في Claude أو Codex أو أي وكيل آخر.',
+    agentIntro:
+      'فشل هذا الأمر في {shell}، في المجلد {folder}، برمز الخروج {code}:',
+    agentOutput: 'إخراجه:',
+    agentOutputCut: '(آخره فقط؛ حُذفت الأسطر الأولى)',
+    agentNoOutput: 'لم يطبع أي إخراج.',
+    agentAsk:
+      'اشرح سبب الفشل، ثم أعطني الإصلاح: الأمر الصحيح أو التعديل المطلوب. لا تشغّل شيئًا دون أن تسألني.',
     status: {
       running: 'قيد التشغيل',
       success: 'نجح',

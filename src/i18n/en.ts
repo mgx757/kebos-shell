@@ -413,6 +413,20 @@ export const en = {
     outputCopied: 'Output copied.',
     noOutput: 'This command printed no output.',
     noFailed: 'No failed command in this tab.',
+    askAgent: 'Ask the agent to explain and fix',
+    copyMarkdown: 'Copy as Markdown',
+    markdownCopied: 'Command and output copied as Markdown.',
+    sentToAgent:
+      'Sent to {agent}, not submitted yet. Read it, then press Enter there.',
+    agentPromptCopied:
+      'No agent tab is waiting for input, so the request was copied. Paste it into Claude, Codex or another agent.',
+    agentIntro:
+      'This command failed in {shell}, in the folder {folder}, with exit code {code}:',
+    agentOutput: 'Its output:',
+    agentOutputCut: '(only the end; earlier lines were left out)',
+    agentNoOutput: 'It printed no output.',
+    agentAsk:
+      'Explain why it failed, then give the fix: the corrected command, or the change to make. Do not run anything without asking me.',
     status: {
       running: 'Running',
       success: 'Succeeded',
