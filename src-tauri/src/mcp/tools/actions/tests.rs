@@ -483,3 +483,52 @@ fn free_port_follows_the_refusal_rules_and_asks_first() {
         assert!(!verdict.allowed, "{port}");
     }
 }
+
+fn checkpoint_call(source: &Actions, args: serde_json::Value) -> (String, bool) {
+    let (outcome, verdict) = call(source, 7, "create_checkpoint", &args);
+    (message(outcome), verdict.allowed)
+}
+
+#[test]
+fn a_checkpoint_is_refused_before_asking_where_there_is_nothing_to_save() {
+    let source = Actions::new(User::Allows);
+    // SSH, hidden and unknown sessions, and bad labels: nobody is asked.
+    for args in [
+        json!({"session_id": "remote"}),
+        json!({"session_id": "admin"}),
+        json!({"session_id": "nope"}),
+        json!({"session_id": "user", "label": "x".repeat(101)}),
+        json!({"session_id": "user", "label": "a\u{202e}b"}),
+        json!({"session_id": "user", "label": 5}),
+    ] {
+        let (text, allowed) = checkpoint_call(&source, args.clone());
+        assert!(!allowed, "{args}: {text}");
+    }
+    assert!(source.asked.lock().is_empty());
+}
+
+#[test]
+fn a_checkpoint_outside_a_repository_is_refused_without_asking() {
+    let source = Actions::new(User::Allows);
+    // The fake's sessions sit in C:\work; it is not a repository on a runner.
+    if crate::git_info::find(std::path::Path::new(r"C:\work")).is_some() {
+        println!("SKIPPED: C:\\work is a repository here");
+        return;
+    }
+    let (text, allowed) = checkpoint_call(
+        &source,
+        json!({"session_id": "user", "label": "before refactor"}),
+    );
+    assert!(!allowed);
+    assert!(text.contains("not in a Git repository"), "{text}");
+    assert!(source.asked.lock().is_empty());
+}
+
+#[test]
+fn a_checkpoint_needs_actions_on() {
+    let mut source = Actions::new(User::Allows);
+    source.on = false;
+    let (text, allowed) = checkpoint_call(&source, json!({"session_id": "user"}));
+    assert!(!allowed);
+    assert!(text.contains("Actions are off"), "{text}");
+}

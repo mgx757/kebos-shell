@@ -37,6 +37,7 @@ pub fn call(source: &dyn Source, agent: u32, tool: &str, args: &Value) -> (Outco
         "run_command" => run_command(source, agent, args),
         "start_project" => project(source, agent, args, true),
         "stop_project" => project(source, agent, args, false),
+        "create_checkpoint" => checkpoint(source, agent, args),
         _ => free_port(source, agent, args),
     }
 }
@@ -120,6 +121,73 @@ fn approve(
         Decision::Paused { seconds } => paused(seconds),
     };
     Err(refused(&message, session.map(str::to_owned)))
+}
+
+/// The longest checkpoint label an agent gives, in characters.
+pub const MAX_LABEL: usize = 100;
+
+fn checkpoint(source: &dyn Source, agent: u32, args: &Value) -> (Outcome, Verdict) {
+    let Some(id) = session_arg(args, &["label"]) else {
+        return refused("Give session_id and, optionally, label.", None);
+    };
+    let label = match args.get("label") {
+        None | Some(Value::Null) => "",
+        Some(Value::String(l)) if l.chars().count() <= MAX_LABEL => l.as_str(),
+        Some(_) => return refused("label must be text of at most 100 characters.", None),
+    };
+    if label.chars().any(|c| c.is_control() || disguising(c)) {
+        return refused(
+            "The label contains control, invisible or direction characters.",
+            None,
+        );
+    }
+    let Some(view) = find(source, id) else {
+        return refused(NO_SESSION, None);
+    };
+    let Some(folder) = super::local_folder(&view) else {
+        return refused(
+            "This session is not in a local folder (SSH and WSL sessions have no checkpoints).",
+            Some(id.into()),
+        );
+    };
+    if crate::git_info::find(std::path::Path::new(&folder)).is_none() {
+        return refused(
+            "This session's folder is not in a Git repository.",
+            Some(id.into()),
+        );
+    }
+    let shown = if label.trim().is_empty() {
+        "(no label)"
+    } else {
+        label
+    };
+    if let Err(answer) = approve(
+        source,
+        agent,
+        "create_checkpoint",
+        folder.clone(),
+        shown.to_owned(),
+        Some(id),
+    ) {
+        return answer;
+    }
+    let stored = if label.trim().is_empty() {
+        "Saved by an agent".to_owned()
+    } else {
+        format!("Agent: {label}")
+    };
+    match crate::git_checkpoints::create(&folder, &stored, source.elevated()) {
+        Ok(cp) => {
+            let text = serde_json::json!({
+                "id": cp.id,
+                "label": cp.label,
+                "at": cp.at,
+            })
+            .to_string();
+            done(text, Some(id.into()))
+        }
+        Err(error) => refused(&error.message, Some(id.into())),
+    }
 }
 
 /// Why the session can't take a command now, if it can't.

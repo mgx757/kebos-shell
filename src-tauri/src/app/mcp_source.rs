@@ -139,6 +139,10 @@ impl Source for McpSource {
             .collect()
     }
 
+    fn elevated(&self) -> bool {
+        crate::security::is_elevated()
+    }
+
     fn read_ssh(&self) -> bool {
         self.0
             .upgrade()
