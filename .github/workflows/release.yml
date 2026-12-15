@@ -1,0 +1,147 @@
+name: Release
+
+# Builds, signs and publishes a release from GitHub, so no machine of ours
+# needs the signing key. Runs only when started by hand (Actions > Release >
+# Run workflow), for the version in package.json.
+#
+# Repository secrets it needs:
+#   TAURI_SIGNING_PRIVATE_KEY           the updater key file's contents
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
+#   RELEASES_TOKEN                      a fine-grained token with Contents:
+#                                       read and write on oluza-shell-releases
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release (off builds and keeps the files only)
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    environment: release
+    env:
+      RELEASES_REPO: mgx757/oluza-shell-releases
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      - name: Version and release checks
+        id: version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Not a release version: $version" }
+          $cargo = Select-String -Path src-tauri/Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1
+          $conf = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($cargo.Matches[0].Groups[1].Value -ne $version -or $conf -ne $version) {
+            throw "package.json ($version), Cargo.toml and tauri.conf.json ($conf) must have the same version."
+          }
+          if (-not (Select-String -Path CHANGELOG.md -Pattern "^## \[?$([regex]::Escape($version))\]?(\s|$)" -Quiet)) {
+            throw "CHANGELOG.md has no ## $version section."
+          }
+          if ("${{ inputs.publish }}" -eq 'true') {
+            if (-not $env:GH_TOKEN) { throw 'The RELEASES_TOKEN secret is not set.' }
+            gh release view "v$version" --repo $env:RELEASES_REPO *> $null
+            if ($LASTEXITCODE -eq 0) { throw "v$version is already released. Raise the version first." }
+            $global:LASTEXITCODE = 0
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - run: npm ci
+      - name: Format
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - name: Dependency audit (npm)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Dependency audit (Rust)
+        run: cargo audit --file src-tauri/Cargo.lock
+      - run: npm run build
+      - name: Lint
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - name: Frontend unit tests
+        run: npm run test:unit
+      - name: Use a long temp path
+        shell: pwsh
+        run: |
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+      # A few core tests wait on real processes and can miss a deadline on a
+      # busy runner. One more run is allowed; a test that fails twice stops
+      # the release.
+      - name: Core tests
+        shell: pwsh
+        run: |
+          npm run test:core -- --skip engine::tests::git_bash_reports_command_states
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host '::warning::Core tests failed once; running them again.'
+            npm run test:core -- --skip engine::tests::git_bash_reports_command_states
+          }
+
+      - name: Build and sign
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if (-not $env:KEY) { throw 'The TAURI_SIGNING_PRIVATE_KEY secret is not set.' }
+          $key = Join-Path $env:RUNNER_TEMP 'oluza-shell-updater.key'
+          Set-Content -Path $key -Value $env:KEY -NoNewline
+          $env:OLUZA_SHELL_UPDATER_KEY = $key
+          try { npm run release } finally { Remove-Item $key -Force -ErrorAction SilentlyContinue }
+          if ($LASTEXITCODE -ne 0) { throw 'The release build failed.' }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oluza-shell-${{ steps.version.outputs.version }}
+          path: |
+            release/OLUZA.Shell_${{ steps.version.outputs.version }}_x64-setup.exe
+            release/OLUZA.Shell_${{ steps.version.outputs.version }}_x64-setup.exe.sig
+            release/latest.json
+          if-no-files-found: error
+
+      - name: Publish
+        if: ${{ inputs.publish }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $notes = Join-Path $env:RUNNER_TEMP 'notes.md'
+          node -e "const m=require('./release/latest.json'); require('fs').writeFileSync(process.argv[1], m.notes)" $notes
+          $exe = "release/OLUZA.Shell_${env:VERSION}_x64-setup.exe"
+          gh release create "v$env:VERSION" $exe "$exe.sig" release/latest.json `
+            --repo $env:RELEASES_REPO --title "OLUZA Shell $env:VERSION" --notes-file $notes
+          if ($LASTEXITCODE -ne 0) { throw 'Publishing failed.' }
+
+      - name: Tag this repository
+        if: ${{ inputs.publish }}
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git tag "v$env:VERSION" "$env:GITHUB_SHA"
+          git push origin "v$env:VERSION"

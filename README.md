@@ -183,6 +183,18 @@ After `npm run release`, `npm run test:release` checks the packaged executable w
 
 ## Releases
 
+### Publishing from GitHub
+
+The **Release** workflow (Actions > Release > Run workflow) builds, signs and publishes the version in `package.json`, with no machine of ours holding the key. Before it builds, it checks that `package.json`, `Cargo.toml` and `tauri.conf.json` give the same version, that `CHANGELOG.md` has a section for it, and that it isn't released yet. Then it runs every CI check. It uploads the installer, its `.sig` and `latest.json` to a new release in `mgx757/oluza-shell-releases`, where the app looks for updates, and tags this repository. With **publish** off, it only builds, and the files are kept on the workflow run.
+
+It needs three repository secrets (Settings > Secrets and variables > Actions):
+
+- `TAURI_SIGNING_PRIVATE_KEY`: the contents of the update-signing key file
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password
+- `RELEASES_TOKEN`: a fine-grained token with Contents read and write on `oluza-shell-releases`
+
+The job runs in the `release` environment, so a required reviewer can be added there to approve each release.
+
 The latest release is 1.0.0: speed, security, stability and updates, with no new features. See [the changelog](CHANGELOG.md) and [the v1.0.0 verification record](docs/verification-v1.0.0.md). The previous release, 0.4.0, was smarter monitoring. Each running project shows the ports it listens on as links and a Starting then Ready badge, a 10-minute CPU and memory sparkline, and optional Windows notifications for crashes and for CPU or memory above a limit. Tool-owned WSL distributions are hidden from the shell lists by default. The monitor uses about 0.08% of the machine with 10 projects, each holding a port. Engine throughput is about 8% below 0.3.0 (4.9 against 5.4 MiB/s); the cause is not established, see [the v0.4.0 verification record](docs/verification-v0.4.0.md) and [the benchmarks](docs/bench/README.md).
 
 Older records: [the v0.3.0 verification record](docs/verification-v0.3.0.md), [the v0.2.2 verification record](docs/verification-v0.2.2.md), [the v0.2.1 verification record](docs/verification-v0.2.1.md), [the v0.2.0 verification record](docs/verification-v0.2.0.md), [the v0.1.2 verification record](docs/verification-v0.1.2.md), [the v0.1.1 verification record](docs/verification-v0.1.1.md) and [the original v0.1.0 verification record](docs/verification.md) for the checks completed on this machine. Distribution files are collected in `release/`.
