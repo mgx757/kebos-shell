@@ -1072,6 +1072,31 @@ export const en = {
     separator: '; ',
   },
   hosts: {
+    keys: {
+      title: 'SSH key for {name}',
+      note: 'Sign in with a key instead of a password: make one, then put it on the server once.',
+      createTitle: '1. Make a new key',
+      createNote:
+        'An ed25519 key pair in your .ssh folder, used for this host from now on. It has no passphrase; add one later with ssh-keygen -p if you want.',
+      create: 'Make a key',
+      created: 'Key made and set for this host.',
+      installTitle: '2. Put it on the server',
+      install: 'Install on the server',
+      noKey: 'Make a key first, or choose one in Edit.',
+      installCopied:
+        'The install command is copied. Paste it here (right-click) and press Enter; ssh asks for the password one last time.',
+    },
+    trust: {
+      title: 'Is this the right server?',
+      note: 'This is the first connection to this host. Compare the fingerprint with the one the server’s owner gives you before you trust it.',
+      trust: 'Trust and connect',
+      trusted: 'Host key added to known_hosts.',
+      changedTitle: 'The server’s key has changed',
+      changedNote:
+        'This host now offers a different key than the one you trusted. It can be a reinstalled server, or someone in between. Don’t connect unless you know why it changed.',
+      changedHowTo:
+        'If the change is expected, remove the old key in a terminal, then connect again:',
+    },
     title: 'Hosts',
     summary:
       'Connect to a server with the Windows OpenSSH client. Passwords and host-key questions are answered in the terminal.',

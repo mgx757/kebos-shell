@@ -377,6 +377,20 @@ export interface Settings {
   mcpRules: McpRule[];
 }
 /** An agent's action waiting for the user, from `mcp-approval`. */
+/** A key an SSH host offers (`ssh_trust.rs`). */
+export interface HostKey {
+  keyType: string;
+  key: string;
+  /** `SHA256:…`, as ssh shows it. */
+  fingerprint: string;
+}
+
+export type HostCheck =
+  | { status: 'known' }
+  | { status: 'unknown'; keys: HostKey[] }
+  | { status: 'changed'; keys: HostKey[] }
+  | { status: 'skipped' };
+
 /** A command the user always allows an agent to run in one folder. */
 export interface McpRule {
   command: string;

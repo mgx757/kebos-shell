@@ -21,6 +21,7 @@ import type {
   DisconnectEvent,
   AttentionEvent,
   Host,
+  HostCheck,
   HostInput,
   ImportedHost,
   StopPlan,
@@ -106,6 +107,8 @@ interface WorkspaceState {
   disconnects: Record<string, string>;
   /** `ssh.exe` was not found the last time a connection was tried. */
   sshMissing: boolean;
+  /** A host's key waits for the user's trust before the first connection. */
+  hostCheck: { hostId: string; check: HostCheck } | null;
   /** SSH tabs being reconnected. */
   reconnecting: string[];
   /** The first-time notice that pinned sessions keep running is open. */
@@ -241,6 +244,7 @@ let state: WorkspaceState = {
   hosts: [],
   disconnects: {},
   sshMissing: false,
+  hostCheck: null,
   reconnecting: [],
   pinnedNotice: false,
   pinChoice: null,
@@ -719,9 +723,39 @@ export const workspace = {
       update({ creating: false });
     }
   },
-  /** Opens a new SSH tab for a host. */
+  /** Opens a new SSH tab for a host. A host whose key isn't known yet, or
+   * has changed, is shown first (HostKeyDialog); one that can't be checked
+   * here is left to ssh, as before. */
   async connectHost(hostId: string) {
+    let check: HostCheck = { status: 'skipped' };
+    if (desktop) {
+      try {
+        check = await api.sshCheckHost(hostId);
+      } catch {
+        // Checking is a help, not a gate: ssh still asks itself.
+      }
+    }
+    if (check.status === 'unknown' || check.status === 'changed') {
+      update({ hostCheck: { hostId, check } });
+      return;
+    }
     await workspace.createSession(`ssh:${hostId}`);
+  },
+  /** The user trusted `key` in HostKeyDialog: it goes to known_hosts, then
+   * the tab opens. */
+  async trustHostAndConnect(hostId: string, keyType: string, key: string) {
+    try {
+      await api.sshTrustHost(hostId, keyType, key);
+    } catch (error) {
+      workspace.notify(message(error), true);
+      return;
+    }
+    update({ hostCheck: null });
+    workspace.notify(t('hosts.trust.trusted'));
+    await workspace.createSession(`ssh:${hostId}`);
+  },
+  dismissHostCheck() {
+    update({ hostCheck: null });
   },
   /**
    * Connects a disconnected or never-connected SSH tab again. The back end
@@ -1009,7 +1043,10 @@ export const workspace = {
   },
   /** Opens the confirmation for stopping what holds `port` (process `pid`). */
   async askStopPort(pid: number, port: number) {
-    update({ stopPort: { pid, port, plan: null, busy: false }, freePort: false });
+    update({
+      stopPort: { pid, port, plan: null, busy: false },
+      freePort: false,
+    });
     try {
       const plan = await api.planStopPort(pid);
       if (state.stopPort?.pid === pid)

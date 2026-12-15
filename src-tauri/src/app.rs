@@ -770,6 +770,14 @@ impl AppState {
         self.hosts.lock().list()
     }
 
+    /// A saved host by id.
+    pub fn host(&self, id: &str) -> AppResult<crate::ssh::Host> {
+        self.hosts
+            .lock()
+            .get(id)
+            .ok_or_else(|| AppError::not_found("That host is no longer saved."))
+    }
+
     pub fn add_host(&self, input: HostInput) -> AppResult<Vec<SshHost>> {
         self.hosts.lock().add(input)
     }

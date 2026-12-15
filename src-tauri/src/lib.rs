@@ -47,6 +47,7 @@ mod session_layout;
 mod settings;
 mod shell_detect;
 mod ssh;
+mod ssh_trust;
 mod storage;
 mod threads;
 mod toast;
@@ -160,6 +161,51 @@ async fn mcp_connect_agent(state: AppHandleState<'_>, agent: String) -> AppResul
     blocking("mcp_connect_agent", state, move |_| {
         let exe = mcp_bridge_path()?;
         mcp_setup::connect(&agent, &exe, security::is_elevated())
+    })
+    .await
+}
+
+/// The host's key as `known_hosts` sees it, before the first connection.
+#[tauri::command]
+async fn ssh_check_host(state: AppHandleState<'_>, id: String) -> AppResult<ssh_trust::HostCheck> {
+    blocking("ssh_check_host", state, move |s| {
+        Ok(ssh_trust::check(&s.host(&id)?))
+    })
+    .await
+}
+
+/// Adds the host key the user trusted to `known_hosts`.
+#[tauri::command]
+async fn ssh_trust_host(
+    state: AppHandleState<'_>,
+    id: String,
+    key_type: String,
+    key: String,
+) -> AppResult<()> {
+    blocking("ssh_trust_host", state, move |s| {
+        ssh_trust::trust(&s.host(&id)?, &key_type, &key)
+    })
+    .await
+}
+
+/// A new key pair for the host in `~/.ssh`; the private key's path.
+#[tauri::command]
+async fn ssh_generate_key(state: AppHandleState<'_>, id: String) -> AppResult<String> {
+    blocking("ssh_generate_key", state, move |s| {
+        ssh_trust::generate(&s.host(&id)?)
+    })
+    .await
+}
+
+/// The PowerShell line that installs a public key on the host.
+#[tauri::command]
+async fn ssh_install_key_command(
+    state: AppHandleState<'_>,
+    id: String,
+    public_key_file: String,
+) -> AppResult<String> {
+    blocking("ssh_install_key_command", state, move |s| {
+        ssh_trust::install_command(&s.host(&id)?, &public_key_file)
     })
     .await
 }
@@ -1043,6 +1089,10 @@ pub fn run() {
             import_ssh_config,
             add_imported_hosts,
             host_public_key,
+            ssh_check_host,
+            ssh_trust_host,
+            ssh_generate_key,
+            ssh_install_key_command,
             reconnect_session,
             create_session,
             pin_session,
