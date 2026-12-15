@@ -13,6 +13,8 @@ fn host() -> Host {
         identity_file: None,
         jump_host: None,
         group_color: Some(2),
+        tmux: None,
+        forwards: Vec::new(),
     }
 }
 
@@ -25,6 +27,8 @@ fn input(host: &Host) -> HostInput {
         identity_file: host.identity_file.clone(),
         jump_host: host.jump_host.clone(),
         group_color: host.group_color,
+        tmux: host.tmux.clone(),
+        forwards: host.forwards.clone(),
     }
 }
 
@@ -47,6 +51,10 @@ fn arguments_are_a_list_with_the_target_last() {
         vec![
             "-p".to_string(),
             "2222".into(),
+            "-o".into(),
+            "ServerAliveInterval=15".into(),
+            "-o".into(),
+            "ServerAliveCountMax=3".into(),
             "-i".into(),
             existing_file(),
             "-J".into(),
@@ -141,6 +149,8 @@ proptest! {
             identity_file: with_identity.then(existing_file),
             jump_host: jump,
             group_color: None,
+            tmux: None,
+            forwards: Vec::new(),
         };
         if let Ok(args) = arguments(&h) {
             let n = args.len();
@@ -224,15 +234,89 @@ fn a_version_1_file_loads() {
         ),
     )
     .unwrap();
-    let store = HostStore::open(path);
+    let mut store = HostStore::open(path.clone());
     assert_eq!(store.list().len(), 1);
     assert_eq!(store.list()[0].identity_file, None);
+    // Version 2: no tmux and no forwards, and saved as version 2.
+    assert_eq!(store.list()[0].tmux, None);
+    assert!(store.list()[0].forwards.is_empty());
+    let mut changed = store.list()[0].clone();
+    changed.tmux = Some("work".into());
+    store.update(changed).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("\"schemaVersion\": 2"), "{saved}");
+    assert_eq!(
+        HostStore::open(path).list()[0].tmux.as_deref(),
+        Some("work")
+    );
+}
+
+#[test]
+fn tmux_opens_or_joins_a_session_after_the_target() {
+    let mut h = host();
+    h.tmux = Some("main".into());
+    let args = arguments(&h).unwrap();
+    let n = args.len();
+    assert_eq!(args[n - 3], "--");
+    assert_eq!(args[n - 2], "deploy@build.example.com");
+    assert_eq!(
+        args[n - 1],
+        "command -v tmux >/dev/null 2>&1 && exec tmux new-session -A -s main || exec \"$SHELL\" -l"
+    );
+    assert!(args.contains(&"-t".to_string()));
+    for bad in ["", "a b", "a;b", "$(x)", "-x", &"x".repeat(33)] {
+        h.tmux = Some(bad.into());
+        if bad.is_empty() {
+            continue;
+        }
+        assert!(arguments(&h).is_err(), "tmux {bad:?}");
+    }
+}
+
+#[test]
+fn forwards_listen_on_this_computer_only() {
+    let mut h = host();
+    h.forwards = vec![
+        Forward {
+            local_port: 5432,
+            remote_host: "localhost".into(),
+            remote_port: 5432,
+        },
+        Forward {
+            local_port: 8080,
+            remote_host: "[::1]".into(),
+            remote_port: 80,
+        },
+    ];
+    let args = arguments(&h).unwrap();
+    assert!(args
+        .windows(2)
+        .any(|w| w == ["-L", "127.0.0.1:5432:localhost:5432"]));
+    assert!(args
+        .windows(2)
+        .any(|w| w == ["-L", "127.0.0.1:8080:[::1]:80"]));
+    let bad = |forwards: Vec<Forward>| {
+        let mut h = host();
+        h.forwards = forwards;
+        arguments(&h).is_err()
+    };
+    let f = |l: u16, host: &str, r: u16| Forward {
+        local_port: l,
+        remote_host: host.into(),
+        remote_port: r,
+    };
+    assert!(bad(vec![f(0, "localhost", 1)]));
+    assert!(bad(vec![f(1, "localhost", 0)]));
+    assert!(bad(vec![f(1, "-oProxyCommand=x", 2)]));
+    assert!(bad(vec![f(1, "a b", 2)]));
+    assert!(bad(vec![f(1, "a", 2), f(1, "b", 3)]));
+    assert!(bad((1..=11).map(|p| f(p, "a", 1)).collect()));
 }
 
 #[test]
 fn a_newer_or_damaged_file_is_preserved_and_never_written() {
     let contents = [
-        r#"{"schemaVersion":2,"hosts":[]}"#,
+        r#"{"schemaVersion":3,"hosts":[]}"#,
         "not json",
         r#"{"schemaVersion":1,"hosts":[{"id":"x","name":"A","host":"a","port":1,"user":"u"}]}"#,
     ];

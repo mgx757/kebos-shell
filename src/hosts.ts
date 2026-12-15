@@ -5,7 +5,43 @@
  */
 import type { ImportedHost } from './types';
 
-export type HostField = 'name' | 'host' | 'port' | 'user' | 'identity' | 'jump';
+export type HostField =
+  | 'name'
+  | 'host'
+  | 'port'
+  | 'user'
+  | 'identity'
+  | 'jump'
+  | 'tmux'
+  | 'forwards';
+
+/** A tmux session name, as ssh.rs allows it. */
+export const validTmux = (name: string) =>
+  /^[A-Za-z0-9_][A-Za-z0-9_-]{0,31}$/.test(name);
+
+/** A port forward as typed in the form. */
+export interface ForwardRow {
+  local: string;
+  remoteHost: string;
+  remote: string;
+}
+
+export const MAX_FORWARDS = 10;
+
+/** Whether the typed forwards can be saved: ports 1–65535, a host name or
+ * address, each local port once, at most 10. */
+export function forwardsValid(rows: ForwardRow[]): boolean {
+  if (rows.length > MAX_FORWARDS) return false;
+  const locals = new Set<string>();
+  return rows.every((row) => {
+    const local = row.local.trim();
+    if (!validPort(local) || !validPort(row.remote.trim())) return false;
+    if (!validHost(row.remoteHost.trim())) return false;
+    if (locals.has(local)) return false;
+    locals.add(local);
+    return true;
+  });
+}
 
 const USER = /^[A-Za-z0-9._][A-Za-z0-9._-]{0,63}$/;
 const HOST = /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/;
@@ -44,6 +80,8 @@ export function hostProblems(form: {
   user: string;
   identity: string;
   jump: string;
+  tmux?: string | null;
+  forwards?: ForwardRow[];
 }): Partial<Record<HostField, string>> {
   const problems: Partial<Record<HostField, string>> = {};
   if (!validName(form.name)) problems.name = 'name';
@@ -53,6 +91,9 @@ export function hostProblems(form: {
   if (form.identity.trim() && !isAbsoluteWindowsPath(form.identity.trim()))
     problems.identity = 'identity';
   if (form.jump.trim() && !validJump(form.jump.trim())) problems.jump = 'jump';
+  if (form.tmux != null && !validTmux(form.tmux.trim())) problems.tmux = 'tmux';
+  if (form.forwards && !forwardsValid(form.forwards))
+    problems.forwards = 'forwards';
   return problems;
 }
 

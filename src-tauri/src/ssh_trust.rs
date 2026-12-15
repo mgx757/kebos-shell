@@ -430,6 +430,8 @@ mod tests {
             identity_file: None,
             jump_host: jump.map(str::to_owned),
             group_color: None,
+            tmux: None,
+            forwards: Vec::new(),
         }
     }
 

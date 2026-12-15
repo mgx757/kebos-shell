@@ -1124,6 +1124,19 @@ export const en = {
     sshMissing:
       'ssh.exe was not found. Add it in Settings → System → Optional features → OpenSSH Client.',
     form: {
+      session: 'Session on the server',
+      tmux: 'Keep the session on the server (tmux)',
+      tmuxName: 'tmux session name',
+      tmuxNote:
+        'Opens this tmux session, or joins it if it is already running: work keeps going when the connection drops, and Reconnect brings you back. Without tmux on the server, a plain shell opens. Tabs to this host with the same name share one session.',
+      forwards: 'Port forwards',
+      forwardsNote:
+        'While the tab is connected, a port on this computer reaches a port as the server sees it, for example 5432 → localhost:5432 for a database. Only this computer can use the port.',
+      localPort: 'Port on this computer',
+      remoteHost: 'Host, as the server sees it',
+      remotePort: 'Port there',
+      addForward: 'Add a forward',
+      removeForward: 'Remove this forward',
       addTitle: 'Add host',
       editTitle: 'Edit host',
       subtitle: 'These values become the arguments of ssh.exe.',
@@ -1150,6 +1163,9 @@ export const en = {
       save: 'Save host',
     },
     errors: {
+      tmux: 'The tmux session name may use letters, digits, _ and - (not first), at most 32.',
+      forwards:
+        'Each forward needs ports 1–65535 and a host name; a local port can be used once, and there can be up to 10.',
       name: 'Enter a name of 1 to 60 characters.',
       host: 'Enter a host name, an IPv4 address or an [IPv6] address.',
       port: 'The port must be from 1 to 65535.',
