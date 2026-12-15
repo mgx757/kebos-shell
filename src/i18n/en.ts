@@ -1072,6 +1072,26 @@ export const en = {
     separator: '; ',
   },
   hosts: {
+    files: {
+      title: 'Files on {name}',
+      note: 'Double-click a folder to open it, or a file to download it. Drop files on the window to upload them here. Needs a key: the server is never sent a password from here.',
+      loading: 'Reading the folder…',
+      uploading: 'Uploading {name}…',
+      uploaded: 'Upload finished.',
+      downloading: 'Downloading {name}…',
+      downloaded: '{name} downloaded.',
+      up: 'Up one folder',
+      refresh: 'Read the folder again',
+      upload: 'Upload files',
+      download: 'Save the file as',
+      downloadNamed: 'Download {name}',
+      empty: 'This folder is empty.',
+      more: {
+        one: '{count} more entry not listed.',
+        other: '{count} more entries not listed.',
+      },
+      drop: 'Drop files here to upload them to this folder.',
+    },
     keys: {
       title: 'SSH key for {name}',
       note: 'Sign in with a key instead of a password: make one, then put it on the server once.',

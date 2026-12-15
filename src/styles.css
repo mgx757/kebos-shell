@@ -4589,3 +4589,97 @@ kbd,
   justify-self: start;
   gap: 6px;
 }
+
+/* Files on an SSH host. */
+.host-files {
+  display: grid;
+  gap: 8px;
+  width: min(720px, 80vw);
+}
+.host-files-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.host-files-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 6px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.host-files-busy {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--paper-3);
+  font-size: 12px;
+}
+.host-files-list {
+  max-height: 50vh;
+  overflow: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.host-files-list li {
+  display: flex;
+  align-items: center;
+}
+.host-file {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--paper);
+  font-size: 12px;
+  text-align: start;
+  cursor: default;
+}
+.host-file:hover {
+  background: var(--ink-4);
+}
+.host-file-folder {
+  color: var(--amber);
+}
+.host-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.host-file-size,
+.host-file-date {
+  color: var(--paper-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.host-files-empty {
+  padding: 10px;
+  color: var(--paper-3);
+  font-size: 12px;
+}
+.host-files-drop {
+  margin: 0;
+  padding: 10px;
+  border: 1px dashed var(--line-2);
+  border-radius: var(--r-md);
+  color: var(--paper-3);
+  font-size: 12px;
+  text-align: center;
+}

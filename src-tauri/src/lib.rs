@@ -45,6 +45,7 @@ mod secrets;
 mod security;
 mod session_layout;
 mod settings;
+mod sftp;
 mod shell_detect;
 mod ssh;
 mod ssh_trust;
@@ -161,6 +162,47 @@ async fn mcp_connect_agent(state: AppHandleState<'_>, agent: String) -> AppResul
     blocking("mcp_connect_agent", state, move |_| {
         let exe = mcp_bridge_path()?;
         mcp_setup::connect(&agent, &exe, security::is_elevated())
+    })
+    .await
+}
+
+/// A folder on an SSH host; the home folder for an empty path.
+#[tauri::command]
+async fn sftp_list(
+    state: AppHandleState<'_>,
+    id: String,
+    path: String,
+) -> AppResult<sftp::Listing> {
+    blocking("sftp_list", state, move |s| {
+        sftp::list(&s.host(&id)?, &path)
+    })
+    .await
+}
+
+/// Copies a file of an SSH host to `local`, a path the user chose.
+#[tauri::command]
+async fn sftp_download(
+    state: AppHandleState<'_>,
+    id: String,
+    remote: String,
+    local: String,
+) -> AppResult<()> {
+    blocking("sftp_download", state, move |s| {
+        sftp::download(&s.host(&id)?, &remote, std::path::Path::new(&local))
+    })
+    .await
+}
+
+/// Copies a local file into a folder of an SSH host.
+#[tauri::command]
+async fn sftp_upload(
+    state: AppHandleState<'_>,
+    id: String,
+    local: String,
+    remote_folder: String,
+) -> AppResult<()> {
+    blocking("sftp_upload", state, move |s| {
+        sftp::upload(&s.host(&id)?, std::path::Path::new(&local), &remote_folder)
     })
     .await
 }
@@ -1090,6 +1132,9 @@ pub fn run() {
             add_imported_hosts,
             host_public_key,
             ssh_check_host,
+            sftp_list,
+            sftp_download,
+            sftp_upload,
             ssh_trust_host,
             ssh_generate_key,
             ssh_install_key_command,

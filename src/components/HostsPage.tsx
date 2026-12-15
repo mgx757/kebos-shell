@@ -4,6 +4,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import {
   Copy,
   FileDown,
+  FolderOpen,
   KeyRound,
   LoaderCircle,
   Pencil,
@@ -23,6 +24,7 @@ import type { Host, ImportedHost } from '../types';
 import { useWorkspace, workspace } from '../workspace';
 import { t } from '../i18n';
 import { IconButton, Modal } from './ui';
+import HostFiles from './HostFiles';
 
 /** `user@host:port`; hostnames, users and ports always read left to right. */
 export const hostAddress = (host: Host) =>
@@ -653,6 +655,7 @@ export default function HostsPage() {
   const { hosts, sshMissing, creating } = useWorkspace();
   const [dialog, setDialog] = useState<Host | 'new' | null>(null);
   const [keys, setKeys] = useState<Host | null>(null);
+  const [files, setFiles] = useState<Host | null>(null);
   const [importing, setImporting] = useState(false);
   const [remove, setRemove] = useState<Host | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -749,6 +752,13 @@ export default function HostsPage() {
                     {t('hosts.connect')}
                   </button>
                   <IconButton
+                    label={t('hosts.files.title', { name: host.name })}
+                    disabled={!desktop}
+                    onClick={() => setFiles(host)}
+                  >
+                    <FolderOpen size={15} />
+                  </IconButton>
+                  <IconButton
                     label={t('hosts.keys.title', { name: host.name })}
                     onClick={() => setKeys(host)}
                   >
@@ -786,6 +796,9 @@ export default function HostsPage() {
         ) : null}
         {importing ? (
           <ImportDialog onClose={() => setImporting(false)} />
+        ) : null}
+        {files ? (
+          <HostFiles host={files} onClose={() => setFiles(null)} />
         ) : null}
         {keys ? (
           <KeySetup
