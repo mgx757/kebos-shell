@@ -16,7 +16,8 @@ export type HostField =
   | 'forwards';
 
 /** A tmux session name, as ssh.rs allows it. */
-export const validTmux = (name: string) => /^[A-Za-z0-9_-]{1,32}$/.test(name);
+export const validTmux = (name: string) =>
+  /^[A-Za-z0-9_][A-Za-z0-9_-]{0,31}$/.test(name);
 
 /** A port forward as typed in the form. */
 export interface ForwardRow {

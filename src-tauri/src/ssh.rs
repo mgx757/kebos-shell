@@ -141,9 +141,10 @@ fn valid_identity(file: &str) -> bool {
 }
 
 /// A tmux session name: letters, digits, `_` and `-`, as tmux allows them
-/// without quoting.
+/// without quoting, never starting with `-` (tmux would read an option).
 fn valid_tmux(name: &str) -> bool {
     (1..=32).contains(&name.len())
+        && !name.starts_with('-')
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
@@ -190,7 +191,7 @@ pub fn problem(input: &HostInput) -> Option<String> {
     } else if input.group_color.is_some_and(|c| c >= TINTS) {
         "The colour must be one of the 6 tints."
     } else if input.tmux.as_deref().is_some_and(|t| !valid_tmux(t)) {
-        "The tmux session name may use letters, digits, _ and - (at most 32)."
+        "The tmux session name may use letters, digits, _ and - (not first), at most 32."
     } else {
         forward_problem(&input.forwards)?
     };

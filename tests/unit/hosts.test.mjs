@@ -41,7 +41,7 @@ test('tmux names and port forwards follow the back end’s rules', async () => {
   const { validTmux, forwardsValid, hostProblems } =
     await import('../../src/hosts.ts');
   assert.ok(validTmux('oluza') && validTmux('work_2-a'));
-  for (const bad of ['', 'a b', 'a;b', '$(x)', 'x'.repeat(33)])
+  for (const bad of ['', 'a b', 'a;b', '$(x)', '-x', 'x'.repeat(33)])
     assert.ok(!validTmux(bad), bad);
   const row = (local, remoteHost, remote) => ({ local, remoteHost, remote });
   assert.ok(

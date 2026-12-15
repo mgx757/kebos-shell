@@ -1163,7 +1163,7 @@ export const en = {
       save: 'Save host',
     },
     errors: {
-      tmux: 'The tmux session name may use letters, digits, _ and -, at most 32.',
+      tmux: 'The tmux session name may use letters, digits, _ and - (not first), at most 32.',
       forwards:
         'Each forward needs ports 1–65535 and a host name; a local port can be used once, and there can be up to 10.',
       name: 'Enter a name of 1 to 60 characters.',
