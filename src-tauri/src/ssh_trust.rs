@@ -405,9 +405,9 @@ mod tests {
             "ssh-rsa".to_string(),
             "AAAAB3NzaC1yc2EAAAADAQABAAAB".to_string(),
         );
-        assert_eq!(compare(&[], &[a.clone()]), Verdict::Unknown);
+        assert_eq!(compare(&[], std::slice::from_ref(&a)), Verdict::Unknown);
         assert_eq!(
-            compare(&[a.clone()], &[b.clone(), a.clone()]),
+            compare(std::slice::from_ref(&a), &[b.clone(), a.clone()]),
             Verdict::Known
         );
         assert_eq!(compare(&[a], &[b]), Verdict::Changed);
