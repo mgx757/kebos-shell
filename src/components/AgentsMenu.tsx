@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot } from 'lucide-react';
+import { BotMessageSquare } from 'lucide-react';
 import { t } from '../i18n';
 import { useAgentTabs, type AgentTab } from '../useAgentTabs';
 import { useTabDot } from '../useTabDot';
-import { workspace } from '../workspace';
-import { IconButton } from './ui';
+import { useWorkspace, workspace } from '../workspace';
 
 function AgentRow({ tab, onPick }: { tab: AgentTab; onPick: () => void }) {
   const { dot, label } = useTabDot(tab.session);
@@ -44,6 +43,8 @@ function AgentRow({ tab, onPick }: { tab: AgentTab; onPick: () => void }) {
  */
 export default function AgentsMenu() {
   const tabs = useAgentTabs();
+  const { attention } = useWorkspace();
+  const asking = tabs.some((tab) => attention[tab.session.id] !== undefined);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -63,17 +64,20 @@ export default function AgentsMenu() {
   }, [open]);
   return (
     <div className="agents-menu" ref={box}>
-      <IconButton
-        className={`agents-toggle ${open ? 'pressed' : ''}`}
-        label={t('agentTabs.title', { count: tabs.length })}
+      <button
+        type="button"
+        className={`title-pill ${open ? 'pressed' : ''} ${tabs.length ? 'has-count' : ''} ${asking ? 'asking' : ''}`}
+        aria-label={t('agentTabs.title', { count: tabs.length })}
+        title={t('agentTabs.title', { count: tabs.length })}
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        <Bot size={15} />
+        <BotMessageSquare size={15} strokeWidth={1.8} />
         {tabs.length > 0 ? (
-          <span className="agents-count">{tabs.length}</span>
+          <span className="title-pill-count">{tabs.length}</span>
         ) : null}
-      </IconButton>
+        {asking ? <i className="title-pill-alert" aria-hidden="true" /> : null}
+      </button>
       {open ? (
         <div
           className="agents-pop"

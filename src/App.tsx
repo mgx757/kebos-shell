@@ -12,7 +12,6 @@ import {
   ChevronDown,
   CircleQuestionMark,
   FolderKanban,
-  GitCompare,
   HeartPulse,
   Server,
   LoaderCircle,
@@ -41,7 +40,11 @@ import SplitDividers from './components/SplitDividers';
 import TabBar from './components/TabBar';
 import SettingsPage from './components/SettingsPage';
 import SearchAll from './components/SearchAll';
-import ChangesPanel from './components/ChangesPanel';
+import ChangesPanel, {
+  ChangesButton,
+  changesKey,
+  useRepoChanges,
+} from './components/ChangesPanel';
 import AgentsMenu from './components/AgentsMenu';
 import McpApproval from './components/McpApproval';
 import TerminalView from './components/TerminalView';
@@ -76,16 +79,6 @@ const paneArea = (layout: Layout, pane: number) => ({
   gridRow: layout === 4 ? Math.floor(pane / 2) + 1 : 1,
 });
 
-/** Whether the changes panel is open; kept per browser profile. */
-const CHANGES_KEY = 'oluza.changesPanel';
-function readChangesShown() {
-  try {
-    return localStorage.getItem(CHANGES_KEY) !== '0';
-  } catch {
-    return true;
-  }
-}
-
 export default function App() {
   const state = useWorkspace();
   // Re-renders the whole interface when the language changes.
@@ -94,15 +87,6 @@ export default function App() {
   const theme = state.settings.theme;
   useEffect(() => applyTheme(theme), [theme]);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [changesShown, setChangesShown] = useState(readChangesShown);
-  const showChanges = (shown: boolean) => {
-    setChangesShown(shown);
-    try {
-      localStorage.setItem(CHANGES_KEY, shown ? '1' : '0');
-    } catch {
-      // Storage can be unavailable; the choice then lasts until a reload.
-    }
-  };
   const [quitOpen, setQuitOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [maximized, setMaximized] = useState(false);
@@ -135,6 +119,20 @@ export default function App() {
   const runningShells = sessions.filter((s) => s.status === 'running').length;
   const activeId = state.panes[state.focusedPane];
   const onTerminal = state.page === 'terminal';
+  const activeSession = sessions.find((s) => s.id === activeId) ?? null;
+  // The changes panel opens by itself when the active tab's repository has
+  // changes, and closes when it has none. Closed by hand, it stays closed
+  // until the changes differ; the button opens it any time.
+  const repo = useRepoChanges(activeSession, onTerminal);
+  const key = changesKey(repo.changes);
+  const [changesOpened, setChangesOpened] = useState(false);
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const changesShown =
+    onTerminal && (changesOpened || (key !== '' && key !== dismissedKey));
+  const hideChanges = () => {
+    setChangesOpened(false);
+    setDismissedKey(key);
+  };
   const defaultShell = state.settings.defaultShell;
   const bindings = state.settings.keybindings;
   const measured = state.resources.totalMemory > 0;
@@ -289,14 +287,13 @@ export default function App() {
         <div className="titlebar-drag" data-tauri-drag-region />
         {onTerminal ? <AgentsMenu /> : null}
         {onTerminal ? (
-          <IconButton
-            className={`changes-toggle ${changesShown ? 'pressed' : ''}`}
-            label={changesShown ? t('changes.hide') : t('changes.show')}
-            aria-pressed={changesShown}
-            onClick={() => showChanges(!changesShown)}
-          >
-            <GitCompare size={15} />
-          </IconButton>
+          <ChangesButton
+            changes={repo.changes}
+            shown={changesShown}
+            onClick={() =>
+              changesShown ? hideChanges() : setChangesOpened(true)
+            }
+          />
         ) : null}
         <div className="window-controls">
           <IconButton
@@ -474,10 +471,11 @@ export default function App() {
                     colSplit={state.colSplit}
                     rowSplit={state.rowSplit}
                   />
-                  {changesShown && onTerminal ? (
+                  {changesShown ? (
                     <ChangesPanel
-                      session={sessions.find((s) => s.id === activeId) ?? null}
-                      onHide={() => showChanges(false)}
+                      session={activeSession}
+                      repo={repo}
+                      onHide={hideChanges}
                     />
                   ) : null}
                   {Array.from({ length: state.layout }, (_, pane) =>
