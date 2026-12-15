@@ -8,6 +8,7 @@ import { RenameInput, SessionMenu } from './RenameInput';
 import { ShellIcon } from './ui';
 import { useTabDot } from '../useTabDot';
 import { shortBranch, useGitBranch } from '../useGitBranch';
+import { shortTabName } from '../shortName';
 import { exportOutput } from '../exportOutput';
 import { t } from '../i18n';
 
@@ -103,7 +104,9 @@ export default function SessionTab({
       {renaming ? (
         <RenameInput session={session} className="tab-rename" />
       ) : (
-        <bdi className="tab-name">{session.name}</bdi>
+        <bdi className="tab-name" title={session.name}>
+          {shortTabName(session.name, session.shell)}
+        </bdi>
       )}
       {git && !renaming ? (
         <span
