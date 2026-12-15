@@ -562,6 +562,16 @@ export interface Host {
   jumpHost?: string;
   /** One of the 6 group tints (0–5). */
   groupColor?: number;
+  /** The tmux session opened or joined on connect; none for a plain shell. */
+  tmux?: string;
+  /** Local ports forwarded to the host while connected. */
+  forwards?: Forward[];
+}
+/** `127.0.0.1:localPort` here reaches `remoteHost:remotePort` on the host. */
+export interface Forward {
+  localPort: number;
+  remoteHost: string;
+  remotePort: number;
 }
 export type HostInput = Omit<Host, 'id'>;
 

@@ -16,7 +16,10 @@ use std::{
 };
 
 /// The `hosts.json` schema this version reads and writes.
-pub const SCHEMA_VERSION: u32 = 1;
+/// Version 2 added `tmux` and `forwards`; a version 1 file has neither.
+pub const SCHEMA_VERSION: u32 = 2;
+/// Port forwards kept per host.
+pub const MAX_FORWARDS: usize = 10;
 const MAX_HOSTS: usize = 200;
 /// The most of `~/.ssh/config` that is read.
 const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
@@ -37,6 +40,23 @@ pub struct Host {
     pub jump_host: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_color: Option<u8>,
+    /// The tmux session to open or go back to on the host; `None` opens a
+    /// plain shell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tmux: Option<String>,
+    /// Local ports forwarded to the host while the tab is connected.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forwards: Vec<Forward>,
+}
+
+/// `127.0.0.1:local_port` on this computer reaches `remote_host:remote_port`
+/// as the SSH host sees it (`ssh -L`).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Forward {
+    pub local_port: u16,
+    pub remote_host: String,
+    pub remote_port: u16,
 }
 
 /// A host as the user entered it: everything but the id.
@@ -53,6 +73,10 @@ pub struct HostInput {
     pub jump_host: Option<String>,
     #[serde(default)]
     pub group_color: Option<u8>,
+    #[serde(default)]
+    pub tmux: Option<String>,
+    #[serde(default)]
+    pub forwards: Vec<Forward>,
 }
 
 fn invalid(message: &str) -> AppError {
@@ -116,6 +140,35 @@ fn valid_identity(file: &str) -> bool {
         && Path::new(file).is_file()
 }
 
+/// A tmux session name: letters, digits, `_` and `-`, as tmux allows them
+/// without quoting.
+fn valid_tmux(name: &str) -> bool {
+    (1..=32).contains(&name.len())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+}
+
+/// Why a port forward can't be used, if it can't.
+fn forward_problem(forwards: &[Forward]) -> Option<&'static str> {
+    if forwards.len() > MAX_FORWARDS {
+        return Some("There is a limit of 10 port forwards per host.");
+    }
+    let mut locals = std::collections::HashSet::new();
+    for f in forwards {
+        if f.local_port == 0 || f.remote_port == 0 {
+            return Some("Forwarded ports must be 1–65535.");
+        }
+        if !valid_host(&f.remote_host) {
+            return Some("A forward's remote host must be a host name or address.");
+        }
+        if !locals.insert(f.local_port) {
+            return Some("Each local port can be forwarded once.");
+        }
+    }
+    None
+}
+
 /// Why a host can't be used, in the words shown beside the field.
 pub fn problem(input: &HostInput) -> Option<String> {
     let text = if !valid_name(&input.name) {
@@ -136,6 +189,10 @@ pub fn problem(input: &HostInput) -> Option<String> {
         "The jump host must look like user@host:port."
     } else if input.group_color.is_some_and(|c| c >= TINTS) {
         "The colour must be one of the 6 tints."
+    } else if input.tmux.as_deref().is_some_and(|t| !valid_tmux(t)) {
+        "The tmux session name may use letters, digits, _ and - (at most 32)."
+    } else if let Some(text) = forward_problem(&input.forwards) {
+        text
     } else {
         return None;
     };
@@ -161,7 +218,20 @@ fn normalized(mut input: HostInput) -> HostInput {
     };
     blank(&mut input.identity_file);
     blank(&mut input.jump_host);
+    blank(&mut input.tmux);
+    for forward in &mut input.forwards {
+        forward.remote_host = forward.remote_host.trim().into();
+    }
     input
+}
+
+/// What runs on the host for a tmux tab: the named session, made or joined,
+/// or the login shell where tmux isn't installed. Fixed text around a name
+/// that `valid_tmux` allowed.
+pub fn tmux_command(session: &str) -> String {
+    format!(
+        "command -v tmux >/dev/null 2>&1 && exec tmux new-session -A -s {session} || exec \"$SHELL\" -l"
+    )
 }
 
 // ---- Arguments --------------------------------------------------------------
@@ -178,18 +248,46 @@ pub fn arguments(host: &Host) -> AppResult<Vec<String>> {
         identity_file: host.identity_file.clone(),
         jump_host: host.jump_host.clone(),
         group_color: host.group_color,
+        tmux: host.tmux.clone(),
+        forwards: host.forwards.clone(),
     };
     checked(&input)?;
     let mut args = vec!["-p".into(), host.port.to_string()];
+    // A dead link is noticed within 45 seconds instead of hanging the tab.
+    args.extend([
+        "-o".into(),
+        "ServerAliveInterval=15".into(),
+        "-o".into(),
+        "ServerAliveCountMax=3".into(),
+    ]);
     if let Some(file) = &host.identity_file {
         args.extend(["-i".into(), file.clone()]);
     }
     if let Some(jump) = &host.jump_host {
         args.extend(["-J".into(), jump.clone()]);
     }
+    for f in &host.forwards {
+        // Only this computer can use the port, never the network around it.
+        let remote = f.remote_host.trim_start_matches('[').trim_end_matches(']');
+        let remote = if remote.contains(':') {
+            format!("[{remote}]")
+        } else {
+            remote.to_owned()
+        };
+        args.extend([
+            "-L".into(),
+            format!("127.0.0.1:{}:{remote}:{}", f.local_port, f.remote_port),
+        ]);
+    }
+    if host.tmux.is_some() {
+        args.push("-t".into());
+    }
     // ssh takes an IPv6 address without its brackets.
     let bare = host.host.trim_start_matches('[').trim_end_matches(']');
     args.extend(["--".into(), format!("{}@{bare}", host.user)]);
+    if let Some(session) = &host.tmux {
+        args.push(tmux_command(session));
+    }
     Ok(args)
 }
 
@@ -218,8 +316,15 @@ struct HostsFile {
 /// One upgrade step, from `from` to `from + 1`. There is none yet: the first
 /// change to the shape adds one here, with a test that loads a file of the
 /// version before.
-fn migrate(from: u32, _value: Value) -> Result<Value, String> {
-    Err(format!("no upgrade from schema version {from}"))
+fn migrate(from: u32, mut value: Value) -> Result<Value, String> {
+    match from {
+        // Version 2 only adds fields with defaults: no tmux, no forwards.
+        1 => {
+            value["schemaVersion"] = Value::from(2);
+            Ok(value)
+        }
+        _ => Err(format!("no upgrade from schema version {from}")),
+    }
 }
 
 fn load(data: &[u8]) -> AppResult<Vec<Host>> {
@@ -332,6 +437,8 @@ impl HostStore {
                 identity_file: input.identity_file,
                 jump_host: input.jump_host,
                 group_color: input.group_color,
+                tmux: input.tmux.clone(),
+                forwards: input.forwards.clone(),
             });
         }
         self.persist(hosts)
@@ -346,6 +453,8 @@ impl HostStore {
             identity_file: host.identity_file,
             jump_host: host.jump_host,
             group_color: host.group_color,
+            tmux: host.tmux.clone(),
+            forwards: host.forwards.clone(),
         });
         checked(&input)?;
         let mut hosts = self.hosts.clone();
@@ -362,6 +471,8 @@ impl HostStore {
             identity_file: input.identity_file,
             jump_host: input.jump_host,
             group_color: input.group_color,
+            tmux: input.tmux.clone(),
+            forwards: input.forwards.clone(),
         };
         self.persist(hosts)
     }
@@ -533,6 +644,8 @@ pub fn entry_input(entry: &ImportedHost) -> HostInput {
         identity_file: entry.identity_file.clone(),
         jump_host: entry.proxy_jump.clone(),
         group_color: None,
+        tmux: None,
+        forwards: Vec::new(),
     }
 }
 

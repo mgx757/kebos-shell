@@ -4553,3 +4553,39 @@ kbd,
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+
+/* tmux and port forwards, in the host form. */
+.host-session,
+.host-forwards {
+  display: grid;
+  gap: 8px;
+}
+.host-session .check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.forward-row {
+  display: grid;
+  grid-template-columns: auto 72px auto 1fr auto 72px auto;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--paper-3);
+}
+.forward-row input {
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--ink-2);
+  color: var(--paper);
+  font: inherit;
+}
+.host-forwards > .button {
+  justify-self: start;
+  gap: 6px;
+}

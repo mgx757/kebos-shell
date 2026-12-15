@@ -601,6 +601,8 @@ fn host(name: &str) -> HostInput {
         identity_file: None,
         jump_host: None,
         group_color: None,
+        tmux: None,
+        forwards: Vec::new(),
     }
 }
 
@@ -619,6 +621,8 @@ fn hosts_are_added_changed_and_removed_and_bad_ones_are_refused() {
         identity_file: Some(format!("  {}  ", key.display())),
         jump_host: Some("jump@bastion.example.com:2222".into()),
         group_color: Some(5),
+        tmux: None,
+        forwards: Vec::new(),
     };
     let hosts = s.add_host(full).unwrap();
     let first = hosts[0].clone();
@@ -764,6 +768,8 @@ fn hosts_are_added_changed_and_removed_and_bad_ones_are_refused() {
             "a seventh colour",
             HostInput {
                 group_color: Some(6),
+                tmux: None,
+                forwards: Vec::new(),
                 ..host("x")
             },
         ),
@@ -783,6 +789,8 @@ fn hosts_are_added_changed_and_removed_and_bad_ones_are_refused() {
             identity_file: input.identity_file,
             jump_host: input.jump_host,
             group_color: input.group_color,
+            tmux: input.tmux.clone(),
+            forwards: input.forwards.clone(),
         };
         assert_eq!(
             code(s.update_host(changed)),

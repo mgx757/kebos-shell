@@ -758,6 +758,8 @@ fn a_dropped_ssh_session_is_reported_and_can_be_reconnected_and_restored() {
             identity_file: None,
             jump_host: None,
             group_color: None,
+            tmux: None,
+            forwards: Vec::new(),
         })
         .unwrap();
     let host = hosts[0].clone();

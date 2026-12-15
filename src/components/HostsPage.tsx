@@ -16,7 +16,8 @@ import {
 } from 'lucide-react';
 import { api, desktop, errorMessage } from '../api';
 import { GROUP_TINTS } from '../groups';
-import { hostProblems, importable } from '../hosts';
+import { MAX_FORWARDS, hostProblems, importable } from '../hosts';
+import type { ForwardRow } from '../hosts';
 import type { HostField } from '../hosts';
 import type { Host, ImportedHost } from '../types';
 import { useWorkspace, workspace } from '../workspace';
@@ -78,6 +79,19 @@ function HostDialog({
   const [address, setAddress] = useState(host?.host ?? '');
   const [port, setPort] = useState(String(host?.port ?? 22));
   const [identity, setIdentity] = useState(host?.identityFile ?? '');
+  const [tmuxOn, setTmuxOn] = useState(Boolean(host?.tmux));
+  const [tmuxName, setTmuxName] = useState(host?.tmux ?? 'oluza');
+  const [forwards, setForwards] = useState<ForwardRow[]>(
+    (host?.forwards ?? []).map((f) => ({
+      local: String(f.localPort),
+      remoteHost: f.remoteHost,
+      remote: String(f.remotePort),
+    })),
+  );
+  const setForward = (i: number, patch: Partial<ForwardRow>) =>
+    setForwards((rows) =>
+      rows.map((row, j) => (j === i ? { ...row, ...patch } : row)),
+    );
   const [jump, setJump] = useState(host?.jumpHost ?? '');
   const [color, setColor] = useState<number | undefined>(host?.groupColor);
   const [touched, setTouched] = useState<Partial<Record<HostField, boolean>>>(
@@ -95,6 +109,8 @@ function HostDialog({
     user,
     identity,
     jump,
+    tmux: tmuxOn ? tmuxName : null,
+    forwards,
   });
   const shown = (field: HostField) =>
     submitted || touched[field] ? problems[field] : undefined;
@@ -155,6 +171,12 @@ function HostDialog({
           identityFile: identity.trim() || undefined,
           jumpHost: jump.trim() || undefined,
           groupColor: color,
+          tmux: tmuxOn ? tmuxName.trim() : undefined,
+          forwards: forwards.map((row) => ({
+            localPort: Number(row.local.trim()),
+            remoteHost: row.remoteHost.trim(),
+            remotePort: Number(row.remote.trim()),
+          })),
         },
         host?.id,
       );
@@ -268,6 +290,98 @@ function HostDialog({
           ltr: true,
           note: t('hosts.form.jumpNote'),
         })}
+        <fieldset className="host-session">
+          <legend>{t('hosts.form.session')}</legend>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={tmuxOn}
+              disabled={saving}
+              onChange={(e) => setTmuxOn(e.target.checked)}
+            />
+            <span>{t('hosts.form.tmux')}</span>
+          </label>
+          {tmuxOn ? (
+            <label className="field">
+              <span>{t('hosts.form.tmuxName')}</span>
+              <input
+                value={tmuxName}
+                dir="ltr"
+                spellCheck={false}
+                disabled={saving}
+                aria-invalid={problems.tmux ? true : undefined}
+                onChange={(e) => setTmuxName(e.target.value)}
+              />
+            </label>
+          ) : null}
+          <small>
+            {problems.tmux && (submitted || tmuxOn)
+              ? t('hosts.errors.tmux')
+              : t('hosts.form.tmuxNote')}
+          </small>
+        </fieldset>
+        <fieldset className="host-forwards">
+          <legend>{t('hosts.form.forwards')}</legend>
+          {forwards.map((row, i) => (
+            <div className="forward-row" key={i} dir="ltr">
+              <span>127.0.0.1:</span>
+              <input
+                aria-label={t('hosts.form.localPort')}
+                inputMode="numeric"
+                value={row.local}
+                placeholder="5432"
+                disabled={saving}
+                onChange={(e) => setForward(i, { local: e.target.value })}
+              />
+              <span>→</span>
+              <input
+                aria-label={t('hosts.form.remoteHost')}
+                value={row.remoteHost}
+                placeholder="localhost"
+                spellCheck={false}
+                disabled={saving}
+                onChange={(e) => setForward(i, { remoteHost: e.target.value })}
+              />
+              <span>:</span>
+              <input
+                aria-label={t('hosts.form.remotePort')}
+                inputMode="numeric"
+                value={row.remote}
+                placeholder="5432"
+                disabled={saving}
+                onChange={(e) => setForward(i, { remote: e.target.value })}
+              />
+              <IconButton
+                label={t('hosts.form.removeForward')}
+                disabled={saving}
+                onClick={() =>
+                  setForwards((rows) => rows.filter((_, j) => j !== i))
+                }
+              >
+                <X size={14} />
+              </IconButton>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="button button-quiet"
+            disabled={saving || forwards.length >= MAX_FORWARDS}
+            onClick={() =>
+              setForwards((rows) => [
+                ...rows,
+                { local: '', remoteHost: 'localhost', remote: '' },
+              ])
+            }
+          >
+            <Plus size={14} />
+            {t('hosts.form.addForward')}
+          </button>
+          <small>
+            {problems.forwards && submitted
+              ? t('hosts.errors.forwards')
+              : t('hosts.form.forwardsNote')}
+          </small>
+        </fieldset>
         <fieldset>
           <legend>{t('hosts.form.color')}</legend>
           <Swatches value={color} onChange={setColor} disabled={saving} />
@@ -454,6 +568,8 @@ function KeySetup({ host, onClose }: { host: Host; onClose: () => void }) {
           identityFile: file,
           jumpHost: host.jumpHost,
           groupColor: host.groupColor,
+          tmux: host.tmux,
+          forwards: host.forwards,
         },
         host.id,
       );
