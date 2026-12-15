@@ -296,7 +296,7 @@ fn export_holds_every_report_and_the_csv() {
     let dir = folder();
     let reports = open(&dir, MIDNIGHT - 10);
     reports.sample(&now(MIDNIGHT + 10, 1), 0);
-    let zip = reports.export("time,app\n");
+    let zip = reports.export("time,app\n").unwrap();
     let text = String::from_utf8_lossy(&zip);
     assert!(text.contains("reports/2026-11-09.json"));
     assert!(text.contains("reports/2026-11-10.json"));

@@ -588,7 +588,10 @@ async fn export_health_reports(
     tauri::async_runtime::spawn_blocking(move || {
         let reports = health::reports::current()
             .ok_or_else(|| AppError::not_found("The daily reports are not open."))?;
-        output_export::save_zip(&path, &reports.export(&csv))
+        let zip = reports
+            .export(&csv)
+            .ok_or_else(|| AppError::io("The reports could not be packed into a .zip file."))?;
+        output_export::save_zip(&path, &zip)
     })
     .await
     .map_err(|e| AppError::io(e.to_string()))
