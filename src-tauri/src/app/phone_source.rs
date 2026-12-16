@@ -252,14 +252,7 @@ mod tests {
     #[test]
     fn administrator_and_ssh_sessions_are_not_visible_to_a_phone() {
         for permission in ["user", "administrator", "inherited-administrator"] {
-            for shell in [
-                "pwsh",
-                "powershell",
-                "cmd",
-                "git-bash",
-                "wsl:Ubuntu",
-                "ssh:host-1",
-            ] {
+            for shell in ["pwsh", "powershell", "cmd", "git-bash", "wsl:Ubuntu", SSH] {
                 let info = session(permission, shell, "running", None);
                 let wanted = permission == "user" && !shell.starts_with("ssh:");
                 assert_eq!(shown(&info), wanted, "{permission} {shell}");
