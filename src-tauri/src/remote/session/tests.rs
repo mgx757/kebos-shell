@@ -81,6 +81,9 @@ impl Host for Fake {
             Outcome::Allowed => PairOutcome::Added("ffeeddccbbaa99887766554433221100".into()),
         }
     }
+    fn snapshot_version(&self) -> u64 {
+        0
+    }
     fn snapshot(&self) -> Body {
         Body::Snapshot {
             projects: vec![ProjectInfo {

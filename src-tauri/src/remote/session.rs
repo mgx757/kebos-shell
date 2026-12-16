@@ -37,6 +37,8 @@ pub trait Host {
     fn pairing_outcome(&mut self, ticket: u64) -> PairOutcome;
     /// The `snapshot` body.
     fn snapshot(&self) -> Body;
+    /// A number that changes whenever the snapshot would.
+    fn snapshot_version(&self) -> u64;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
