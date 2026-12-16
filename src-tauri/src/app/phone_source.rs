@@ -233,6 +233,9 @@ mod tests {
     use crate::models::SessionInfo as Session;
     use serde_json::json;
 
+    /// An SSH host is named by its id in `hosts.json`, a UUID.
+    const SSH: &str = "ssh:6f1c1f0e-3a54-4f0b-9a6e-0d6c7c1f2a11";
+
     fn session(permission: &str, shell: &str, status: &str, readiness: Option<&str>) -> Session {
         let mut value = json!({
             "id": "s1", "name": "dev", "shell": shell,
