@@ -375,6 +375,9 @@ export interface Settings {
   mcpActions: boolean;
   /** Commands an agent may run in a folder without asking. */
   mcpRules: McpRule[];
+  /** The app listens for paired phones on the local network. */
+  phoneAccess: boolean;
+  phonePort: number;
 }
 /** An agent's action waiting for the user, from `mcp-approval`. */
 /** A file or folder on an SSH host (`sftp.rs`). */
@@ -482,6 +485,8 @@ export const defaultSettings: Settings = {
   mcpReadSsh: false,
   mcpActions: false,
   mcpRules: [],
+  phoneAccess: false,
+  phonePort: 47821,
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */
@@ -742,4 +747,31 @@ export interface HealthDay {
 export interface FreedMemory {
   before: HealthNow;
   after: HealthNow;
+}
+
+/** A paired phone, from `phone_status`. Times are Unix seconds. */
+export interface PhoneDevice {
+  id: string;
+  name: string;
+  tiers: string[];
+  pairedAt: number;
+  lastSeen: number | null;
+}
+/** The listener and the phones, from `phone_status`. */
+export interface PhoneStatus {
+  running: boolean;
+  port: number | null;
+  fingerprint: string | null;
+  devices: PhoneDevice[];
+  /** `devices.json` is from a newer app or damaged, and is left alone. */
+  devicesLocked: boolean;
+  /** Unix seconds until which the pairing QR code works. */
+  pairingUntil: number | null;
+  request: { name: string; code: string } | null;
+}
+/** What the phone scans, from `phone_open_pairing`. */
+export interface PhoneInvite {
+  payload: string;
+  svg: string;
+  until: number;
 }

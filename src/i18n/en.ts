@@ -728,6 +728,38 @@ export const en = {
       commandStatusNote:
         'Mark tabs while a command runs and when it succeeds or fails. Applies to new sessions.',
     },
+    phone: {
+      title: 'Phone',
+      enabled: 'Allow a paired phone to connect',
+      enabledNote:
+        'Off by default. When on, OLUZA Shell listens on your local network or VPN only, and a phone sees projects, ports, sessions and health, read-only. Administrator and SSH sessions are never shown, and no secrets are sent. Windows may ask you to allow the connection the first time.',
+      port: 'Port',
+      portNote:
+        'A number from 1024 to 65535. A phone paired earlier keeps working after a change only if you pair it again.',
+      running: 'Listening on port {port}',
+      stopped: 'Not listening',
+      fingerprint: 'Certificate fingerprint (SHA-256)',
+      pair: 'Pair a phone',
+      pairNote:
+        'Open the app on the phone and scan this code. It works once, for two minutes.',
+      qrLabel: 'Pairing code',
+      cancelPairing: 'Cancel pairing',
+      turnOnFirst: 'Turn the setting on first.',
+      requestTitle: '{name} wants to pair',
+      requestNote: 'Allow it only if the phone shows the same code.',
+      code: 'Code',
+      allow: 'Allow',
+      deny: 'Deny',
+      devices: 'Paired phones',
+      none: 'No phone is paired.',
+      pairedAt: 'Paired {when}',
+      lastSeen: 'Last seen {when}',
+      neverSeen: 'Never connected',
+      revoke: 'Remove {name}',
+      removed: 'The phone was removed and disconnected.',
+      locked:
+        'The list of phones is from a newer version of the app or damaged, so it is left alone and no phone can be paired.',
+    },
     mcp: {
       title: 'AI agents (MCP)',
       enabled: 'Allow AI agents to connect (MCP)',

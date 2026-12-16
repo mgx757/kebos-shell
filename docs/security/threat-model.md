@@ -149,7 +149,7 @@ Administrator and SSH sessions are never pinned in 1.7: the host runs at the app
 3. **LAN or VPN only in v1. No relay, no cloud.** The listener refuses peers whose address isn't private, loopback or link-local, or a VPN range the user chose. Away from home the user needs their own VPN.
 4. **Administrator and SSH sessions never appear on the phone**, with no setting to change that in v1. Secrets and environment values are never sent.
 
-**The real gate is the "Phone access" setting.** It is off by default, and while it is off there is **no listener at all**: no socket, no thread, no certificate use (`with_phone_access_off_nothing_listens`). Turning it on shows what Windows Firewall will ask, and says that OLUZA Shell changes no firewall rule itself. The listener binds one chosen port on the interfaces the user selected, not on every interface.
+**The real gate is the "Phone access" setting.** It is off by default, and while it is off there is **no listener at all**: no socket, no thread, no certificate use (`with_phone_access_off_nothing_listens`). Turning it on shows what Windows Firewall will ask, and says that OLUZA Shell changes no firewall rule itself. The listener binds one chosen port (default 47821) on every interface, then refuses at accept time any peer that is not loopback, private, link-local or in 100.64.0.0/10, before reading a byte (`allowed_peer`). Choosing interfaces is not done in v1; the Windows Firewall "Private" profile is the way to narrow it further.
 
 **Three permission tiers, per device, each off until the user turns it on:**
 

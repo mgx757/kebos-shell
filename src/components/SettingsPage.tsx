@@ -26,6 +26,7 @@ import {
 } from '../keybindings';
 import AgentSettings from './AgentSettings';
 import McpSettings from './McpSettings';
+import PhoneSettings from './PhoneSettings';
 import { t } from '../i18n';
 import {
   activeScheme,
@@ -917,6 +918,8 @@ export default function SettingsPage() {
         <AgentSettings />
 
         <McpSettings />
+
+        <PhoneSettings />
 
         <section className="settings-block">
           <h2 className="block-title">{t('settings.permissions.title')}</h2>
