@@ -39,6 +39,8 @@ mod platform;
 mod ports;
 #[cfg(test)]
 mod proptest_support;
+// Public so the protocol, which nothing uses until the listener exists, isn't dead code.
+pub mod remote;
 mod restart;
 mod scrollback;
 mod secrets;
