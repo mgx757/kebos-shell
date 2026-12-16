@@ -29,7 +29,10 @@ fn a_pairing_needs_allow_on_the_pc() {
     let allowed = pairing.allow(NOW + 10).unwrap();
     assert_eq!(allowed.device_id, ID);
     assert_eq!(allowed.public_key, vec![4; 65]);
-    assert_eq!(pairing.outcome(NOW + 11, ticket), Outcome::Allowed);
+    assert_eq!(
+        pairing.outcome(NOW + 11, ticket),
+        Outcome::Allowed(ID.into())
+    );
     // Read once; then nothing is left, and Allow can't be pressed again.
     assert_eq!(pairing.outcome(NOW + 12, ticket), Outcome::Refused);
     assert!(pairing.allow(NOW + 12).is_none());

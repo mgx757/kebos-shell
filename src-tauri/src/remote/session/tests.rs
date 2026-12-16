@@ -78,7 +78,7 @@ impl Host for Fake {
         match self.pairing.outcome(self.seconds, ticket) {
             Outcome::Waiting => PairOutcome::Waiting,
             Outcome::Refused => PairOutcome::Refused,
-            Outcome::Allowed => PairOutcome::Added("ffeeddccbbaa99887766554433221100".into()),
+            Outcome::Allowed(id) => PairOutcome::Added(id),
         }
     }
     fn snapshot_version(&self) -> u64 {

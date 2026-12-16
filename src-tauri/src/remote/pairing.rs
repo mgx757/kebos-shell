@@ -28,11 +28,12 @@ pub struct Allowed {
 }
 
 /// What the phone's connection finds out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     /// Still waiting for the user.
     Waiting,
-    Allowed,
+    /// The user allowed it; this is the new device's id.
+    Allowed(String),
     /// Refused, expired or replaced.
     Refused,
 }
@@ -169,7 +170,7 @@ impl Pairing {
             return Outcome::Refused;
         };
         let outcome = match pending.decision {
-            Some(true) => Outcome::Allowed,
+            Some(true) => Outcome::Allowed(pending.device_id.clone()),
             Some(false) => Outcome::Refused,
             None if now >= pending.until => Outcome::Refused,
             None => Outcome::Waiting,

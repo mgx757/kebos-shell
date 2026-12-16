@@ -8,6 +8,7 @@ use rustls::{
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
+#[derive(Clone)]
 pub struct Identity {
     cert_der: Vec<u8>,
     key_der: Vec<u8>,
