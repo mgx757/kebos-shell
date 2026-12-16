@@ -192,11 +192,9 @@ fn health(system: &mut System) -> Health {
     let total = system.total_memory();
     let used = system.used_memory();
     let percent = |part: u64, whole: u64| -> u8 {
-        if whole == 0 {
-            0
-        } else {
-            u8::try_from((part.saturating_mul(100) / whole).min(100)).unwrap_or(100)
-        }
+        part.saturating_mul(100)
+            .checked_div(whole)
+            .map_or(0, |value| u8::try_from(value.min(100)).unwrap_or(100))
     };
     let app_memory = system.process(me).map_or(0, |p| p.memory());
     Health {
