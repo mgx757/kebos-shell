@@ -106,28 +106,16 @@ fn empty() -> Body {
 fn build(app: &AppState, system: &mut System) -> Body {
     // Only the user's own local sessions: an SSH session's output may hold
     // anything, and an administrator session is not the phone's business.
-    let shown: Vec<_> = app
-        .engine
-        .list()
-        .into_iter()
-        .filter(|info| info.permission == Permission::User && !info.shell.is_ssh())
-        .collect();
+    let visible: Vec<_> = app.engine.list().into_iter().filter(shown).collect();
     let projects = app.store.lock().projects.clone();
     let projects = projects
         .into_iter()
         .map(|project| {
-            let latest = shown
+            let latest = visible
                 .iter()
                 .filter(|s| s.project_id.as_deref() == Some(project.id.as_str()))
                 .max_by_key(|s| s.started_at);
-            let state = match latest {
-                Some(s) if s.status == Status::Starting => ProjectState::Starting,
-                Some(s) if s.status == Status::Running => match s.readiness {
-                    Some(Readiness::Starting) => ProjectState::Starting,
-                    Some(Readiness::Ready) | None => ProjectState::Ready,
-                },
-                _ => ProjectState::Stopped,
-            };
+            let state = project_state(latest);
             ProjectInfo {
                 id: project.id,
                 name: project.name,
@@ -135,24 +123,13 @@ fn build(app: &AppState, system: &mut System) -> Body {
             }
         })
         .collect();
-    let sessions = shown
-        .iter()
-        .map(|s| SessionInfo {
-            id: s.id.clone(),
-            name: s.name.clone(),
-            shell: s.shell.id(),
-            status: match s.status {
-                Status::Exited => SessionStatus::Exited,
-                Status::Starting | Status::Running => SessionStatus::Running,
-            },
-        })
-        .collect();
+    let sessions = visible.iter().map(session_view).collect();
     // A port that belongs to an administrator or SSH session is not listed.
     let hidden: Vec<String> = app
         .engine
         .list()
         .into_iter()
-        .filter(|info| info.permission != Permission::User || info.shell.is_ssh())
+        .filter(|info| !shown(info))
         .map(|info| info.id)
         .collect();
     let ports = app
@@ -177,6 +154,38 @@ fn build(app: &AppState, system: &mut System) -> Body {
         sessions,
         ports,
         health: health(system),
+    }
+}
+
+/// Whether a session may be shown on a phone: the user's own, local ones.
+/// An SSH session's output may hold anything, and an administrator session
+/// (also one inherited from an administrator app) is not the phone's business.
+fn shown(info: &crate::models::SessionInfo) -> bool {
+    info.permission == Permission::User && !info.shell.is_ssh()
+}
+
+/// What a project is doing, from its newest shown session.
+fn project_state(latest: Option<&crate::models::SessionInfo>) -> ProjectState {
+    match latest {
+        Some(s) if s.status == Status::Starting => ProjectState::Starting,
+        Some(s) if s.status == Status::Running => match s.readiness {
+            Some(Readiness::Starting) => ProjectState::Starting,
+            Some(Readiness::Ready) | None => ProjectState::Ready,
+        },
+        _ => ProjectState::Stopped,
+    }
+}
+
+/// A session as the phone sees it: no folder, command, process id or variable.
+fn session_view(s: &crate::models::SessionInfo) -> SessionInfo {
+    SessionInfo {
+        id: s.id.clone(),
+        name: s.name.clone(),
+        shell: s.shell.id(),
+        status: match s.status {
+            Status::Exited => SessionStatus::Exited,
+            Status::Starting | Status::Running => SessionStatus::Running,
+        },
     }
 }
 
@@ -215,5 +224,72 @@ impl Seal for Protected {
 
     fn unseal(&self, data: &[u8], entropy: &[u8]) -> io::Result<Vec<u8>> {
         platform::data_protector().unprotect(data, entropy)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::SessionInfo as Session;
+    use serde_json::json;
+
+    fn session(permission: &str, shell: &str, status: &str, readiness: Option<&str>) -> Session {
+        let mut value = json!({
+            "id": "s1", "name": "dev", "shell": shell,
+            "directory": "C:\\Secret\\Folder", "permission": permission,
+            "status": status, "pid": 4242, "projectId": null, "startedAt": 1,
+            "exitCode": null, "cwd": "C:\\Secret\\Elsewhere",
+        });
+        if let Some(readiness) = readiness {
+            value["readiness"] = json!(readiness);
+        }
+        serde_json::from_value(value).expect("a session")
+    }
+
+    #[test]
+    fn administrator_and_ssh_sessions_are_not_visible_to_a_phone() {
+        for permission in ["user", "administrator", "inherited-administrator"] {
+            for shell in [
+                "pwsh",
+                "powershell",
+                "cmd",
+                "git-bash",
+                "wsl:Ubuntu",
+                "ssh:host-1",
+            ] {
+                let info = session(permission, shell, "running", None);
+                let wanted = permission == "user" && !shell.starts_with("ssh:");
+                assert_eq!(shown(&info), wanted, "{permission} {shell}");
+            }
+        }
+    }
+
+    #[test]
+    fn snapshots_hold_no_secret() {
+        let info = session("user", "pwsh", "running", Some("ready"));
+        let text = serde_json::to_string(&session_view(&info)).expect("json");
+        // Only the id, the name, the shell and whether it runs.
+        for leaked in ["Secret", "4242", "directory", "cwd", "pid", "env"] {
+            assert!(!text.contains(leaked), "{leaked} is in {text}");
+        }
+        assert_eq!(
+            text,
+            r#"{"id":"s1","name":"dev","shell":"pwsh","status":"running"}"#
+        );
+    }
+
+    #[test]
+    fn a_project_is_ready_when_its_newest_session_is_up_and_stopped_otherwise() {
+        let running = session("user", "pwsh", "running", None);
+        let starting = session("user", "pwsh", "running", Some("starting"));
+        let ready = session("user", "pwsh", "running", Some("ready"));
+        let waiting = session("user", "pwsh", "starting", None);
+        let ended = session("user", "pwsh", "exited", None);
+        assert_eq!(project_state(None), ProjectState::Stopped);
+        assert_eq!(project_state(Some(&ended)), ProjectState::Stopped);
+        assert_eq!(project_state(Some(&running)), ProjectState::Ready);
+        assert_eq!(project_state(Some(&ready)), ProjectState::Ready);
+        assert_eq!(project_state(Some(&starting)), ProjectState::Starting);
+        assert_eq!(project_state(Some(&waiting)), ProjectState::Starting);
     }
 }
