@@ -73,6 +73,9 @@ pub struct AppState {
     /// Agents' actions waiting for the user.
     #[cfg(windows)]
     mcp_approvals: Arc<crate::mcp::approval::Approvals>,
+    /// The listener for the phone while the setting is on, and the paired
+    /// phones.
+    pub phone: Arc<crate::remote::phone::Phone>,
 }
 
 /// Output is kept only for tabs that come back.
@@ -161,9 +164,17 @@ impl AppState {
             mcp_audit,
             #[cfg(windows)]
             mcp_approvals,
+            phone: Arc::new(crate::remote::phone::Phone::open(
+                data,
+                Arc::new(phone_source::Protected),
+                Arc::new(phone_source::PhoneSource::new(weak.clone())),
+                tauri::async_runtime::handle().inner().clone(),
+                env!("CARGO_PKG_VERSION"),
+            )),
         });
         #[cfg(windows)]
         state.mcp.set_enabled(state.get_settings().mcp_enabled);
+        state.apply_phone(&state.get_settings());
         state
             .mcp_approvals
             .set_rules(state.get_settings().mcp_rules);
@@ -249,6 +260,7 @@ impl AppState {
             // Rules removed in Settings stop allowing at once.
             self.mcp_approvals.set_rules(saved.mcp_rules.clone());
         }
+        self.apply_phone(&saved);
         #[cfg(windows)]
         if let Some(host) = self.host.lock().as_ref().filter(|h| h.alive()) {
             host.set_language(language_code(lang));
@@ -1231,6 +1243,7 @@ impl Host for AppHost {
 
 #[cfg(windows)]
 mod mcp_source;
+mod phone_source;
 mod smarts;
 pub use smarts::FileLink;
 mod stacks;
