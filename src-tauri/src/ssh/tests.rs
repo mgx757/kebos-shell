@@ -129,7 +129,7 @@ fn values_that_could_be_options_or_are_malformed_are_refused() {
 proptest! {
     #![proptest_config(config())]
 
-    /// Whatever the fields hold, an accepted host yields only the fixed options,
+    /// Whatever the fields hold, an accepted host yields only the fixed options (the keep-alive `-o` pair among them),
     /// each followed by a value that isn't an option, then `--` and the target.
     #[test]
     fn no_input_can_add_an_option(
@@ -158,8 +158,15 @@ proptest! {
             prop_assert!(!args[n - 1].starts_with('-'));
             let mut i = 0;
             while i < n - 2 {
-                prop_assert!(matches!(args[i].as_str(), "-p" | "-i" | "-J"));
+                prop_assert!(matches!(args[i].as_str(), "-p" | "-i" | "-J" | "-o"));
                 prop_assert!(!args[i + 1].starts_with('-'));
+                // `-o` is only ever one of the fixed keep-alive settings.
+                if args[i] == "-o" {
+                    prop_assert!(matches!(
+                        args[i + 1].as_str(),
+                        "ServerAliveInterval=15" | "ServerAliveCountMax=3"
+                    ));
+                }
                 i += 2;
             }
             prop_assert!(!args.iter().any(|a| a.contains('\0') || a.contains('\n')));
