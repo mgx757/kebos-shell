@@ -4,7 +4,7 @@ name: Release
 # needs the signing key. Runs only when started by hand (Actions > Release >
 # Run workflow), for the version in package.json.
 #
-# Repository secrets it needs:
+# Secrets it needs (store them in the `release` environment):
 #   TAURI_SIGNING_PRIVATE_KEY           the updater key file's contents
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
 #   RELEASES_TOKEN                      a fine-grained token with Contents:
@@ -17,9 +17,13 @@ on:
         description: Publish the release (off builds and keeps the files only)
         type: boolean
         default: true
+      allow_unsigned:
+        description: Allow an installer without an Authenticode signature (no certificate yet)
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -27,26 +31,33 @@ concurrency:
 
 jobs:
   release:
+    # A copy of this file on another branch could be edited to print the key, so
+    # this check is only a guard against mistakes. The real protection is the
+    # `release` environment: set "Deployment branches" to main only, add a required
+    # reviewer, and keep the three secrets there, not in the repository's secrets.
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     environment: release
+    # Only the last step needs write access: it pushes the version tag.
+    permissions:
+      contents: write
     env:
       RELEASES_REPO: mgx757/oluza-shell-releases
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 26
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy, rustfmt
           targets: x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
+      # No build cache here: CI writes the same cache on every push, and this job
+      # builds with the signing key in its environment.
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
         with:
-          workspaces: src-tauri
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-audit
+          tool: cargo-audit@0.23.0
 
       - name: Version and release checks
         id: version
@@ -114,7 +125,19 @@ jobs:
           try { npm run release } finally { Remove-Item $key -Force -ErrorAction SilentlyContinue }
           if ($LASTEXITCODE -ne 0) { throw 'The release build failed.' }
 
-      - uses: actions/upload-artifact@v4
+      - name: Check the installer's signature
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ALLOW_UNSIGNED: ${{ inputs.allow_unsigned }}
+        run: |
+          $exe = "release/OLUZA.Shell_${env:VERSION}_x64-setup.exe"
+          $status = (Get-AuthenticodeSignature $exe).Status
+          if ($status -eq 'Valid') { Write-Host 'The installer has a valid Authenticode signature.' }
+          elseif ($env:ALLOW_UNSIGNED -eq 'true') { Write-Host "::warning::The installer is not Authenticode-signed ($status). Allowed by the allow_unsigned input." }
+          else { throw "The installer is not Authenticode-signed ($status). Set OLUZA_SIGN_THUMBPRINT, or start the workflow with allow_unsigned on." }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: oluza-shell-${{ steps.version.outputs.version }}
           path: |

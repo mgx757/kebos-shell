@@ -421,7 +421,7 @@ impl Reports {
     }
 
     /// A `.zip` of every daily report and the memory history as CSV.
-    pub fn export(&self, history_csv: &str) -> Vec<u8> {
+    pub fn export(&self, history_csv: &str) -> Option<Vec<u8>> {
         self.save(&self.state.lock().report);
         let mut entries: Vec<(String, Vec<u8>)> = report_files(&self.dir)
             .into_iter()

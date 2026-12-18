@@ -12,4 +12,5 @@ ignore = [
     "RUSTSEC-2026-0370", # zvariant: unmaintained; D-Bus, Linux only
     "RUSTSEC-2026-0371", # zbus_names: unmaintained; D-Bus, Linux only
     "RUSTSEC-2026-0372", # zvariant_derive: unmaintained; D-Bus, Linux only
+    "RUSTSEC-2026-0543", # chrono: unmaintained; not in the Windows build (cargo tree -i chrono is empty)
 ]
