@@ -34,6 +34,10 @@ pub trait Snapshots: Send + Sync {
     fn snapshot(&self) -> Body;
     /// A number that changes whenever the snapshot does.
     fn version(&self) -> u64;
+    /// See [`super::session::Host::output_start`].
+    fn output_start(&self, session_id: &str, backlog: usize) -> Option<u64>;
+    /// See [`super::session::Host::output_since`].
+    fn output_since(&self, session_id: &str, after: u64, max: usize) -> Option<(u64, Vec<u8>)>;
 }
 
 /// Encryption bound to the current user, for the certificate's key.
@@ -126,6 +130,14 @@ impl Host for Link {
 
     fn snapshot_version(&self) -> u64 {
         self.0.snapshots.version()
+    }
+
+    fn output_start(&self, session_id: &str, backlog: usize) -> Option<u64> {
+        self.0.snapshots.output_start(session_id, backlog)
+    }
+
+    fn output_since(&self, session_id: &str, after: u64, max: usize) -> Option<(u64, Vec<u8>)> {
+        self.0.snapshots.output_since(session_id, after, max)
     }
 }
 
@@ -425,6 +437,23 @@ impl Phone {
 
     pub fn deny(&self) {
         self.state.pairing.lock().deny();
+    }
+
+    /// Lets a phone watch the terminals (its tier `terminal`), or takes that
+    /// away; the stream stops within a moment. Whether the phone was there.
+    pub fn set_terminal_view(&self, id: &str, allowed: bool) -> Result<bool, String> {
+        let tiers: &[Tier] = if allowed {
+            &[Tier::Read, Tier::Terminal]
+        } else {
+            &[Tier::Read]
+        };
+        let found = self.state.devices.lock().set_tiers(id, tiers);
+        if found {
+            self.state
+                .save_devices()
+                .map_err(|_| "The phone list could not be saved.".to_string())?;
+        }
+        Ok(found)
     }
 
     /// Forgets a phone; its connection ends within a second. Whether it was there.

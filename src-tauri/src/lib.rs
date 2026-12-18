@@ -159,6 +159,20 @@ fn phone_deny(state: AppHandleState<'_>) {
 }
 
 #[tauri::command]
+async fn phone_set_terminal_view(
+    state: AppHandleState<'_>,
+    id: String,
+    allowed: bool,
+) -> AppResult<bool> {
+    blocking("phone_set_terminal_view", state, move |s| {
+        s.phone
+            .set_terminal_view(&id, allowed)
+            .map_err(AppError::io)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn phone_revoke(state: AppHandleState<'_>, id: String) -> AppResult<bool> {
     blocking("phone_revoke", state, move |s| {
         s.phone.revoke(&id).map_err(AppError::io)
@@ -1244,6 +1258,7 @@ pub fn run() {
             phone_allow,
             phone_deny,
             phone_revoke,
+            phone_set_terminal_view,
             disconnect_mcp_agents,
             mcp_bridge_path,
             mcp_connect_agent,

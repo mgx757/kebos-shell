@@ -18,9 +18,19 @@ pub const IDLE_MS: u64 = 5 * 60 * 1000;
 /// From connecting to `ready` or `pairPending`, in milliseconds.
 pub const HANDSHAKE_MS: u64 = 5 * 1000;
 /// The tiers this build can serve. A device's other tiers are kept in its
-/// record and take effect when their messages exist (R4 for actions, R5 for the
-/// terminal).
-pub const SUPPORTED_TIERS: [Tier; 1] = [Tier::Read];
+/// record and take effect when their messages exist (R4 for actions, R5 for
+/// typing into a terminal).
+pub const SUPPORTED_TIERS: [Tier; 2] = [Tier::Read, Tier::Terminal];
+/// Sessions one connection may watch at once.
+pub const MAX_ATTACHED: usize = 4;
+/// The history sent when a phone attaches without a sequence number.
+pub const BACKLOG: usize = 256 * 1024;
+/// Output sent but not acknowledged, per session, before sending pauses.
+pub const WINDOW: u64 = 512 * 1024;
+/// One `output` message carries at most this much (the protocol's limit is 64 KiB).
+pub const SLICE: usize = 48 * 1024;
+/// `output` messages sent per session each time the connection is pumped.
+const PER_PUMP: usize = 8;
 
 /// What a connection asks of the app.
 pub trait Host {
@@ -39,6 +49,12 @@ pub trait Host {
     fn snapshot(&self) -> Body;
     /// A number that changes whenever the snapshot would.
     fn snapshot_version(&self) -> u64;
+    /// Where to start reading a session so at most `backlog` bytes of history
+    /// come first. `None` when the session is gone or isn't one a phone may see.
+    fn output_start(&self, session_id: &str, backlog: usize) -> Option<u64>;
+    /// New output of a session after `after`, up to `max` bytes: the sequence
+    /// number of its last chunk and the bytes. `None` as for `output_start`.
+    fn output_since(&self, session_id: &str, after: u64, max: usize) -> Option<(u64, Vec<u8>)>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +84,18 @@ enum Stage {
     Done,
 }
 
+/// One terminal session a phone is watching.
+#[derive(Debug)]
+struct Attach {
+    session_id: String,
+    /// The last chunk sent.
+    sent_seq: u64,
+    /// (sequence number, total bytes sent up to and including it).
+    in_flight: std::collections::VecDeque<(u64, u64)>,
+    sent: u64,
+    acked: u64,
+}
+
 pub struct Connection {
     cert_sha256: [u8; 32],
     app_version: String,
@@ -78,6 +106,7 @@ pub struct Connection {
     last_traffic: u64,
     window_start: u64,
     in_window: u32,
+    attached: Vec<Attach>,
 }
 
 fn say(id: u64, code: WireCode) -> Message {
@@ -118,6 +147,7 @@ impl Connection {
             last_traffic: now,
             window_start: now,
             in_window: 0,
+            attached: Vec::new(),
         }
     }
 
@@ -265,7 +295,7 @@ impl Connection {
                     signature,
                 },
             ) => self.pair(id, &token, &public_key, &device_name, &signature, host),
-            (Stage::Ready { .. }, body) => self.ready_message(id, body),
+            (Stage::Ready { .. }, body) => self.ready_message(id, body, host),
             (Stage::AwaitAuth | Stage::Pairing { .. }, Body::Ping {}) => Step {
                 send: vec![Message::new(id, Body::Pong {})],
                 ..Step::default()
@@ -339,17 +369,62 @@ impl Connection {
         }
     }
 
-    fn ready_message(&mut self, id: u64, body: Body) -> Step {
+    fn ready_message(&mut self, id: u64, body: Body, host: &mut dyn Host) -> Step {
         let reply = |code| Step {
             send: vec![say(id, code)],
             ..Step::default()
         };
+        let may_watch = self.tiers(host).contains(&Tier::Terminal);
         match body {
             Body::Ping {} => Step {
                 send: vec![Message::new(id, Body::Pong {})],
                 ..Step::default()
             },
             Body::Pong {} => Step::default(),
+            Body::OutputAttach {
+                session_id,
+                from_seq,
+            } => {
+                if !may_watch {
+                    return reply(WireCode::PermissionDenied);
+                }
+                let known = self.attached.iter().any(|a| a.session_id == session_id);
+                if !known && self.attached.len() >= MAX_ATTACHED {
+                    return reply(WireCode::Busy);
+                }
+                let Some(start) = host.output_start(&session_id, BACKLOG) else {
+                    return reply(WireCode::NotFound);
+                };
+                self.attached.retain(|a| a.session_id != session_id);
+                self.attached.push(Attach {
+                    session_id,
+                    sent_seq: from_seq.unwrap_or(start),
+                    in_flight: Default::default(),
+                    sent: 0,
+                    acked: 0,
+                });
+                self.pump(host)
+            }
+            Body::Ack { session_id, seq } => {
+                if let Some(attach) = self
+                    .attached
+                    .iter_mut()
+                    .find(|a| a.session_id == session_id)
+                {
+                    while let Some(&(at, total)) = attach.in_flight.front() {
+                        if at > seq {
+                            break;
+                        }
+                        attach.acked = total;
+                        attach.in_flight.pop_front();
+                    }
+                }
+                self.pump(host)
+            }
+            Body::Detach { session_id } => {
+                self.attached.retain(|a| a.session_id != session_id);
+                Step::default()
+            }
             // What the phone may ask for once a tier allows it. No tier it can
             // hold in this build covers any of these, so all are refused.
             Body::ProjectStart { .. }
@@ -357,14 +432,81 @@ impl Connection {
             | Body::ProjectRestart { .. }
             | Body::LogsList { .. }
             | Body::LogsRead { .. }
-            | Body::OutputAttach { .. }
-            | Body::Ack { .. }
-            | Body::Detach { .. }
             | Body::InputOpen { .. }
             | Body::InputWrite { .. }
             | Body::Resize { .. } => reply(WireCode::PermissionDenied),
             // Messages only the PC sends, and the handshake again.
             _ => reply(WireCode::InvalidInput),
+        }
+    }
+
+    /// Whether any terminal is being watched, so the listener knows to call
+    /// [`Connection::pump`] often.
+    pub fn is_watching(&self) -> bool {
+        !self.attached.is_empty()
+    }
+
+    /// Sends new output of the watched sessions, as far as the phone's
+    /// acknowledgements allow. A session that ended or may no longer be
+    /// shown is detached with a `detach` message.
+    pub fn pump(&mut self, host: &mut dyn Host) -> Step {
+        if self.attached.is_empty() || !self.ready() {
+            return Step::default();
+        }
+        if !self.tiers(host).contains(&Tier::Terminal) {
+            let send = self
+                .attached
+                .drain(..)
+                .map(|a| {
+                    Message::new(
+                        0,
+                        Body::Detach {
+                            session_id: a.session_id,
+                        },
+                    )
+                })
+                .collect();
+            return Step {
+                send,
+                ..Step::default()
+            };
+        }
+        let mut send = Vec::new();
+        let mut gone = Vec::new();
+        for attach in &mut self.attached {
+            for _ in 0..PER_PUMP {
+                if attach.sent.saturating_sub(attach.acked) >= WINDOW {
+                    break;
+                }
+                let Some((seq, data)) =
+                    host.output_since(&attach.session_id, attach.sent_seq, SLICE)
+                else {
+                    gone.push(attach.session_id.clone());
+                    break;
+                };
+                if data.is_empty() {
+                    break;
+                }
+                attach.sent_seq = seq;
+                attach.sent += data.len() as u64;
+                attach.in_flight.push_back((seq, attach.sent));
+                send.push(Message::new(
+                    0,
+                    Body::Output {
+                        session_id: attach.session_id.clone(),
+                        seq,
+                        data,
+                    },
+                ));
+            }
+        }
+        for session_id in gone {
+            self.attached.retain(|a| a.session_id != session_id);
+            send.push(Message::new(0, Body::Detach { session_id }));
+        }
+        Step {
+            send,
+            ..Step::default()
         }
     }
 

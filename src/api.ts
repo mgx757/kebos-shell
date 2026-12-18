@@ -221,6 +221,8 @@ export const api = {
   phoneAllow: () => call<void>('phone_allow'),
   phoneDeny: () => call<void>('phone_deny'),
   phoneRevoke: (id: string) => call<boolean>('phone_revoke', { id }),
+  phoneSetTerminalView: (id: string, allowed: boolean) =>
+    call<boolean>('phone_set_terminal_view', { id, allowed }),
   disconnectMcpAgents: () => call<void>('disconnect_mcp_agents'),
   mcpBridgePath: () => call<string>('mcp_bridge_path'),
   mcpConnectAgent: (agent: 'claude' | 'codex') =>

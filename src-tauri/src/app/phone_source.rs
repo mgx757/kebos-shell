@@ -88,6 +88,27 @@ impl Snapshots for PhoneSource {
     fn version(&self) -> u64 {
         self.refresh().1
     }
+
+    fn output_start(&self, session_id: &str, backlog: usize) -> Option<u64> {
+        let app = self.app.upgrade()?;
+        watchable(&app, session_id)?;
+        app.engine.output_start(session_id, backlog).ok()
+    }
+
+    fn output_since(&self, session_id: &str, after: u64, max: usize) -> Option<(u64, Vec<u8>)> {
+        let app = self.app.upgrade()?;
+        watchable(&app, session_id)?;
+        app.engine.output_since(session_id, after, max).ok()
+    }
+}
+
+/// The session, if it is one a phone may see (the same rule as the snapshot's).
+fn watchable(app: &AppState, session_id: &str) -> Option<()> {
+    app.engine
+        .list()
+        .iter()
+        .any(|info| info.id == session_id && shown(info))
+        .then_some(())
 }
 
 fn empty() -> Body {

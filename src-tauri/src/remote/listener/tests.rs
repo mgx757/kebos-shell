@@ -10,10 +10,15 @@ use p256::ecdsa::SigningKey;
 use std::{net::SocketAddr, sync::atomic::AtomicU64};
 use tokio::net::TcpStream;
 
+/// A session's output: (sequence number, bytes) per chunk.
+type Chunks = Arc<Mutex<Vec<(u64, Vec<u8>)>>>;
+
 struct App {
     devices: Devices,
     pairing: Arc<Mutex<Pairing>>,
     version: Arc<AtomicU64>,
+    /// Output of session `s1`: (sequence number, bytes).
+    output: Chunks,
 }
 
 impl Host for App {
@@ -49,6 +54,17 @@ impl Host for App {
     fn snapshot_version(&self) -> u64 {
         self.version.load(Ordering::SeqCst)
     }
+    fn output_start(&self, session_id: &str, _: usize) -> Option<u64> {
+        (session_id == "s1").then_some(0)
+    }
+    fn output_since(&self, session_id: &str, after: u64, _: usize) -> Option<(u64, Vec<u8>)> {
+        if session_id != "s1" {
+            return None;
+        }
+        let chunks = self.output.lock();
+        let next = chunks.iter().find(|c| c.0 > after);
+        Some(next.map_or((after, Vec::new()), |c| (c.0, c.1.clone())))
+    }
     fn snapshot(&self) -> Body {
         Body::Snapshot {
             projects: vec![],
@@ -66,6 +82,7 @@ impl Host for App {
 struct Running {
     pairing: Arc<Mutex<Pairing>>,
     version: Arc<AtomicU64>,
+    output: Chunks,
     address: SocketAddr,
     pin: [u8; 32],
     stop: watch::Sender<bool>,
@@ -80,15 +97,18 @@ async fn start(devices: Devices, pairing: Pairing, limits: Limits) -> Running {
     let (stop, receiver) = watch::channel(false);
     let pairing = Arc::new(Mutex::new(pairing));
     let version = Arc::new(AtomicU64::new(1));
+    let output = Arc::new(Mutex::new(Vec::new()));
     let host = App {
         devices,
         pairing: pairing.clone(),
         version: version.clone(),
+        output: output.clone(),
     };
     let task = tokio::spawn(serve(listener, identity, host, "1.9.0", limits, receiver));
     Running {
         pairing,
         version,
+        output,
         address,
         pin,
         stop,
@@ -99,6 +119,12 @@ async fn start(devices: Devices, pairing: Pairing, limits: Limits) -> Running {
 fn known_device() -> Devices {
     let mut devices = Devices::default();
     assert!(devices.add(ID, "iPhone", &public(&key()), 1).is_some());
+    devices
+}
+
+fn watching_device() -> Devices {
+    let mut devices = known_device();
+    assert!(devices.set_tiers(ID, &[Tier::Read, Tier::Terminal]));
     devices
 }
 
@@ -115,6 +141,57 @@ async fn a_known_phone_reaches_ready_over_tls_13_with_the_pinned_certificate() {
         matches!(&replies[0].body, Body::Ready { device_id, tiers } if device_id == ID && tiers == &vec![Tier::Read])
     );
     assert!(matches!(replies[1].body, Body::Snapshot { .. }));
+}
+
+#[tokio::test]
+async fn output_of_a_watched_session_reaches_the_phone_over_tls_and_stops_at_the_window() {
+    let running = start(watching_device(), Pairing::default(), Limits::default()).await;
+    running.output.lock().push((1, b"hello\r\n".to_vec()));
+    let mut stream = connect(running.address, running.pin).await.unwrap();
+    log_in(&mut stream, running.pin, &key()).await;
+    send(
+        &mut stream,
+        Message::new(
+            7,
+            Body::OutputAttach {
+                session_id: "s1".into(),
+                from_seq: None,
+            },
+        ),
+    )
+    .await;
+    let first = receive(&mut stream).await.unwrap();
+    assert!(
+        matches!(&first.body, Body::Output { session_id, seq: 1, data } if session_id == "s1" && data == b"hello\r\n"),
+        "{first:?}"
+    );
+    // New output follows within a moment, without a request.
+    running.output.lock().push((2, b"$ ".to_vec()));
+    let next = receive(&mut stream).await.unwrap();
+    assert!(
+        matches!(&next.body, Body::Output { seq: 2, .. }),
+        "{next:?}"
+    );
+    // A session the phone may not see is refused, and the connection stays up.
+    send(
+        &mut stream,
+        Message::new(
+            8,
+            Body::OutputAttach {
+                session_id: "admin".into(),
+                from_seq: None,
+            },
+        ),
+    )
+    .await;
+    let refused = receive(&mut stream).await.unwrap();
+    assert!(matches!(
+        refused.body,
+        Body::Error {
+            code: crate::remote::protocol::WireCode::NotFound,
+            ..
+        }
+    ));
 }
 
 #[tokio::test]

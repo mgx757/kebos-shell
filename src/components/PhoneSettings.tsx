@@ -182,6 +182,7 @@ export default function PhoneSettings() {
         )}
         <div className="settings-row settings-stacked">
           <h3>{t('settings.phone.devices')}</h3>
+          <p>{t('settings.phone.viewTerminalNote')}</p>
           {status && status.devices.length === 0 && (
             <p>{t('settings.phone.none')}</p>
           )}
@@ -202,6 +203,13 @@ export default function PhoneSettings() {
                     : t('settings.phone.neverSeen')}
                 </p>
               </div>
+              <Switch
+                label={t('settings.phone.viewTerminal', { name: device.name })}
+                checked={device.tiers.includes('terminal')}
+                onChange={(allowed) =>
+                  void run(() => api.phoneSetTerminalView(device.id, allowed))
+                }
+              />
               <button
                 type="button"
                 className="button"

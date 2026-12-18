@@ -26,11 +26,16 @@ fn sign(key: &SigningKey, bytes: &[u8]) -> Vec<u8> {
     signature.to_bytes().to_vec()
 }
 
+/// A session's output: (sequence number, bytes) per chunk.
+type Chunks = Vec<(u64, Vec<u8>)>;
+
 struct Fake {
     devices: Devices,
     pairing: Pairing,
     seconds: u64,
     touched: Vec<String>,
+    /// Sessions a phone may see, with their chunks (sequence number, bytes).
+    terminals: Vec<(String, Chunks)>,
 }
 
 impl Fake {
@@ -45,7 +50,19 @@ impl Fake {
             pairing: Pairing::default(),
             seconds: 1_800_000_000,
             touched: vec![],
+            terminals: vec![],
         }
+    }
+
+    fn output(&mut self, session: &str, bytes: &[u8]) {
+        let chunks = &mut self
+            .terminals
+            .iter_mut()
+            .find(|(id, _)| id == session)
+            .unwrap()
+            .1;
+        let seq = chunks.last().map_or(0, |c| c.0) + 1;
+        chunks.push((seq, bytes.to_vec()));
     }
 }
 
@@ -83,6 +100,30 @@ impl Host for Fake {
     }
     fn snapshot_version(&self) -> u64 {
         0
+    }
+    fn output_start(&self, session_id: &str, backlog: usize) -> Option<u64> {
+        let chunks = &self.terminals.iter().find(|(id, _)| id == session_id)?.1;
+        let (mut total, mut start) = (0, chunks.last().map_or(0, |c| c.0));
+        for (seq, data) in chunks.iter().rev() {
+            total += data.len();
+            if total > backlog {
+                break;
+            }
+            start = seq - 1;
+        }
+        Some(start)
+    }
+    fn output_since(&self, session_id: &str, after: u64, max: usize) -> Option<(u64, Vec<u8>)> {
+        let chunks = &self.terminals.iter().find(|(id, _)| id == session_id)?.1;
+        let (mut seq, mut data) = (after, Vec::new());
+        for (at, bytes) in chunks.iter().filter(|c| c.0 > after) {
+            if !data.is_empty() && data.len() + bytes.len() > max {
+                break;
+            }
+            data.extend_from_slice(bytes);
+            seq = *at;
+        }
+        Some((seq, data))
     }
     fn snapshot(&self) -> Body {
         Body::Snapshot {
@@ -363,7 +404,7 @@ fn tiers_this_build_cannot_serve_are_kept_but_not_granted() {
         step.send[0].body,
         Body::Ready {
             device_id: ID.into(),
-            tiers: vec![Tier::Read]
+            tiers: vec![Tier::Read, Tier::Terminal]
         }
     );
     // The record still holds them, for when they exist.
@@ -657,4 +698,179 @@ fn what_arrives_as_bytes_reaches_the_machine_through_parse() {
         br#"{"v":1,"id":1,"type":"hello","app":"ishell","appVersion":"1","protocol":[1]}"#;
     let step = c.on_parsed(T0, parse(payload), &mut host);
     assert_eq!(step.send.len(), 2);
+}
+
+fn attach(session: &str, from_seq: Option<u64>) -> Parsed {
+    message(
+        9,
+        Body::OutputAttach {
+            session_id: session.into(),
+            from_seq,
+        },
+    )
+}
+
+fn ack(session: &str, seq: u64) -> Parsed {
+    message(
+        10,
+        Body::Ack {
+            session_id: session.into(),
+            seq,
+        },
+    )
+}
+
+fn outputs(step: &Step) -> Vec<(u64, Vec<u8>)> {
+    step.send
+        .iter()
+        .filter_map(|m| match &m.body {
+            Body::Output { seq, data, .. } => Some((*seq, data.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn watcher() -> (Fake, Connection) {
+    let mut host = Fake::with_device(&[Tier::Read, Tier::Terminal]);
+    host.terminals.push(("s1".into(), vec![]));
+    let c = ready(&mut host);
+    (host, c)
+}
+
+#[test]
+fn a_device_without_the_terminal_tier_may_not_watch() {
+    let mut host = Fake::with_device(&[Tier::Read]);
+    host.terminals
+        .push(("s1".into(), vec![(1, b"secret".to_vec())]));
+    let mut c = ready(&mut host);
+    let step = c.on_parsed(T0 + 2, attach("s1", None), &mut host);
+    assert_eq!(step.send, vec![say(9, WireCode::PermissionDenied)]);
+    assert!(!c.is_watching() && c.pump(&mut host).send.is_empty());
+}
+
+#[test]
+fn a_session_the_phone_may_not_see_is_not_found() {
+    let (mut host, mut c) = watcher();
+    // Administrator and SSH sessions are not in the host's list at all.
+    let step = c.on_parsed(T0 + 2, attach("admin-shell", None), &mut host);
+    assert_eq!(step.send, vec![say(9, WireCode::NotFound)]);
+    assert!(!c.is_watching());
+}
+
+#[test]
+fn attaching_sends_the_backlog_then_only_new_output() {
+    let (mut host, mut c) = watcher();
+    host.output("s1", b"$ ls\r\n");
+    host.output("s1", b"a.txt\r\n");
+    let step = c.on_parsed(T0 + 2, attach("s1", None), &mut host);
+    assert_eq!(outputs(&step), vec![(2, b"$ ls\r\na.txt\r\n".to_vec())]);
+    assert!(c.pump(&mut host).send.is_empty(), "nothing is sent twice");
+    host.output("s1", b"$ ");
+    assert_eq!(outputs(&c.pump(&mut host)), vec![(3, b"$ ".to_vec())]);
+}
+
+#[test]
+fn from_seq_resumes_after_a_reconnect() {
+    let (mut host, mut c) = watcher();
+    for chunk in [b"one", b"two", b"six"] {
+        host.output("s1", chunk);
+    }
+    let step = c.on_parsed(T0 + 2, attach("s1", Some(2)), &mut host);
+    assert_eq!(outputs(&step), vec![(3, b"six".to_vec())]);
+}
+
+#[test]
+fn sending_pauses_until_the_phone_acknowledges() {
+    let (mut host, mut c) = watcher();
+    c.on_parsed(T0 + 2, attach("s1", None), &mut host);
+    // A flood: far more than the window, in chunks the size of a pty read.
+    for _ in 0..200 {
+        host.output("s1", &[b'x'; 16 * 1024]);
+    }
+    let mut sent = 0u64;
+    let mut last = 0;
+    for _ in 0..100 {
+        for (seq, data) in outputs(&c.pump(&mut host)) {
+            sent += data.len() as u64;
+            last = seq;
+        }
+    }
+    assert!(sent >= WINDOW, "{sent}");
+    assert!(sent <= WINDOW + SLICE as u64 + 16 * 1024, "{sent}");
+    // Acknowledging everything so far lets more through.
+    let step = c.on_parsed(T0 + 3, ack("s1", last), &mut host);
+    assert!(!outputs(&step).is_empty());
+}
+
+#[test]
+fn an_ended_session_is_detached() {
+    let (mut host, mut c) = watcher();
+    c.on_parsed(T0 + 2, attach("s1", None), &mut host);
+    host.terminals.clear();
+    let step = c.pump(&mut host);
+    assert_eq!(
+        step.send,
+        vec![Message::new(
+            0,
+            Body::Detach {
+                session_id: "s1".into()
+            }
+        )]
+    );
+    assert!(!c.is_watching());
+}
+
+#[test]
+fn detach_stops_the_stream() {
+    let (mut host, mut c) = watcher();
+    c.on_parsed(T0 + 2, attach("s1", None), &mut host);
+    c.on_parsed(
+        T0 + 3,
+        message(
+            11,
+            Body::Detach {
+                session_id: "s1".into(),
+            },
+        ),
+        &mut host,
+    );
+    host.output("s1", b"late");
+    assert!(c.pump(&mut host).send.is_empty());
+}
+
+#[test]
+fn taking_the_tier_away_ends_the_stream_at_once() {
+    let (mut host, mut c) = watcher();
+    c.on_parsed(T0 + 2, attach("s1", None), &mut host);
+    assert!(host.devices.set_tiers(ID, &[Tier::Read]));
+    host.output("s1", b"after");
+    let step = c.pump(&mut host);
+    assert!(outputs(&step).is_empty());
+    assert_eq!(
+        step.send,
+        vec![Message::new(
+            0,
+            Body::Detach {
+                session_id: "s1".into()
+            }
+        )]
+    );
+}
+
+#[test]
+fn at_most_four_sessions_at_once() {
+    let mut host = Fake::with_device(&[Tier::Read, Tier::Terminal]);
+    for i in 0..5 {
+        host.terminals.push((format!("s{i}"), vec![]));
+    }
+    let mut c = ready(&mut host);
+    for i in 0..4 {
+        let step = c.on_parsed(T0 + 2, attach(&format!("s{i}"), None), &mut host);
+        assert!(codes(&step).is_empty());
+    }
+    let step = c.on_parsed(T0 + 2, attach("s4", None), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::Busy]);
+    // Attaching one it already watches is fine.
+    let step = c.on_parsed(T0 + 2, attach("s0", None), &mut host);
+    assert!(codes(&step).is_empty());
 }

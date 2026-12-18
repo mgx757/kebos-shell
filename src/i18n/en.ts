@@ -757,6 +757,9 @@ export const en = {
       neverSeen: 'Never connected',
       revoke: 'Remove {name}',
       removed: 'The phone was removed and disconnected.',
+      viewTerminal: 'Show terminals on {name}',
+      viewTerminalNote:
+        'Lets this phone watch the output of your own sessions, read-only. Administrator and SSH sessions are never shown. Terminal output can hold secrets.',
       locked:
         'The list of phones is from a newer version of the app or damaged, so it is left alone and no phone can be paired.',
     },

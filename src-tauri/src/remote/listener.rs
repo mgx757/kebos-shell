@@ -228,6 +228,7 @@ async fn connection<H: Host + Send + 'static>(
     let mut buffer: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 4096];
     let mut ticker = interval(Duration::from_millis(250));
+    let mut pump = interval(Duration::from_millis(40));
     let (mut version, mut pushed) = (shared.host.lock().snapshot_version(), 0u64);
     loop {
         // Everything already read, one frame at a time.
@@ -253,6 +254,12 @@ async fn connection<H: Host + Send + 'static>(
                 Ok(0) | Err(_) => return,
                 Ok(n) => buffer.extend_from_slice(&chunk[..n]),
             },
+            _ = pump.tick(), if conn.is_watching() => {
+                let step = conn.pump(&mut *shared.host.lock());
+                if !finish(&mut writer, step, &shared, &fail).await {
+                    return;
+                }
+            }
             _ = ticker.tick() => {
                 let now = milliseconds(&shared);
                 let mut step = conn.tick(now, &mut *shared.host.lock());

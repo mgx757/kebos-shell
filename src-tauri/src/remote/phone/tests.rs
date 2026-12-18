@@ -44,6 +44,12 @@ impl Snapshots for Fixed {
     fn version(&self) -> u64 {
         self.0.load(Ordering::SeqCst)
     }
+    fn output_start(&self, _: &str, _: usize) -> Option<u64> {
+        None
+    }
+    fn output_since(&self, _: &str, _: u64, _: usize) -> Option<(u64, Vec<u8>)> {
+        None
+    }
 }
 
 fn folder() -> PathBuf {
