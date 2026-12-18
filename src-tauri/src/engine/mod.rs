@@ -906,6 +906,19 @@ impl Engine {
         Ok((output.last_seq(), tail))
     }
 
+    /// New output after `after`, up to `max` bytes: the sequence number of its
+    /// last chunk and the bytes. Nothing new returns `after` and no bytes.
+    pub fn output_since(&self, id: &str, after: u64, max: usize) -> AppResult<(u64, Vec<u8>)> {
+        let process = self.process(id)?;
+        let output = process.output.lock();
+        Ok(output.since(after, max))
+    }
+
+    /// Where to start reading so at most `backlog` bytes of history come first.
+    pub fn output_start(&self, id: &str, backlog: usize) -> AppResult<u64> {
+        Ok(self.process(id)?.output.lock().start_for(backlog))
+    }
+
     /// The session's history as one raw frame (see `output::frame`).
     pub fn output_frame(&self, id: &str) -> AppResult<Vec<u8>> {
         let process = self.process(id)?;

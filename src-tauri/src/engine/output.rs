@@ -41,6 +41,90 @@ impl OutputBuffer {
         }
         chunk
     }
+
+    /// The chunks after `after`, up to `max` bytes (at least one chunk, so a
+    /// reader can always move on). Returns the sequence number of the last one
+    /// returned, or `after` when there is nothing new. A reader that fell behind
+    /// the history limit gets what is left.
+    pub(super) fn since(&self, after: u64, max: usize) -> (u64, Vec<u8>) {
+        let mut seq = after;
+        let mut data = Vec::new();
+        for chunk in self.chunks.iter().filter(|c| c.seq > after) {
+            if !data.is_empty() && data.len() + chunk.data.len() > max {
+                break;
+            }
+            data.extend_from_slice(&chunk.data);
+            seq = chunk.seq;
+        }
+        (seq, data)
+    }
+
+    /// The sequence number to read from so that at most `backlog` bytes of
+    /// history come first: the newest chunks that fit, or all if they do.
+    pub(super) fn start_for(&self, backlog: usize) -> u64 {
+        let mut total = 0usize;
+        let mut start = self.seq;
+        for chunk in self.chunks.iter().rev() {
+            total += chunk.data.len();
+            if total > backlog {
+                break;
+            }
+            start = chunk.seq - 1;
+        }
+        start
+    }
+}
+
+#[cfg(test)]
+mod buffer_tests {
+    use super::OutputBuffer;
+
+    fn filled(sizes: &[usize]) -> OutputBuffer {
+        let mut buffer = OutputBuffer::default();
+        for (i, size) in sizes.iter().enumerate() {
+            buffer.push(&vec![i as u8; *size]);
+        }
+        buffer
+    }
+
+    #[test]
+    fn since_returns_what_is_new_and_nothing_twice() {
+        let buffer = filled(&[3, 3, 3]);
+        assert_eq!(buffer.since(0, 100), (3, vec![0, 0, 0, 1, 1, 1, 2, 2, 2]));
+        assert_eq!(buffer.since(3, 100), (3, vec![]));
+        assert_eq!(buffer.since(1, 100), (3, vec![1, 1, 1, 2, 2, 2]));
+    }
+
+    #[test]
+    fn since_stops_at_a_chunk_boundary_but_always_moves_on() {
+        let buffer = filled(&[4, 4, 4]);
+        assert_eq!(buffer.since(0, 8), (2, vec![0, 0, 0, 0, 1, 1, 1, 1]));
+        // One chunk larger than the limit still goes out whole.
+        assert_eq!(buffer.since(0, 2), (1, vec![0, 0, 0, 0]));
+    }
+
+    #[test]
+    fn a_reader_that_fell_behind_gets_what_is_left() {
+        let mut buffer = filled(&[600 * 1024, 600 * 1024]);
+        // The first chunk was dropped by the history limit.
+        assert_eq!(buffer.chunks.front().map(|c| c.seq), Some(2));
+        assert!(buffer.truncated);
+        let (seq, data) = buffer.since(0, usize::MAX);
+        assert_eq!((seq, data.len()), (2, 600 * 1024));
+        buffer.push(&[9]);
+        assert_eq!(buffer.since(2, 10).0, 3);
+    }
+
+    #[test]
+    fn start_for_keeps_the_backlog_small() {
+        let buffer = filled(&[4, 4, 4]);
+        assert_eq!(buffer.start_for(100), 0);
+        assert_eq!(buffer.start_for(8), 1);
+        assert_eq!(buffer.start_for(4), 2);
+        // Even the newest chunk alone is too big: start after it, so only new output follows.
+        assert_eq!(buffer.start_for(3), 3);
+        assert_eq!(OutputBuffer::default().start_for(10), 0);
+    }
 }
 
 /// Receives one frame (see [`frame`]); returns false once the receiver is gone.

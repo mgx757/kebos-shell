@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "note": "Signatures are 64 bytes, r then s, over SHA-256 of bytesHex, by the key whose public point is publicKeyHex.",
+  "publicKeyHex": "0497cecc7f5f1a64d5c47303a6b22504d9e28628cf61b22d0a7fe60f4d5a394173f38523b3938248324cbcdfce9bc60f795107dac28142a89a95269833b67d546f",
+  "deviceId": "00112233445566778899aabbccddeeff",
+  "certSha256Hex": "cf775f015bd8558181de48e0aa2d35a0051fb95b8bf26c3ce49b1324ac2773c7",
+  "connectionHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+  "nonceHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "token": "AbCdEfGhIjKlMnOp-_12",
+  "vectors": [
+    {
+      "name": "answer to a challenge",
+      "kind": "auth",
+      "bytesHex": "4b45424f532d56312d4155544800cf775f015bd8558181de48e0aa2d35a0051fb95b8bf26c3ce49b1324ac2773c7a0a1a2a3a4a5a6a7a8a9aaabacadaeaf000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00112233445566778899aabbccddeeff",
+      "signatureHex": "67ee61e92b405a0da4d0f6ae8699785223b35f8443bd258320d896bdb287c88f2b28f2a0565def7b724895d46deeb4985dd2ec5f1088e50c31b789951dd63f08"
+    },
+    {
+      "name": "proof of the key while pairing",
+      "kind": "pair",
+      "bytesHex": "4b45424f532d56312d5041495200cf775f015bd8558181de48e0aa2d35a0051fb95b8bf26c3ce49b1324ac2773c7a0a1a2a3a4a5a6a7a8a9aaabacadaeaf00144162436445664768496a4b6c4d6e4f702d5f31320497cecc7f5f1a64d5c47303a6b22504d9e28628cf61b22d0a7fe60f4d5a394173f38523b3938248324cbcdfce9bc60f795107dac28142a89a95269833b67d546f",
+      "signatureHex": "475e8950404440e9c2baa7c067a448eb08357c054233cd7e061332b31a74fe4534301f92534f15330a0c462346221c51e979f2e876ede7e8cee1b92f0a0fd51b"
+    },
+    {
+      "name": "project.start, counter 1",
+      "kind": "action",
+      "action": "project.start",
+      "counter": 1,
+      "parameters": [
+        "web-api"
+      ],
+      "bytesHex": "4b45424f532d56312d414354494f4e000100112233445566778899aabbccddeeffa0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000000000000010100077765622d617069",
+      "signatureHex": "976507284a165922e434f377d56506d5d631ebdc6802d8b56db7ccbad6709d445ed7915efa57033b2cb5613ab76042c7b30d109bc1489687a26337e22ed86125"
+    },
+    {
+      "name": "project.stop, counter 2",
+      "kind": "action",
+      "action": "project.stop",
+      "counter": 2,
+      "parameters": [
+        "web-api"
+      ],
+      "bytesHex": "4b45424f532d56312d414354494f4e000100112233445566778899aabbccddeeffa0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000000000000020200077765622d617069",
+      "signatureHex": "fa2b51ad573f669ea597d47a9f6a3db44387a28df2a3bd1335dc3fc9a1b9d49714ceba481e100a192a042eda6e5a7fe1f67d67fae18e2cd2a6c4ba4939cf3789"
+    },
+    {
+      "name": "project.restart, counter 3",
+      "kind": "action",
+      "action": "project.restart",
+      "counter": 3,
+      "parameters": [
+        "web-api"
+      ],
+      "bytesHex": "4b45424f532d56312d414354494f4e000100112233445566778899aabbccddeeffa0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000000000000030300077765622d617069",
+      "signatureHex": "99d404731c2c63469b45ce7b68e680681b55460561bc0473df38edd124b06102e93c4cd46c863d8451b0b872bcbcda6a12a2d777bdb76569580a2b977df637dd"
+    },
+    {
+      "name": "logs.read, counter 4",
+      "kind": "action",
+      "action": "logs.read",
+      "counter": 4,
+      "parameters": [
+        "web-api",
+        "log-7"
+      ],
+      "bytesHex": "4b45424f532d56312d414354494f4e000100112233445566778899aabbccddeeffa0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000000000000040400077765622d61706900056c6f672d37",
+      "signatureHex": "59847e246e6ff5c4a6f1de84805f48c788083bf62b25aa3b63cdfacf84fe45dc4ae80f8b22405bf51ddb40d769fcf26f2c21f98f5c8fea7dfb96a0586774a0b0"
+    },
+    {
+      "name": "input.open, counter 5",
+      "kind": "action",
+      "action": "input.open",
+      "counter": 5,
+      "parameters": [
+        "session-1"
+      ],
+      "bytesHex": "4b45424f532d56312d414354494f4e000100112233445566778899aabbccddeeffa0a1a2a3a4a5a6a7a8a9aaabacadaeaf000000000000000505000973657373696f6e2d31",
+      "signatureHex": "65ff1c70cd83cfd3b47c1528de7820abedfa401c5beeb8ea6840425c9f0fd63bc406a64764d1a3dc48d1387b03d309956dfcdb004129d2d35dfc2d3f8e5d09c0"
+    },
+    {
+      "name": "project.start, counter 9007199254740991",
+      "kind": "action",
+      "action": "project.start",
+      "counter": 9007199254740991,
+      "parameters": [
+        "docs"
+      ],
+      "bytesHex": "4b45424f532d56312d414354494f4e000100112233445566778899aabbccddeeffa0a1a2a3a4a5a6a7a8a9aaabacadaeaf001fffffffffffff010004646f6373",
+      "signatureHex": "0f69351d5d501e98833214c8378bbf038f84e21e697b9a5c26893057eadaa4b9c83bce34f756a3b9c3b94c24081ea187fe708c7622bbd13a71cb6ef4408d95be"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "one bit of the message changed",
+      "bytesHex": "4b45424f532d56312d414354494f4e000100112233445566778899aabbccddeeffa0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000000000000010100077765622d617068",
+      "signatureHex": "976507284a165922e434f377d56506d5d631ebdc6802d8b56db7ccbad6709d445ed7915efa57033b2cb5613ab76042c7b30d109bc1489687a26337e22ed86125"
+    },
+    {
+      "name": "one bit of the signature changed",
+      "bytesHex": "4b45424f532d56312d414354494f4e000100112233445566778899aabbccddeeffa0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000000000000010100077765622d617069",
+      "signatureHex": "976507284a165922e434f377d56506d5d631ebdc6802d8b56db7ccbad6709d445ed7915efa57033b2db5613ab76042c7b30d109bc1489687a26337e22ed86125"
+    },
+    {
+      "name": "a signature for another action",
+      "bytesHex": "4b45424f532d56312d414354494f4e000100112233445566778899aabbccddeeffa0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000000000000020200077765622d617069",
+      "signatureHex": "976507284a165922e434f377d56506d5d631ebdc6802d8b56db7ccbad6709d445ed7915efa57033b2cb5613ab76042c7b30d109bc1489687a26337e22ed86125"
+    },
+    {
+      "name": "an action signature offered as an answer to a challenge",
+      "bytesHex": "4b45424f532d56312d4155544800cf775f015bd8558181de48e0aa2d35a0051fb95b8bf26c3ce49b1324ac2773c7a0a1a2a3a4a5a6a7a8a9aaabacadaeaf000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00112233445566778899aabbccddeeff",
+      "signatureHex": "976507284a165922e434f377d56506d5d631ebdc6802d8b56db7ccbad6709d445ed7915efa57033b2cb5613ab76042c7b30d109bc1489687a26337e22ed86125"
+    },
+    {
+      "name": "a signature of 63 bytes",
+      "bytesHex": "4b45424f532d56312d414354494f4e000100112233445566778899aabbccddeeffa0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000000000000010100077765622d617069",
+      "signatureHex": "976507284a165922e434f377d56506d5d631ebdc6802d8b56db7ccbad6709d445ed7915efa57033b2cb5613ab76042c7b30d109bc1489687a26337e22ed861"
+    },
+    {
+      "name": "a signature of 65 bytes",
+      "bytesHex": "4b45424f532d56312d414354494f4e000100112233445566778899aabbccddeeffa0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000000000000010100077765622d617069",
+      "signatureHex": "976507284a165922e434f377d56506d5d631ebdc6802d8b56db7ccbad6709d445ed7915efa57033b2cb5613ab76042c7b30d109bc1489687a26337e22ed8612500"
+    },
+    {
+      "name": "a signature of zeros",
+      "bytesHex": "4b45424f532d56312d414354494f4e000100112233445566778899aabbccddeeffa0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000000000000010100077765622d617069",
+      "signatureHex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "the message signed with another connection label",
+      "bytesHex": "4b45424f532d56312d414354494f4e000100112233445566778899aabbccddeeffa0a1a2a3a4a5a6ffa8a9aaabacadaeaf00000000000000010100077765622d617069",
+      "signatureHex": "976507284a165922e434f377d56506d5d631ebdc6802d8b56db7ccbad6709d445ed7915efa57033b2cb5613ab76042c7b30d109bc1489687a26337e22ed86125"
+    }
+  ]
+}

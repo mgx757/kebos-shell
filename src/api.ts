@@ -46,6 +46,8 @@ import type {
   AttentionEvent,
   AgentStatus,
   McpCall,
+  PhoneInvite,
+  PhoneStatus,
   McpPrompt,
 } from './types';
 import { errorMessage as plainMessage, toAppError } from './errors';
@@ -213,6 +215,14 @@ export const api = {
       remember: remember ?? null,
     }),
   mcpRecentCalls: () => call<McpCall[]>('mcp_recent_calls'),
+  phoneStatus: () => call<PhoneStatus>('phone_status'),
+  phoneOpenPairing: () => call<PhoneInvite>('phone_open_pairing'),
+  phoneClosePairing: () => call<void>('phone_close_pairing'),
+  phoneAllow: () => call<void>('phone_allow'),
+  phoneDeny: () => call<void>('phone_deny'),
+  phoneRevoke: (id: string) => call<boolean>('phone_revoke', { id }),
+  phoneSetTerminalView: (id: string, allowed: boolean) =>
+    call<boolean>('phone_set_terminal_view', { id, allowed }),
   disconnectMcpAgents: () => call<void>('disconnect_mcp_agents'),
   mcpBridgePath: () => call<string>('mcp_bridge_path'),
   mcpConnectAgent: (agent: 'claude' | 'codex') =>

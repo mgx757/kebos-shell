@@ -39,6 +39,8 @@ mod platform;
 mod ports;
 #[cfg(test)]
 mod proptest_support;
+// Public so the protocol, which nothing uses until the listener exists, isn't dead code.
+pub mod remote;
 mod restart;
 mod scrollback;
 mod secrets;
@@ -121,6 +123,59 @@ async fn answer_mcp_approval(
             let _ = (s, id, allow, remember);
             Ok(false)
         }
+    })
+    .await
+}
+
+#[tauri::command]
+fn phone_status(state: AppHandleState<'_>) -> remote::phone::Status {
+    state.phone.status()
+}
+
+#[tauri::command]
+async fn phone_open_pairing(state: AppHandleState<'_>) -> AppResult<remote::phone::Invite> {
+    blocking("phone_open_pairing", state, |s| {
+        s.phone.open_pairing().map_err(AppError::invalid)
+    })
+    .await
+}
+
+#[tauri::command]
+fn phone_close_pairing(state: AppHandleState<'_>) {
+    state.phone.close_pairing();
+}
+
+#[tauri::command]
+async fn phone_allow(state: AppHandleState<'_>) -> AppResult<()> {
+    blocking("phone_allow", state, |s| {
+        s.phone.allow().map_err(AppError::invalid)
+    })
+    .await
+}
+
+#[tauri::command]
+fn phone_deny(state: AppHandleState<'_>) {
+    state.phone.deny();
+}
+
+#[tauri::command]
+async fn phone_set_terminal_view(
+    state: AppHandleState<'_>,
+    id: String,
+    allowed: bool,
+) -> AppResult<bool> {
+    blocking("phone_set_terminal_view", state, move |s| {
+        s.phone
+            .set_terminal_view(&id, allowed)
+            .map_err(AppError::io)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn phone_revoke(state: AppHandleState<'_>, id: String) -> AppResult<bool> {
+    blocking("phone_revoke", state, move |s| {
+        s.phone.revoke(&id).map_err(AppError::io)
     })
     .await
 }
@@ -1197,6 +1252,13 @@ pub fn run() {
             mcp_pending_approval,
             answer_mcp_approval,
             mcp_recent_calls,
+            phone_status,
+            phone_open_pairing,
+            phone_close_pairing,
+            phone_allow,
+            phone_deny,
+            phone_revoke,
+            phone_set_terminal_view,
             disconnect_mcp_agents,
             mcp_bridge_path,
             mcp_connect_agent,

@@ -52,7 +52,9 @@ use std::{
 /// menu. It can still be turned on.
 /// Version 25 added `mcpRules`: commands the user always allows an agent to
 /// run in one folder. Older files load with none.
-pub const SCHEMA_VERSION: u32 = 25;
+/// Version 26 added `phoneAccess` and `phonePort`: the phone listener, off by
+/// default. Older files load with it off and the default port.
+pub const SCHEMA_VERSION: u32 = 26;
 
 /// Most changed shortcuts a file may hold, and the longest id or key text.
 const MAX_KEYBINDINGS: usize = 64;
@@ -217,6 +219,17 @@ pub struct Settings {
     /// in the approval dialog). Removed one by one in Settings.
     #[serde(default)]
     pub mcp_rules: Vec<crate::mcp::approval::Rule>,
+    /// The phone (iShell) may connect over the network. Off by default; while
+    /// off, nothing listens at all.
+    #[serde(default)]
+    pub phone_access: bool,
+    /// The TCP port the phone listener uses.
+    #[serde(default = "default_phone_port")]
+    pub phone_port: u16,
+}
+
+fn default_phone_port() -> u16 {
+    crate::remote::phone::DEFAULT_PORT
 }
 
 fn vscode() -> String {
@@ -273,6 +286,8 @@ impl Default for Settings {
             mcp_read_ssh: false,
             mcp_actions: false,
             mcp_rules: Vec::new(),
+            phone_access: false,
+            phone_port: default_phone_port(),
         }
     }
 }
@@ -314,6 +329,11 @@ fn validate_values(settings: &Settings) -> AppResult<()> {
                 "An always-allowed agent command is not valid.",
             ));
         }
+    }
+    if !(1024..=65535).contains(&settings.phone_port) {
+        return Err(AppError::invalid(
+            "The phone port must be between 1024 and 65535.",
+        ));
     }
     if !["vscode", "custom", "system"].contains(&settings.open_files_with.as_str()) {
         return Err(AppError::invalid("Unknown way to open files."));
@@ -548,7 +568,9 @@ mod tests {
                 "mcpEnabled": false,
                 "mcpReadSsh": false,
                 "mcpActions": false,
-                "mcpRules": []
+                "mcpRules": [],
+                "phoneAccess": false,
+                "phonePort": 47821
             })
         );
         assert!(!file.exists());
@@ -597,6 +619,8 @@ mod tests {
                 mcp_read_ssh: true,
                 mcp_actions: true,
                 mcp_rules: Vec::new(),
+                phone_access: true,
+                phone_port: 50000,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -840,6 +864,52 @@ mod tests {
         let saved = fs::read_to_string(&path).unwrap();
         assert!(saved.contains(&format!("\"schemaVersion\": {SCHEMA_VERSION}")));
         assert!(SettingsStore::open(path).settings.ctrl_copy_paste);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_25_file_loads_with_phone_access_off_and_the_default_port() {
+        let root = folder();
+        let path = root.join("settings.json");
+        let old = r#"{"schemaVersion":25,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"mcpEnabled":true}}"#;
+        fs::write(&path, old).unwrap();
+        let mut store = SettingsStore::open(path.clone());
+        assert!(store.load_error.is_none());
+        let s = store.settings.clone();
+        assert!(
+            !s.phone_access,
+            "nothing listens until the user turns it on"
+        );
+        assert_eq!(s.phone_port, 47821);
+        assert!(s.mcp_enabled, "other choices are kept");
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        store
+            .save(Settings {
+                phone_access: true,
+                ..s
+            })
+            .unwrap();
+        assert!(SettingsStore::open(path).settings.phone_access);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_phone_port_must_be_a_user_port() {
+        let root = folder();
+        let mut store = SettingsStore::open(root.join("settings.json"));
+        for (port, valid) in [
+            (1024, true),
+            (65535, true),
+            (1023, false),
+            (80, false),
+            (0, false),
+        ] {
+            let result = store.save(Settings {
+                phone_port: port,
+                ..Settings::default()
+            });
+            assert_eq!(result.is_ok(), valid, "{port}");
+        }
         fs::remove_dir_all(root).unwrap();
     }
 
