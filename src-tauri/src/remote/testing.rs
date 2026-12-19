@@ -146,6 +146,15 @@ pub async fn log_in(
     pin: [u8; 32],
     signer: &SigningKey,
 ) -> Vec<Message> {
+    log_in_labelled(stream, pin, signer).await.0
+}
+
+/// As [`log_in`], and the connection's label too, which signed actions need.
+pub async fn log_in_labelled(
+    stream: &mut TlsStream<TcpStream>,
+    pin: [u8; 32],
+    signer: &SigningKey,
+) -> (Vec<Message>, Vec<u8>) {
     send(stream, hello()).await;
     assert!(matches!(
         receive(stream).await.unwrap().body,
@@ -174,5 +183,5 @@ pub async fn log_in(
             break;
         }
     }
-    out
+    (out, connection)
 }

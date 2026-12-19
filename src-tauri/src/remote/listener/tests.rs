@@ -3,7 +3,7 @@ use crate::remote::testing::*;
 use crate::remote::{
     devices::{Device, Devices},
     pairing::{Outcome, Pairing, Refused},
-    protocol::{transcript, Body, Health, Message, Tier, PRE_AUTH_MAX},
+    protocol::{transcript, Body, Health, Message, Tier, WireCode, PRE_AUTH_MAX},
     session::PairOutcome,
 };
 use p256::ecdsa::SigningKey;
@@ -19,6 +19,9 @@ struct App {
     version: Arc<AtomicU64>,
     /// Output of session `s1`: (sequence number, bytes).
     output: Chunks,
+    /// What was typed into `s1`, and the sizes it was given.
+    typed: Arc<Mutex<Vec<u8>>>,
+    sizes: Arc<Mutex<Vec<(u16, u16)>>>,
 }
 
 impl Host for App {
@@ -65,6 +68,20 @@ impl Host for App {
         let next = chunks.iter().find(|c| c.0 > after);
         Some(next.map_or((after, Vec::new()), |c| (c.0, c.1.clone())))
     }
+    fn write_input(&mut self, session_id: &str, data: &[u8]) -> Result<(), WireCode> {
+        if session_id != "s1" {
+            return Err(WireCode::NotFound);
+        }
+        self.typed.lock().extend_from_slice(data);
+        Ok(())
+    }
+    fn resize(&mut self, session_id: &str, cols: u16, rows: u16) -> Result<(), WireCode> {
+        if session_id != "s1" {
+            return Err(WireCode::NotFound);
+        }
+        self.sizes.lock().push((cols, rows));
+        Ok(())
+    }
     fn snapshot(&self) -> Body {
         Body::Snapshot {
             projects: vec![],
@@ -83,6 +100,8 @@ struct Running {
     pairing: Arc<Mutex<Pairing>>,
     version: Arc<AtomicU64>,
     output: Chunks,
+    typed: Arc<Mutex<Vec<u8>>>,
+    sizes: Arc<Mutex<Vec<(u16, u16)>>>,
     address: SocketAddr,
     pin: [u8; 32],
     stop: watch::Sender<bool>,
@@ -98,17 +117,23 @@ async fn start(devices: Devices, pairing: Pairing, limits: Limits) -> Running {
     let pairing = Arc::new(Mutex::new(pairing));
     let version = Arc::new(AtomicU64::new(1));
     let output = Arc::new(Mutex::new(Vec::new()));
+    let typed = Arc::new(Mutex::new(Vec::new()));
+    let sizes = Arc::new(Mutex::new(Vec::new()));
     let host = App {
         devices,
         pairing: pairing.clone(),
         version: version.clone(),
         output: output.clone(),
+        typed: typed.clone(),
+        sizes: sizes.clone(),
     };
     let task = tokio::spawn(serve(listener, identity, host, "1.9.0", limits, receiver));
     Running {
         pairing,
         version,
         output,
+        typed,
+        sizes,
         address,
         pin,
         stop,
@@ -192,6 +217,69 @@ async fn output_of_a_watched_session_reaches_the_phone_over_tls_and_stops_at_the
             ..
         }
     ));
+}
+
+fn writing_device() -> Devices {
+    let mut devices = known_device();
+    assert!(devices.set_tiers(ID, &[Tier::Read, Tier::Terminal, Tier::TerminalWrite]));
+    devices
+}
+
+#[tokio::test]
+async fn a_signed_open_lets_the_phone_type_and_resize_over_tls() {
+    let running = start(writing_device(), Pairing::default(), Limits::default()).await;
+    let mut stream = connect(running.address, running.pin).await.unwrap();
+    let (_, label) = log_in_labelled(&mut stream, running.pin, &key()).await;
+    let attach = Body::OutputAttach {
+        session_id: "s1".into(),
+        from_seq: None,
+    };
+    send(&mut stream, Message::new(3, attach)).await;
+    // Typing before a signature opens the window is refused, and nothing is typed.
+    let early = Body::InputWrite {
+        session_id: "s1".into(),
+        data: b"ls\r".to_vec(),
+    };
+    send(&mut stream, Message::new(4, early)).await;
+    let refused = receive(&mut stream).await.unwrap();
+    assert!(matches!(
+        refused.body,
+        Body::Error {
+            code: WireCode::PermissionDenied,
+            ..
+        }
+    ));
+    assert!(running.typed.lock().is_empty());
+    // The signature covers this device, this connection, the counter and the session.
+    let bytes = transcript::action(ID, &label, 1, transcript::Action::InputOpen, &["s1"]).unwrap();
+    let open = Body::InputOpen {
+        session_id: "s1".into(),
+        counter: 1,
+        signature: sign(&key(), &bytes),
+    };
+    send(&mut stream, Message::new(5, open)).await;
+    let window = receive(&mut stream).await.unwrap();
+    assert!(
+        matches!(&window.body, Body::InputWindow { session_id, seconds: 300 } if session_id == "s1"),
+        "{window:?}"
+    );
+    let typing = Body::InputWrite {
+        session_id: "s1".into(),
+        data: b"ls\r".to_vec(),
+    };
+    send(&mut stream, Message::new(6, typing)).await;
+    let size = Body::Resize {
+        session_id: "s1".into(),
+        cols: 48,
+        rows: 20,
+    };
+    send(&mut stream, Message::new(7, size)).await;
+    // A ping after them: its pong proves both were handled first.
+    send(&mut stream, Message::new(8, Body::Ping {})).await;
+    let pong = receive(&mut stream).await.unwrap();
+    assert!(matches!(pong.body, Body::Pong {}), "{pong:?}");
+    assert_eq!(running.typed.lock().as_slice(), b"ls\r");
+    assert_eq!(running.sizes.lock().as_slice(), &[(48, 20)]);
 }
 
 #[tokio::test]

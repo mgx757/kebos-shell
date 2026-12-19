@@ -36,6 +36,9 @@ struct Fake {
     touched: Vec<String>,
     /// Sessions a phone may see, with their chunks (sequence number, bytes).
     terminals: Vec<(String, Chunks)>,
+    /// What was typed, per session, and the sizes given.
+    typed: Vec<(String, Vec<u8>)>,
+    sizes: Vec<(String, u16, u16)>,
 }
 
 impl Fake {
@@ -51,6 +54,8 @@ impl Fake {
             seconds: 1_800_000_000,
             touched: vec![],
             terminals: vec![],
+            typed: vec![],
+            sizes: vec![],
         }
     }
 
@@ -124,6 +129,20 @@ impl Host for Fake {
             seq = *at;
         }
         Some((seq, data))
+    }
+    fn write_input(&mut self, session_id: &str, data: &[u8]) -> Result<(), WireCode> {
+        if !self.terminals.iter().any(|(id, _)| id == session_id) {
+            return Err(WireCode::NotFound);
+        }
+        self.typed.push((session_id.into(), data.to_vec()));
+        Ok(())
+    }
+    fn resize(&mut self, session_id: &str, cols: u16, rows: u16) -> Result<(), WireCode> {
+        if !self.terminals.iter().any(|(id, _)| id == session_id) {
+            return Err(WireCode::NotFound);
+        }
+        self.sizes.push((session_id.into(), cols, rows));
+        Ok(())
     }
     fn snapshot(&self) -> Body {
         Body::Snapshot {
@@ -404,10 +423,10 @@ fn tiers_this_build_cannot_serve_are_kept_but_not_granted() {
         step.send[0].body,
         Body::Ready {
             device_id: ID.into(),
-            tiers: vec![Tier::Read, Tier::Terminal]
+            tiers: vec![Tier::Read, Tier::Terminal, Tier::TerminalWrite]
         }
     );
-    // The record still holds them, for when they exist.
+    // Actions have no messages yet (R4): the record keeps the tier, none is granted.
     assert_eq!(host.devices.find(ID).unwrap().tiers.len(), 4);
     // Even a device whose record has the actions tier is refused for now.
     let step = c.on_parsed(
@@ -873,4 +892,250 @@ fn at_most_four_sessions_at_once() {
     // Attaching one it already watches is fine.
     let step = c.on_parsed(T0 + 2, attach("s0", None), &mut host);
     assert!(codes(&step).is_empty());
+}
+
+// Typing: one signature opens a window for one session (threat model 3c).
+
+fn typist() -> (Fake, Connection) {
+    let mut host = Fake::with_device(&[Tier::Read, Tier::Terminal, Tier::TerminalWrite]);
+    host.terminals.push(("s1".into(), vec![]));
+    host.terminals.push(("s2".into(), vec![]));
+    let mut c = ready(&mut host);
+    c.on_parsed(T0 + 2, attach("s1", None), &mut host);
+    c.on_parsed(T0 + 2, attach("s2", None), &mut host);
+    (host, c)
+}
+
+fn open_signed(session: &str, counter: u64, label: [u8; 16], key: &SigningKey) -> Parsed {
+    let bytes = transcript::action(ID, &label, counter, Action::InputOpen, &[session]).unwrap();
+    message(
+        20 + counter,
+        Body::InputOpen {
+            session_id: session.into(),
+            counter,
+            signature: sign(key, &bytes),
+        },
+    )
+}
+
+fn open(session: &str, counter: u64) -> Parsed {
+    open_signed(session, counter, LABEL, &signing_key(5))
+}
+
+fn type_into(session: &str, text: &[u8]) -> Parsed {
+    message(
+        40,
+        Body::InputWrite {
+            session_id: session.into(),
+            data: text.to_vec(),
+        },
+    )
+}
+
+fn resize_to(session: &str, cols: u16, rows: u16) -> Parsed {
+    message(
+        41,
+        Body::Resize {
+            session_id: session.into(),
+            cols,
+            rows,
+        },
+    )
+}
+
+fn window_of(step: &Step) -> Option<(String, u32)> {
+    step.send.iter().find_map(|m| match &m.body {
+        Body::InputWindow {
+            session_id,
+            seconds,
+        } => Some((session_id.clone(), *seconds)),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_device_without_the_terminal_write_tier_may_not_open_or_type() {
+    let mut host = Fake::with_device(&[Tier::Read, Tier::Terminal]);
+    host.terminals.push(("s1".into(), vec![]));
+    let mut c = ready(&mut host);
+    c.on_parsed(T0 + 2, attach("s1", None), &mut host);
+    let step = c.on_parsed(T0 + 3, open("s1", 1), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
+    let step = c.on_parsed(T0 + 4, type_into("s1", b"rm -rf /\r"), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
+    assert!(host.typed.is_empty());
+}
+
+#[test]
+fn typing_before_a_signature_opens_the_window_is_refused() {
+    let (mut host, mut c) = typist();
+    let step = c.on_parsed(T0 + 3, type_into("s1", b"ls\r"), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
+    let step = c.on_parsed(T0 + 4, resize_to("s1", 80, 24), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
+    assert!(host.typed.is_empty() && host.sizes.is_empty());
+}
+
+#[test]
+fn a_signed_open_lets_the_phone_type_into_that_session_only() {
+    let (mut host, mut c) = typist();
+    let step = c.on_parsed(T0 + 3, open("s1", 1), &mut host);
+    assert_eq!(window_of(&step), Some(("s1".into(), 300)));
+    assert!(c
+        .on_parsed(T0 + 4, type_into("s1", b"ls\r"), &mut host)
+        .send
+        .is_empty());
+    assert!(c
+        .on_parsed(T0 + 5, resize_to("s1", 48, 20), &mut host)
+        .send
+        .is_empty());
+    assert_eq!(host.typed, vec![("s1".to_string(), b"ls\r".to_vec())]);
+    assert_eq!(host.sizes, vec![("s1".to_string(), 48, 20)]);
+    // The window never moves to another session.
+    let step = c.on_parsed(T0 + 6, type_into("s2", b"id\r"), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
+    assert_eq!(host.typed.len(), 1);
+}
+
+#[test]
+fn the_window_ends_after_five_minutes() {
+    let (mut host, mut c) = typist();
+    c.on_parsed(T0 + 3, open("s1", 1), &mut host);
+    let last = T0 + 3 + WRITE_WINDOW_MS - 1;
+    assert!(c
+        .on_parsed(last, type_into("s1", b"a"), &mut host)
+        .send
+        .is_empty());
+    let step = c.on_parsed(last + 1, type_into("s1", b"b"), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
+    assert_eq!(host.typed.len(), 1);
+    // A fresh signature opens it again.
+    let step = c.on_parsed(last + 2, open("s1", 2), &mut host);
+    assert!(window_of(&step).is_some());
+}
+
+#[test]
+fn a_replayed_input_open_is_refused() {
+    let (mut host, mut c) = typist();
+    assert!(window_of(&c.on_parsed(T0 + 3, open("s1", 5), &mut host)).is_some());
+    // The same bytes again, and an older counter signed correctly, both fail.
+    let again = c.on_parsed(T0 + 4, open("s1", 5), &mut host);
+    assert_eq!(codes(&again), vec![WireCode::AuthFailed]);
+    let older = c.on_parsed(T0 + 5, open("s1", 4), &mut host);
+    assert_eq!(codes(&older), vec![WireCode::AuthFailed]);
+    assert!(window_of(&c.on_parsed(T0 + 6, open("s1", 6), &mut host)).is_some());
+}
+
+#[test]
+fn a_signature_for_another_connection_session_key_or_device_is_refused() {
+    let (mut host, mut c) = typist();
+    let other_connection = open_signed("s1", 1, [7; 16], &signing_key(5));
+    let other_session = {
+        let bytes = transcript::action(ID, &LABEL, 2, Action::InputOpen, &["s2"]).unwrap();
+        message(
+            30,
+            Body::InputOpen {
+                session_id: "s1".into(),
+                counter: 2,
+                signature: sign(&signing_key(5), &bytes),
+            },
+        )
+    };
+    let other_key = open_signed("s1", 3, LABEL, &signing_key(6));
+    for (i, attempt) in [other_connection, other_session, other_key]
+        .into_iter()
+        .enumerate()
+    {
+        let step = c.on_parsed(T0 + 3 + i as u64, attempt, &mut host);
+        assert_eq!(codes(&step), vec![WireCode::AuthFailed], "attempt {i}");
+        assert!(window_of(&step).is_none(), "attempt {i}");
+        // Three wrong answers in a row end it; each looks like the others.
+        assert_eq!(step.close, i == 2, "attempt {i}");
+    }
+    assert!(host.typed.is_empty());
+}
+
+#[test]
+fn the_third_bad_signature_in_a_row_ends_the_connection() {
+    let (mut host, mut c) = typist();
+    let bad = |n: u64| open_signed("s1", n, LABEL, &signing_key(6));
+    assert!(!c.on_parsed(T0 + 3, bad(1), &mut host).close);
+    assert!(!c.on_parsed(T0 + 4, bad(2), &mut host).close);
+    let step = c.on_parsed(T0 + 5, bad(3), &mut host);
+    assert!(step.close && step.failure);
+    assert_eq!(codes(&step), vec![WireCode::AuthFailed]);
+}
+
+#[test]
+fn a_good_signature_forgives_the_earlier_bad_ones() {
+    let (mut host, mut c) = typist();
+    let bad = |n: u64| open_signed("s1", n, LABEL, &signing_key(6));
+    c.on_parsed(T0 + 3, bad(1), &mut host);
+    c.on_parsed(T0 + 4, bad(2), &mut host);
+    assert!(window_of(&c.on_parsed(T0 + 5, open("s1", 3), &mut host)).is_some());
+    assert!(!c.on_parsed(T0 + 6, bad(4), &mut host).close);
+    assert!(!c.on_parsed(T0 + 7, bad(5), &mut host).close);
+}
+
+#[test]
+fn opening_a_session_that_is_not_watched_is_not_found() {
+    let (mut host, mut c) = typist();
+    let step = c.on_parsed(T0 + 3, open("admin-shell", 1), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::NotFound]);
+    host.terminals.push(("s3".into(), vec![]));
+    let step = c.on_parsed(T0 + 4, open("s3", 1), &mut host);
+    assert_eq!(
+        codes(&step),
+        vec![WireCode::NotFound],
+        "seen, but not attached"
+    );
+}
+
+#[test]
+fn detaching_or_attaching_again_ends_the_window() {
+    let (mut host, mut c) = typist();
+    c.on_parsed(T0 + 3, open("s1", 1), &mut host);
+    c.on_parsed(
+        T0 + 4,
+        message(
+            50,
+            Body::Detach {
+                session_id: "s1".into(),
+            },
+        ),
+        &mut host,
+    );
+    let step = c.on_parsed(T0 + 5, type_into("s1", b"a"), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
+    c.on_parsed(T0 + 6, open("s2", 2), &mut host);
+    c.on_parsed(T0 + 7, attach("s2", None), &mut host);
+    let step = c.on_parsed(T0 + 8, type_into("s2", b"a"), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
+    assert!(host.typed.is_empty());
+}
+
+#[test]
+fn taking_the_terminal_write_tier_away_ends_typing_at_once() {
+    let (mut host, mut c) = typist();
+    c.on_parsed(T0 + 3, open("s1", 1), &mut host);
+    assert!(host.devices.set_tiers(ID, &[Tier::Read, Tier::Terminal]));
+    let step = c.on_parsed(T0 + 4, type_into("s1", b"a"), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
+    assert!(host.typed.is_empty());
+    // Giving the tier back later does not bring the old window back.
+    assert!(host
+        .devices
+        .set_tiers(ID, &[Tier::Read, Tier::Terminal, Tier::TerminalWrite]));
+    let step = c.on_parsed(T0 + 5, type_into("s1", b"b"), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
+    assert!(host.typed.is_empty());
+}
+
+#[test]
+fn typing_into_a_session_that_ended_is_not_found() {
+    let (mut host, mut c) = typist();
+    c.on_parsed(T0 + 3, open("s1", 1), &mut host);
+    host.terminals.retain(|(id, _)| id != "s1");
+    let step = c.on_parsed(T0 + 4, type_into("s1", b"a"), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::NotFound]);
 }

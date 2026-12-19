@@ -50,6 +50,12 @@ impl Snapshots for Fixed {
     fn output_since(&self, _: &str, _: u64, _: usize) -> Option<(u64, Vec<u8>)> {
         None
     }
+    fn write_input(&self, _: &str, _: &[u8]) -> Result<(), WireCode> {
+        Err(WireCode::NotFound)
+    }
+    fn resize(&self, _: &str, _: u16, _: u16) -> Result<(), WireCode> {
+        Err(WireCode::NotFound)
+    }
 }
 
 fn folder() -> PathBuf {

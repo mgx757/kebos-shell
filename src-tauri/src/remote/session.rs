@@ -3,8 +3,9 @@
 //! connection. The listener does the reading, the writing and the clock; this
 //! decides what each message means (docs/protocol/v1.md, threat model 3c).
 use super::{
-    devices::{normalized, Device},
+    devices::{hex_decode, normalized, Device},
     pairing::Refused,
+    protocol::transcript::Action,
     protocol::{
         transcript, verify, Body, Message, Parsed, Tier, WireCode, MAX_FRAME, PRE_AUTH_MAX, VERSION,
     },
@@ -18,9 +19,12 @@ pub const IDLE_MS: u64 = 5 * 60 * 1000;
 /// From connecting to `ready` or `pairPending`, in milliseconds.
 pub const HANDSHAKE_MS: u64 = 5 * 1000;
 /// The tiers this build can serve. A device's other tiers are kept in its
-/// record and take effect when their messages exist (R4 for actions, R5 for
-/// typing into a terminal).
-pub const SUPPORTED_TIERS: [Tier; 2] = [Tier::Read, Tier::Terminal];
+/// record and take effect when their messages exist (R4 for actions).
+pub const SUPPORTED_TIERS: [Tier; 3] = [Tier::Read, Tier::Terminal, Tier::TerminalWrite];
+/// How long one signed `input.open` lets a phone type into a session, in milliseconds.
+pub const WRITE_WINDOW_MS: u64 = 300 * 1000;
+/// Signatures in a row that may fail before the connection ends.
+const BAD_SIGNATURES: u8 = 3;
 /// Sessions one connection may watch at once.
 pub const MAX_ATTACHED: usize = 4;
 /// The history sent when a phone attaches without a sequence number.
@@ -55,6 +59,11 @@ pub trait Host {
     /// New output of a session after `after`, up to `max` bytes: the sequence
     /// number of its last chunk and the bytes. `None` as for `output_start`.
     fn output_since(&self, session_id: &str, after: u64, max: usize) -> Option<(u64, Vec<u8>)>;
+    /// Types into a session the phone may see. `NotFound` when it is gone or
+    /// isn't one a phone may see, `InvalidInput` when the bytes aren't text.
+    fn write_input(&mut self, session_id: &str, data: &[u8]) -> Result<(), WireCode>;
+    /// Resizes the session's terminal, with the same answers as `write_input`.
+    fn resize(&mut self, session_id: &str, cols: u16, rows: u16) -> Result<(), WireCode>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +103,10 @@ struct Attach {
     in_flight: std::collections::VecDeque<(u64, u64)>,
     sent: u64,
     acked: u64,
+    /// When typing stops being allowed, in the connection's clock. Set by a
+    /// signed `input.open`; dies with the attachment, so with `detach`, a
+    /// re-attach, a session that ended and the connection itself.
+    write_until: Option<u64>,
 }
 
 pub struct Connection {
@@ -107,6 +120,10 @@ pub struct Connection {
     window_start: u64,
     in_window: u32,
     attached: Vec<Attach>,
+    /// The highest signed counter accepted on this connection.
+    counter: u64,
+    /// Signatures that failed since the last good one.
+    bad_signatures: u8,
 }
 
 fn say(id: u64, code: WireCode) -> Message {
@@ -148,6 +165,8 @@ impl Connection {
             window_start: now,
             in_window: 0,
             attached: Vec::new(),
+            counter: 0,
+            bad_signatures: 0,
         }
     }
 
@@ -246,11 +265,11 @@ impl Connection {
             Parsed::UnsupportedVersion { id } => {
                 self.end_with(id, WireCode::UnsupportedVersion, false)
             }
-            Parsed::Message(message) => self.on_message(message, host),
+            Parsed::Message(message) => self.on_message(now, message, host),
         }
     }
 
-    fn on_message(&mut self, message: Message, host: &mut dyn Host) -> Step {
+    fn on_message(&mut self, now: u64, message: Message, host: &mut dyn Host) -> Step {
         let id = message.id;
         match (&self.stage, message.body) {
             (Stage::AwaitHello, Body::Hello { protocol, .. }) => {
@@ -295,7 +314,7 @@ impl Connection {
                     signature,
                 },
             ) => self.pair(id, &token, &public_key, &device_name, &signature, host),
-            (Stage::Ready { .. }, body) => self.ready_message(id, body, host),
+            (Stage::Ready { .. }, body) => self.ready_message(now, id, body, host),
             (Stage::AwaitAuth | Stage::Pairing { .. }, Body::Ping {}) => Step {
                 send: vec![Message::new(id, Body::Pong {})],
                 ..Step::default()
@@ -369,7 +388,7 @@ impl Connection {
         }
     }
 
-    fn ready_message(&mut self, id: u64, body: Body, host: &mut dyn Host) -> Step {
+    fn ready_message(&mut self, now: u64, id: u64, body: Body, host: &mut dyn Host) -> Step {
         let reply = |code| Step {
             send: vec![say(id, code)],
             ..Step::default()
@@ -402,6 +421,7 @@ impl Connection {
                     in_flight: Default::default(),
                     sent: 0,
                     acked: 0,
+                    write_until: None,
                 });
                 self.pump(host)
             }
@@ -431,12 +451,130 @@ impl Connection {
             | Body::ProjectStop { .. }
             | Body::ProjectRestart { .. }
             | Body::LogsList { .. }
-            | Body::LogsRead { .. }
-            | Body::InputOpen { .. }
-            | Body::InputWrite { .. }
-            | Body::Resize { .. } => reply(WireCode::PermissionDenied),
+            | Body::LogsRead { .. } => reply(WireCode::PermissionDenied),
+            Body::InputOpen {
+                session_id,
+                counter,
+                signature,
+            } => self.open_input(now, id, session_id, counter, &signature, host),
+            Body::InputWrite { session_id, data } => {
+                if !self.may_type(now, &session_id, host) {
+                    return reply(WireCode::PermissionDenied);
+                }
+                match host.write_input(&session_id, &data) {
+                    Ok(()) => Step::default(),
+                    Err(code) => reply(code),
+                }
+            }
+            Body::Resize {
+                session_id,
+                cols,
+                rows,
+            } => {
+                if !self.may_type(now, &session_id, host) {
+                    return reply(WireCode::PermissionDenied);
+                }
+                match host.resize(&session_id, cols, rows) {
+                    Ok(()) => Step::default(),
+                    Err(code) => reply(code),
+                }
+            }
             // Messages only the PC sends, and the handshake again.
             _ => reply(WireCode::InvalidInput),
+        }
+    }
+
+    /// Whether typing into `session_id` is allowed right now: the device still
+    /// holds the tier, the session is one this connection watches, and the
+    /// window a signature opened has not run out. An expired window is dropped.
+    fn may_type(&mut self, now: u64, session_id: &str, host: &dyn Host) -> bool {
+        if !self.tiers(host).contains(&Tier::TerminalWrite) {
+            // Losing the tier ends every window; getting it back opens none.
+            for attach in &mut self.attached {
+                attach.write_until = None;
+            }
+            return false;
+        }
+        let Some(attach) = self
+            .attached
+            .iter_mut()
+            .find(|a| a.session_id == session_id)
+        else {
+            return false;
+        };
+        match attach.write_until {
+            Some(until) if now < until => true,
+            _ => {
+                attach.write_until = None;
+                false
+            }
+        }
+    }
+
+    /// `input.open`: a fresh signature, made with Face ID, over this device, this
+    /// connection, a counter that went up and the session. It opens the window
+    /// for that session only.
+    fn open_input(
+        &mut self,
+        now: u64,
+        id: u64,
+        session_id: String,
+        counter: u64,
+        signature: &[u8],
+        host: &mut dyn Host,
+    ) -> Step {
+        let reply = |code| Step {
+            send: vec![say(id, code)],
+            ..Step::default()
+        };
+        if !self.tiers(host).contains(&Tier::TerminalWrite) {
+            return reply(WireCode::PermissionDenied);
+        }
+        if !self.attached.iter().any(|a| a.session_id == session_id) {
+            return reply(WireCode::NotFound);
+        }
+        let Stage::Ready { device_id } = &self.stage else {
+            return reply(WireCode::InvalidInput);
+        };
+        let device_id = device_id.clone();
+        let proved = counter > self.counter
+            && host
+                .device(&device_id)
+                .and_then(|d| hex_decode(&d.public_key))
+                .zip(transcript::action(
+                    &device_id,
+                    &self.label,
+                    counter,
+                    Action::InputOpen,
+                    &[&session_id],
+                ))
+                .is_some_and(|(key, bytes)| verify(&key, &bytes, signature));
+        if !proved {
+            self.bad_signatures += 1;
+            return if self.bad_signatures >= BAD_SIGNATURES {
+                self.end_with(id, WireCode::AuthFailed, true)
+            } else {
+                reply(WireCode::AuthFailed)
+            };
+        }
+        self.bad_signatures = 0;
+        self.counter = counter;
+        if let Some(attach) = self
+            .attached
+            .iter_mut()
+            .find(|a| a.session_id == session_id)
+        {
+            attach.write_until = Some(now + WRITE_WINDOW_MS);
+        }
+        Step {
+            send: vec![Message::new(
+                id,
+                Body::InputWindow {
+                    session_id,
+                    seconds: (WRITE_WINDOW_MS / 1000) as u32,
+                },
+            )],
+            ..Step::default()
         }
     }
 
