@@ -468,6 +468,32 @@ impl Phone {
         Ok(found)
     }
 
+    /// Lets a phone type into the sessions it watches (its tier `terminalWrite`),
+    /// or takes that away; open windows end at once. It needs `terminal` first.
+    /// Whether the phone was there.
+    pub fn set_terminal_write(&self, id: &str, allowed: bool) -> Result<bool, String> {
+        let mut devices = self.state.devices.lock();
+        let Some(held) = devices.find(id).map(|d| d.tiers.clone()) else {
+            return Ok(false);
+        };
+        if allowed && !held.contains(&Tier::Terminal) {
+            return Err("Show terminals on this phone first.".into());
+        }
+        let mut tiers: Vec<Tier> = held
+            .into_iter()
+            .filter(|t| *t != Tier::TerminalWrite)
+            .collect();
+        if allowed {
+            tiers.push(Tier::TerminalWrite);
+        }
+        devices.set_tiers(id, &tiers);
+        drop(devices);
+        self.state
+            .save_devices()
+            .map_err(|_| "The phone list could not be saved.".to_string())?;
+        Ok(true)
+    }
+
     /// Forgets a phone; its connection ends within a second. Whether it was there.
     pub fn revoke(&self, id: &str) -> Result<bool, String> {
         let removed = self.state.devices.lock().remove(id);

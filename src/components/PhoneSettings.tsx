@@ -183,6 +183,7 @@ export default function PhoneSettings() {
         <div className="settings-row settings-stacked">
           <h3>{t('settings.phone.devices')}</h3>
           <p>{t('settings.phone.viewTerminalNote')}</p>
+          <p>{t('settings.phone.writeTerminalNote')}</p>
           {status && status.devices.length === 0 && (
             <p>{t('settings.phone.none')}</p>
           )}
@@ -208,6 +209,14 @@ export default function PhoneSettings() {
                 checked={device.tiers.includes('terminal')}
                 onChange={(allowed) =>
                   void run(() => api.phoneSetTerminalView(device.id, allowed))
+                }
+              />
+              <Switch
+                label={t('settings.phone.writeTerminal', { name: device.name })}
+                checked={device.tiers.includes('terminalWrite')}
+                disabled={!device.tiers.includes('terminal')}
+                onChange={(allowed) =>
+                  void run(() => api.phoneSetTerminalWrite(device.id, allowed))
                 }
               />
               <button
