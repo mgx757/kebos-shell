@@ -50,6 +50,12 @@ impl Snapshots for Fixed {
     fn output_since(&self, _: &str, _: u64, _: usize) -> Option<(u64, Vec<u8>)> {
         None
     }
+    fn write_input(&self, _: &str, _: &[u8]) -> Result<(), WireCode> {
+        Err(WireCode::NotFound)
+    }
+    fn resize(&self, _: &str, _: u16, _: u16) -> Result<(), WireCode> {
+        Err(WireCode::NotFound)
+    }
 }
 
 fn folder() -> PathBuf {
@@ -355,4 +361,39 @@ async fn a_devices_file_from_a_newer_app_is_kept_and_blocks_pairing() {
         std::fs::read_to_string(dir.join(DEVICES_FILE)).unwrap(),
         newer
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn typing_is_a_separate_setting_that_needs_watching_and_survives_a_restart() {
+    let dir = folder();
+    let port = free_port();
+    let phone = phone_in(&dir);
+    phone.set_enabled(true, port).unwrap();
+    pair_over_the_network(&phone, port, "Typist", &key()).await;
+    let id = phone.status().devices[0].id.clone();
+    // Off to begin with, and not allowed before the terminals are shown.
+    assert!(!phone.status().devices[0]
+        .tiers
+        .contains(&Tier::TerminalWrite));
+    assert!(phone.set_terminal_write(&id, true).is_err());
+    assert!(phone.set_terminal_view(&id, true).unwrap());
+    assert!(phone.set_terminal_write(&id, true).unwrap());
+    let tiers = phone.status().devices[0].tiers.clone();
+    assert!(tiers.contains(&Tier::Terminal) && tiers.contains(&Tier::TerminalWrite));
+    // It is kept on disk.
+    drop(phone);
+    let again = phone_in(&dir);
+    assert!(again.status().devices[0]
+        .tiers
+        .contains(&Tier::TerminalWrite));
+    // Turning only typing off keeps watching; turning watching off takes both.
+    assert!(again.set_terminal_write(&id, false).unwrap());
+    let tiers = again.status().devices[0].tiers.clone();
+    assert!(tiers.contains(&Tier::Terminal) && !tiers.contains(&Tier::TerminalWrite));
+    assert!(again.set_terminal_write(&id, true).unwrap());
+    assert!(again.set_terminal_view(&id, false).unwrap());
+    assert!(!again.status().devices[0]
+        .tiers
+        .contains(&Tier::TerminalWrite));
+    assert!(!again.set_terminal_write("not-a-phone", true).unwrap());
 }

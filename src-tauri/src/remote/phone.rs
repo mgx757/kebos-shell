@@ -8,7 +8,7 @@ use super::{
     identity::Identity,
     listener::{serve, Limits},
     pairing::{Outcome, Pairing, Refused, Request},
-    protocol::{Body, Tier},
+    protocol::{Body, Tier, WireCode},
     session::{Host, PairOutcome},
 };
 use parking_lot::Mutex;
@@ -38,6 +38,10 @@ pub trait Snapshots: Send + Sync {
     fn output_start(&self, session_id: &str, backlog: usize) -> Option<u64>;
     /// See [`super::session::Host::output_since`].
     fn output_since(&self, session_id: &str, after: u64, max: usize) -> Option<(u64, Vec<u8>)>;
+    /// See [`super::session::Host::write_input`].
+    fn write_input(&self, session_id: &str, data: &[u8]) -> Result<(), WireCode>;
+    /// See [`super::session::Host::resize`].
+    fn resize(&self, session_id: &str, cols: u16, rows: u16) -> Result<(), WireCode>;
 }
 
 /// Encryption bound to the current user, for the certificate's key.
@@ -138,6 +142,14 @@ impl Host for Link {
 
     fn output_since(&self, session_id: &str, after: u64, max: usize) -> Option<(u64, Vec<u8>)> {
         self.0.snapshots.output_since(session_id, after, max)
+    }
+
+    fn write_input(&mut self, session_id: &str, data: &[u8]) -> Result<(), WireCode> {
+        self.0.snapshots.write_input(session_id, data)
+    }
+
+    fn resize(&mut self, session_id: &str, cols: u16, rows: u16) -> Result<(), WireCode> {
+        self.0.snapshots.resize(session_id, cols, rows)
     }
 }
 
@@ -454,6 +466,32 @@ impl Phone {
                 .map_err(|_| "The phone list could not be saved.".to_string())?;
         }
         Ok(found)
+    }
+
+    /// Lets a phone type into the sessions it watches (its tier `terminalWrite`),
+    /// or takes that away; open windows end at once. It needs `terminal` first.
+    /// Whether the phone was there.
+    pub fn set_terminal_write(&self, id: &str, allowed: bool) -> Result<bool, String> {
+        let mut devices = self.state.devices.lock();
+        let Some(held) = devices.find(id).map(|d| d.tiers.clone()) else {
+            return Ok(false);
+        };
+        if allowed && !held.contains(&Tier::Terminal) {
+            return Err("Show terminals on this phone first.".into());
+        }
+        let mut tiers: Vec<Tier> = held
+            .into_iter()
+            .filter(|t| *t != Tier::TerminalWrite)
+            .collect();
+        if allowed {
+            tiers.push(Tier::TerminalWrite);
+        }
+        devices.set_tiers(id, &tiers);
+        drop(devices);
+        self.state
+            .save_devices()
+            .map_err(|_| "The phone list could not be saved.".to_string())?;
+        Ok(true)
     }
 
     /// Forgets a phone; its connection ends within a second. Whether it was there.

@@ -760,6 +760,9 @@ export const en = {
       viewTerminal: 'Show terminals on {name}',
       viewTerminalNote:
         'Lets this phone watch the output of your own sessions, read-only. Administrator and SSH sessions are never shown. Terminal output can hold secrets.',
+      writeTerminal: 'Let {name} type into terminals',
+      writeTerminalNote:
+        'Typing needs a fresh Face ID on the phone for each session, lasts at most 5 minutes, and works only in sessions the phone is watching. Anything typed runs as you.',
       locked:
         'The list of phones is from a newer version of the app or damaged, so it is left alone and no phone can be paired.',
     },

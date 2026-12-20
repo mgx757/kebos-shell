@@ -4,11 +4,14 @@
 //! (see the threat model, section 3c).
 use super::AppState;
 use crate::{
+    error::{AppError, ErrorCode},
     models::{Permission, Readiness, SessionStatus as Status},
     platform,
     remote::{
         phone::{Seal, Snapshots},
-        protocol::{Body, Health, PortInfo, ProjectInfo, ProjectState, SessionInfo, SessionStatus},
+        protocol::{
+            Body, Health, PortInfo, ProjectInfo, ProjectState, SessionInfo, SessionStatus, WireCode,
+        },
     },
 };
 use parking_lot::Mutex;
@@ -99,6 +102,30 @@ impl Snapshots for PhoneSource {
         let app = self.app.upgrade()?;
         watchable(&app, session_id)?;
         app.engine.output_since(session_id, after, max).ok()
+    }
+
+    fn write_input(&self, session_id: &str, data: &[u8]) -> Result<(), WireCode> {
+        let app = self.app.upgrade().ok_or(WireCode::ShuttingDown)?;
+        watchable(&app, session_id).ok_or(WireCode::NotFound)?;
+        // A keyboard sends text; bytes that are not text are not typing.
+        let text = std::str::from_utf8(data).map_err(|_| WireCode::InvalidInput)?;
+        // The same path as typing on the PC, so what the session records is the same.
+        app.engine.write(session_id, text).map_err(wire)
+    }
+
+    fn resize(&self, session_id: &str, cols: u16, rows: u16) -> Result<(), WireCode> {
+        let app = self.app.upgrade().ok_or(WireCode::ShuttingDown)?;
+        watchable(&app, session_id).ok_or(WireCode::NotFound)?;
+        app.engine.resize(session_id, cols, rows).map_err(wire)
+    }
+}
+
+/// What the phone is told of a failure: the kind, never the message.
+fn wire(error: AppError) -> WireCode {
+    match error.code {
+        ErrorCode::NotFound => WireCode::NotFound,
+        ErrorCode::InvalidInput => WireCode::InvalidInput,
+        _ => WireCode::Io,
     }
 }
 
