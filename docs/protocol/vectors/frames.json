@@ -370,6 +370,37 @@
       "frameHex": "4c0000007b2276223a312c226964223a32372c2274797065223a22726573697a65222c2273657373696f6e4964223a2273657373696f6e2d31222c22636f6c73223a3132302c22726f7773223a34307d"
     },
     {
+      "name": "session.create#31",
+      "message": {
+        "v": 1,
+        "id": 31,
+        "type": "session.create",
+        "counter": 6,
+        "signature": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBw=="
+      },
+      "frameHex": "9a0000007b2276223a312c226964223a33312c2274797065223a2273657373696f6e2e637265617465222c22636f756e746572223a362c227369676e6174757265223a2242776348427763484277634842776348427763484277634842776348427763484277634842776348427763484277634842776348427763484277634842776348427763484277634842776348427763484277634842773d3d227d"
+    },
+    {
+      "name": "session.created#32",
+      "message": {
+        "v": 1,
+        "id": 32,
+        "type": "session.created",
+        "sessionId": "session-2"
+      },
+      "frameHex": "400000007b2276223a312c226964223a33322c2274797065223a2273657373696f6e2e63726561746564222c2273657373696f6e4964223a2273657373696f6e2d32227d"
+    },
+    {
+      "name": "session.close#33",
+      "message": {
+        "v": 1,
+        "id": 33,
+        "type": "session.close",
+        "sessionId": "session-2"
+      },
+      "frameHex": "3e0000007b2276223a312c226964223a33332c2274797065223a2273657373696f6e2e636c6f7365222c2273657373696f6e4964223a2273657373696f6e2d32227d"
+    },
+    {
       "name": "ping#28",
       "message": {
         "v": 1,

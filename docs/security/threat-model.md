@@ -199,6 +199,22 @@ A tier a device doesn't hold is refused with `permission_denied`, and the connec
 
 **Dependencies to audit when added:** `tokio-rustls` (with `rustls`, already present through the updater), `rcgen`, `p256`, and a QR generator. Each goes through `cargo audit` and a look at what else it pulls in.
 
+### 3d. A phone that opens terminals on the PC
+
+**Status.** Built with this section. It is the most powerful thing a phone can do here: a new shell is a way to run anything as the user. So it is a tier of its own, off by default, with the narrowest shape that is still useful.
+
+| Threat | What stops it |
+| --- | --- |
+| A stolen, unlocked phone opens a shell | The tier is off until the user turns on "Let this phone open new terminals" for that phone. Every `session.create` carries a fresh Face ID signature, and typing into the new shell needs a second one (`input.open`). `terminalCreate` needs `terminalWrite` and `terminal`, so it can never be on alone. |
+| A captured message is replayed on another connection, or again | The signature covers the device, the connection and a counter that must rise (section 5, code 6). The tests include a signature made for typing offered as a create (`auth_failed`). |
+| The phone picks the shell, folder or command | It cannot. There are no such fields. A new session is what a new tab on the PC opens, and an SSH default becomes PowerShell. Administrator sessions are never opened. |
+| A phone floods the PC with shells | At most 3 alive and 10 an hour per device (`busy`, `rate_limited`), plus the 20 messages a second limit. |
+| A phone closes the user's own sessions | `session.close` works only on a session that device opened. Anything else is `not_found`. |
+| The user does not notice | Every shell is an ordinary tab in the app, and the phones page says what the switch allows. Each create and close is logged by ids only (device id, session id): no folder, no command, no output. |
+| Turning typing off leaves creation on | `normalized` drops `terminalCreate` whenever `terminalWrite` or `terminal` is missing, so it goes with them. |
+
+What is **not** stopped: with the tier on and Face ID given, the phone has a shell as the user. That is the point of the tier, and the reason the note beside the switch says so. The connection test the phone has for a server does not apply here: the PC's certificate is pinned in the phone at pairing, as for every other message.
+
 ### 4. Credential Manager
 
 **Who's on the other side:** Windows, which protects the values with the user's logon.

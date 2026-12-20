@@ -5,7 +5,7 @@
 use super::AppState;
 use crate::{
     error::{AppError, ErrorCode},
-    models::{Permission, Readiness, SessionStatus as Status},
+    models::{Permission, Readiness, SessionStatus as Status, Shell},
     platform,
     remote::{
         phone::{Seal, Snapshots},
@@ -16,6 +16,7 @@ use crate::{
 };
 use parking_lot::Mutex;
 use std::{
+    collections::HashMap,
     io,
     sync::Weak,
     time::{Duration, Instant},
@@ -38,9 +39,23 @@ impl AppState {
 /// How long a snapshot is reused. The listener asks about once a second.
 const KEEP: Duration = Duration::from_secs(2);
 
+/// Sessions one phone may have open at once, and how many it may open in an hour.
+const MAX_OPEN: usize = 3;
+const MAX_PER_HOUR: usize = 10;
+const HOUR: Duration = Duration::from_secs(60 * 60);
+
+/// What each phone opened: the sessions it still has, and when it opened the last ones.
+#[derive(Default)]
+struct Opened {
+    sessions: Vec<String>,
+    times: Vec<Instant>,
+}
+
 pub(super) struct PhoneSource {
     app: Weak<AppState>,
     cache: Mutex<Cache>,
+    /// By device id. Only in memory: after a restart the sessions are gone too.
+    opened: Mutex<HashMap<String, Opened>>,
 }
 
 struct Cache {
@@ -60,6 +75,7 @@ impl PhoneSource {
                 version: 0,
                 system: System::new(),
             }),
+            opened: Mutex::new(HashMap::new()),
         }
     }
 
@@ -117,6 +133,58 @@ impl Snapshots for PhoneSource {
         let app = self.app.upgrade().ok_or(WireCode::ShuttingDown)?;
         watchable(&app, session_id).ok_or(WireCode::NotFound)?;
         app.engine.resize(session_id, cols, rows).map_err(wire)
+    }
+
+    fn create_session(&self, device_id: &str) -> Result<String, WireCode> {
+        let app = self.app.upgrade().ok_or(WireCode::ShuttingDown)?;
+        let alive: Vec<String> = app.engine.list().into_iter().map(|info| info.id).collect();
+        let mut opened = self.opened.lock();
+        let mine = opened.entry(device_id.to_owned()).or_default();
+        // Sessions that ended no longer count.
+        mine.sessions.retain(|id| alive.contains(id));
+        mine.times.retain(|at| at.elapsed() < HOUR);
+        if mine.sessions.len() >= MAX_OPEN {
+            return Err(WireCode::Busy);
+        }
+        if mine.times.len() >= MAX_PER_HOUR {
+            return Err(WireCode::RateLimited);
+        }
+        // What a new tab on the PC opens, except that it can never be an SSH
+        // session: those are not the phone's to start. Never administrator.
+        let mut shell = app.get_settings().default_shell;
+        if shell.is_ssh() {
+            shell = Shell::Powershell;
+        }
+        let info = app.create_session(shell, "user", None).map_err(wire)?;
+        mine.sessions.push(info.id.clone());
+        mine.times.push(Instant::now());
+        // Ids only: no folder, no command, nothing typed.
+        tracing::info!(
+            device = device_id,
+            session = info.id.as_str(),
+            "a phone opened a terminal"
+        );
+        Ok(info.id)
+    }
+
+    fn close_session(&self, device_id: &str, session_id: &str) -> Result<(), WireCode> {
+        let app = self.app.upgrade().ok_or(WireCode::ShuttingDown)?;
+        {
+            let mut opened = self.opened.lock();
+            let mine = opened.get_mut(device_id).ok_or(WireCode::NotFound)?;
+            let at = mine
+                .sessions
+                .iter()
+                .position(|id| id == session_id)
+                .ok_or(WireCode::NotFound)?;
+            mine.sessions.remove(at);
+        }
+        tracing::info!(
+            device = device_id,
+            session = session_id,
+            "a phone closed a terminal"
+        );
+        app.close_session(session_id).map_err(wire)
     }
 }
 

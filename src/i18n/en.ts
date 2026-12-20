@@ -763,6 +763,9 @@ export const en = {
       writeTerminal: 'Let {name} type into terminals',
       writeTerminalNote:
         'Typing needs a fresh Face ID on the phone for each session, lasts at most 5 minutes, and works only in sessions the phone is watching. Anything typed runs as you.',
+      createTerminal: 'Let {name} open new terminals',
+      createTerminalNote:
+        'Opening a terminal needs a fresh Face ID on the phone each time. It opens an ordinary session as you, in your default shell and folder: never administrator, never SSH. At most 3 at once and 10 an hour, and you see each one as a tab here. The phone can close only the ones it opened.',
       locked:
         'The list of phones is from a newer version of the app or damaged, so it is left alone and no phone can be paired.',
     },

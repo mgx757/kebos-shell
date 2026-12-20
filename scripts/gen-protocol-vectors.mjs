@@ -83,6 +83,9 @@ const valid = [
   msg(25, 'input.window', { sessionId: 'session-1', seconds: 300 }),
   msg(26, 'input.write', { sessionId: 'session-1', data: b64('ls\r') }),
   msg(27, 'resize', { sessionId: 'session-1', cols: 120, rows: 40 }),
+  msg(31, 'session.create', { counter: 6, signature: sig }),
+  msg(32, 'session.created', { sessionId: 'session-2' }),
+  msg(33, 'session.close', { sessionId: 'session-2' }),
   msg(28, 'ping'),
   msg(29, 'pong'),
   msg(30, 'error', { code: 'permission_denied', message: 'This device may not do that.' }),
@@ -146,6 +149,7 @@ const actions = [
   ['project.restart', 3, 3, ['web-api']],
   ['logs.read', 4, 4, ['web-api', 'log-7']],
   ['input.open', 5, 5, ['session-1']],
+  ['session.create', 6, 6, []],
   ['project.start', 1, 9007199254740991, ['docs']],
 ];
 const vectors = [

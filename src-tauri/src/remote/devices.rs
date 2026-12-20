@@ -64,7 +64,8 @@ pub fn hex_decode(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// `terminalWrite` means nothing without `terminal`; each tier is listed once,
+/// `terminalWrite` means nothing without `terminal`, and `terminalCreate` nothing
+/// without both; each tier is listed once,
 /// in a fixed order.
 pub fn normalized(tiers: &[Tier]) -> Vec<Tier> {
     let has = |tier| tiers.contains(&tier);
@@ -74,9 +75,13 @@ pub fn normalized(tiers: &[Tier]) -> Vec<Tier> {
         Tier::Actions,
         Tier::Terminal,
         Tier::TerminalWrite,
+        Tier::TerminalCreate,
     ] {
         let allowed = match tier {
             Tier::TerminalWrite => has(Tier::TerminalWrite) && has(Tier::Terminal),
+            Tier::TerminalCreate => {
+                has(Tier::TerminalCreate) && has(Tier::TerminalWrite) && has(Tier::Terminal)
+            }
             other => has(other),
         };
         if allowed {
