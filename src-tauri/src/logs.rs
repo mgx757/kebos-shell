@@ -295,6 +295,36 @@ impl LogStore {
         })
     }
 
+    /// Up to `length` bytes of a run's log from `offset`, and whether that reaches
+    /// the end of the file as it is now. For the phone, which reads a log piece by
+    /// piece and asks for each piece with its own signature. Only the strict forms
+    /// of both ids become part of a file name.
+    pub fn read_range(
+        &self,
+        project_id: &str,
+        log_id: &str,
+        offset: u64,
+        length: usize,
+    ) -> AppResult<(Vec<u8>, bool)> {
+        let dir = self.project_dir(project_id)?;
+        check_log_id(log_id)?;
+        let mut file = fs::File::open(dir.join(format!("{log_id}.log"))).map_err(|_| {
+            AppError::not_found("This log was not found. It may have been removed.")
+        })?;
+        let storage = |e: io::Error| AppError::storage(e.to_string());
+        let size = file.metadata().map_err(storage)?.len();
+        if offset >= size {
+            return Ok((Vec::new(), true));
+        }
+        file.seek(SeekFrom::Start(offset)).map_err(storage)?;
+        let mut bytes = Vec::new();
+        file.take(length as u64)
+            .read_to_end(&mut bytes)
+            .map_err(storage)?;
+        let end = offset + bytes.len() as u64 >= size;
+        Ok((bytes, end))
+    }
+
     /// The project's log folder, created if needed, for Explorer to open.
     pub fn folder(&self, project_id: &str) -> AppResult<PathBuf> {
         let dir = self.project_dir(project_id)?;

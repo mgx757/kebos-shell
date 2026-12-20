@@ -3,8 +3,10 @@ use crate::remote::testing::*;
 use crate::remote::{
     devices::{Device, Devices},
     pairing::{Outcome, Pairing, Refused},
-    protocol::{transcript, Body, Health, Message, Tier, WireCode, PRE_AUTH_MAX},
-    session::PairOutcome,
+    protocol::{
+        transcript, Body, Health, LogInfo, Message, ProjectState, Tier, WireCode, PRE_AUTH_MAX,
+    },
+    session::{PairOutcome, ProjectAction},
 };
 use p256::ecdsa::SigningKey;
 use std::{net::SocketAddr, sync::atomic::AtomicU64};
@@ -86,6 +88,26 @@ impl Host for App {
         Err(WireCode::PermissionDenied)
     }
     fn close_session(&mut self, _device_id: &str, _session_id: &str) -> Result<(), WireCode> {
+        Err(WireCode::NotFound)
+    }
+    fn project_action(
+        &mut self,
+        _device_id: &str,
+        _project_id: &str,
+        _action: ProjectAction,
+    ) -> Result<ProjectState, WireCode> {
+        Err(WireCode::NotFound)
+    }
+    fn list_logs(&self, _project_id: &str) -> Result<Vec<LogInfo>, WireCode> {
+        Err(WireCode::NotFound)
+    }
+    fn read_log(
+        &self,
+        _project_id: &str,
+        _log_id: &str,
+        _offset: u64,
+        _length: usize,
+    ) -> Result<(Vec<u8>, bool), WireCode> {
         Err(WireCode::NotFound)
     }
     fn snapshot(&self) -> Body {

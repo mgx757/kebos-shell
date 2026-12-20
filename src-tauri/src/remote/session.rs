@@ -7,7 +7,8 @@ use super::{
     pairing::Refused,
     protocol::transcript::Action,
     protocol::{
-        transcript, verify, Body, Message, Parsed, Tier, WireCode, MAX_FRAME, PRE_AUTH_MAX, VERSION,
+        transcript, verify, Body, Event, LogInfo, Message, Parsed, ProjectState, Tier, WireCode,
+        MAX_FRAME, PRE_AUTH_MAX, VERSION,
     },
 };
 
@@ -19,9 +20,10 @@ pub const IDLE_MS: u64 = 5 * 60 * 1000;
 /// From connecting to `ready` or `pairPending`, in milliseconds.
 pub const HANDSHAKE_MS: u64 = 5 * 1000;
 /// The tiers this build can serve. A device's other tiers are kept in its
-/// record and take effect when their messages exist (R4 for actions).
-pub const SUPPORTED_TIERS: [Tier; 4] = [
+/// record and take effect when their messages exist.
+pub const SUPPORTED_TIERS: [Tier; 5] = [
     Tier::Read,
+    Tier::Actions,
     Tier::Terminal,
     Tier::TerminalWrite,
     Tier::TerminalCreate,
@@ -75,6 +77,40 @@ pub trait Host {
     fn create_session(&mut self, device_id: &str) -> Result<String, WireCode>;
     /// Closes a session this device created. `NotFound` for any other.
     fn close_session(&mut self, device_id: &str, session_id: &str) -> Result<(), WireCode>;
+    /// Starts, stops or restarts a project and says what state it is in now.
+    /// `NotFound` for a project that doesn't exist.
+    fn project_action(
+        &mut self,
+        device_id: &str,
+        project_id: &str,
+        action: ProjectAction,
+    ) -> Result<ProjectState, WireCode>;
+    /// The runs whose logs a project has, newest first.
+    fn list_logs(&self, project_id: &str) -> Result<Vec<LogInfo>, WireCode>;
+    /// Up to `length` bytes of one log from `offset`, and whether that is the end.
+    fn read_log(
+        &self,
+        project_id: &str,
+        log_id: &str,
+        offset: u64,
+        length: usize,
+    ) -> Result<(Vec<u8>, bool), WireCode>;
+}
+
+/// Which piece of which log a phone asked for.
+struct LogRange {
+    project_id: String,
+    log_id: String,
+    offset: u64,
+    length: u32,
+}
+
+/// What a phone may do to a project. Never edit, add or remove one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectAction {
+    Start,
+    Stop,
+    Restart,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -456,13 +492,70 @@ impl Connection {
                 self.attached.retain(|a| a.session_id != session_id);
                 Step::default()
             }
-            // What the phone may ask for once a tier allows it. No tier it can
-            // hold in this build covers any of these, so all are refused.
-            Body::ProjectStart { .. }
-            | Body::ProjectStop { .. }
-            | Body::ProjectRestart { .. }
-            | Body::LogsList { .. }
-            | Body::LogsRead { .. } => reply(WireCode::PermissionDenied),
+            Body::ProjectStart {
+                project_id,
+                counter,
+                signature,
+            } => self.project_action(
+                id,
+                counter,
+                &signature,
+                project_id,
+                ProjectAction::Start,
+                host,
+            ),
+            Body::ProjectStop {
+                project_id,
+                counter,
+                signature,
+            } => self.project_action(
+                id,
+                counter,
+                &signature,
+                project_id,
+                ProjectAction::Stop,
+                host,
+            ),
+            Body::ProjectRestart {
+                project_id,
+                counter,
+                signature,
+            } => self.project_action(
+                id,
+                counter,
+                &signature,
+                project_id,
+                ProjectAction::Restart,
+                host,
+            ),
+            Body::LogsList { project_id } => {
+                if !self.tiers(host).contains(&Tier::Actions) {
+                    return reply(WireCode::PermissionDenied);
+                }
+                match host.list_logs(&project_id) {
+                    Ok(logs) => Step {
+                        send: vec![Message::new(id, Body::Logs { project_id, logs })],
+                        ..Step::default()
+                    },
+                    Err(code) => reply(code),
+                }
+            }
+            Body::LogsRead {
+                project_id,
+                log_id,
+                offset,
+                length,
+                counter,
+                signature,
+            } => {
+                let range = LogRange {
+                    project_id,
+                    log_id,
+                    offset,
+                    length,
+                };
+                self.read_log(id, range, counter, &signature, host)
+            }
             Body::InputOpen {
                 session_id,
                 counter,
@@ -626,6 +719,101 @@ impl Connection {
 
     /// `session.create`: a signature made with Face ID, and the device's
     /// `terminalCreate` tier. The host opens the session and keeps the limits.
+    /// `project.start`, `stop` and `restart`: one signature each. The answer is
+    /// the `event` that reports the project's new state.
+    fn project_action(
+        &mut self,
+        id: u64,
+        counter: u64,
+        signature: &[u8],
+        project_id: String,
+        action: ProjectAction,
+        host: &mut dyn Host,
+    ) -> Step {
+        let reply = |code| Step {
+            send: vec![say(id, code)],
+            ..Step::default()
+        };
+        if !self.tiers(host).contains(&Tier::Actions) {
+            return reply(WireCode::PermissionDenied);
+        }
+        let Stage::Ready { device_id } = &self.stage else {
+            return reply(WireCode::InvalidInput);
+        };
+        let device_id = device_id.clone();
+        let code = match action {
+            ProjectAction::Start => Action::ProjectStart,
+            ProjectAction::Stop => Action::ProjectStop,
+            ProjectAction::Restart => Action::ProjectRestart,
+        };
+        if let Err(step) = self.prove(id, counter, code, &[&project_id], signature, host) {
+            return step;
+        }
+        match host.project_action(&device_id, &project_id, action) {
+            Ok(state) => Step {
+                send: vec![Message::new(
+                    id,
+                    Body::Event {
+                        event: Event::ProjectState { project_id, state },
+                    },
+                )],
+                ..Step::default()
+            },
+            Err(code) => reply(code),
+        }
+    }
+
+    /// `logs.read`: a piece of a run's log, signed because logs can hold what a
+    /// program printed.
+    fn read_log(
+        &mut self,
+        id: u64,
+        range: LogRange,
+        counter: u64,
+        signature: &[u8],
+        host: &mut dyn Host,
+    ) -> Step {
+        let reply = |code| Step {
+            send: vec![say(id, code)],
+            ..Step::default()
+        };
+        if !self.tiers(host).contains(&Tier::Actions) {
+            return reply(WireCode::PermissionDenied);
+        }
+        let LogRange {
+            project_id,
+            log_id,
+            offset,
+            length,
+        } = range;
+        if let Err(step) = self.prove(
+            id,
+            counter,
+            Action::LogsRead,
+            &[&project_id, &log_id],
+            signature,
+            host,
+        ) {
+            return step;
+        }
+        match host.read_log(&project_id, &log_id, offset, length as usize) {
+            Ok((data, end)) => Step {
+                send: vec![Message::new(
+                    id,
+                    Body::LogChunk {
+                        project_id,
+                        log_id,
+                        offset,
+                        data,
+                        end,
+                    },
+                )],
+                ..Step::default()
+            },
+            Err(code) => reply(code),
+        }
+    }
+
     fn create_terminal(
         &mut self,
         id: u64,

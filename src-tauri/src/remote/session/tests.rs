@@ -2,7 +2,7 @@ use super::*;
 use crate::remote::{
     devices::Devices,
     pairing::{Outcome, Pairing, Refused},
-    protocol::{parse, Health, ProjectInfo, ProjectState},
+    protocol::{parse, Health, LogInfo, ProjectInfo, ProjectState},
 };
 use p256::ecdsa::{signature::Signer, Signature, SigningKey};
 
@@ -43,6 +43,12 @@ struct Fake {
     created: Vec<String>,
     create_answer: Option<WireCode>,
     closed: Vec<(String, String)>,
+    /// What was done to projects for a phone, and what the next action answers with.
+    done: Vec<(String, ProjectAction)>,
+    action_answer: Option<WireCode>,
+    /// The logs a project has, and the bytes of the one the fake holds.
+    log_list: Vec<LogInfo>,
+    log_bytes: Vec<u8>,
 }
 
 impl Fake {
@@ -63,6 +69,10 @@ impl Fake {
             created: vec![],
             create_answer: None,
             closed: vec![],
+            done: vec![],
+            action_answer: None,
+            log_list: vec![],
+            log_bytes: vec![],
         }
     }
 
@@ -168,6 +178,39 @@ impl Host for Fake {
         self.closed.push((device_id.into(), session_id.into()));
         self.terminals.retain(|(id, _)| id != session_id);
         Ok(())
+    }
+    fn project_action(
+        &mut self,
+        device_id: &str,
+        project_id: &str,
+        action: ProjectAction,
+    ) -> Result<ProjectState, WireCode> {
+        assert_eq!(device_id, ID);
+        if let Some(code) = self.action_answer {
+            return Err(code);
+        }
+        self.done.push((project_id.into(), action));
+        Ok(match action {
+            ProjectAction::Stop => ProjectState::Stopped,
+            _ => ProjectState::Starting,
+        })
+    }
+    fn list_logs(&self, _project_id: &str) -> Result<Vec<LogInfo>, WireCode> {
+        Ok(self.log_list.clone())
+    }
+    fn read_log(
+        &self,
+        _project_id: &str,
+        _log_id: &str,
+        offset: u64,
+        length: usize,
+    ) -> Result<(Vec<u8>, bool), WireCode> {
+        let start = (offset as usize).min(self.log_bytes.len());
+        let end = (start + length).min(self.log_bytes.len());
+        Ok((
+            self.log_bytes[start..end].to_vec(),
+            end == self.log_bytes.len(),
+        ))
     }
     fn snapshot(&self) -> Body {
         Body::Snapshot {
@@ -434,7 +477,7 @@ fn a_read_device_cannot_start_a_project() {
 }
 
 #[test]
-fn tiers_this_build_cannot_serve_are_kept_but_not_granted() {
+fn every_tier_a_record_holds_is_granted_and_a_message_still_needs_its_signature() {
     let mut host = Fake::with_device(&[
         Tier::Read,
         Tier::Actions,
@@ -448,12 +491,15 @@ fn tiers_this_build_cannot_serve_are_kept_but_not_granted() {
         step.send[0].body,
         Body::Ready {
             device_id: ID.into(),
-            tiers: vec![Tier::Read, Tier::Terminal, Tier::TerminalWrite]
+            tiers: vec![
+                Tier::Read,
+                Tier::Actions,
+                Tier::Terminal,
+                Tier::TerminalWrite
+            ]
         }
     );
-    // Actions have no messages yet (R4): the record keeps the tier, none is granted.
-    assert_eq!(host.devices.find(ID).unwrap().tiers.len(), 4);
-    // Even a device whose record has the actions tier is refused for now.
+    // The tier lets the message in; the signature is still checked.
     let step = c.on_parsed(
         T0 + 2,
         message(
@@ -466,7 +512,8 @@ fn tiers_this_build_cannot_serve_are_kept_but_not_granted() {
         ),
         &mut host,
     );
-    assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
+    assert_eq!(codes(&step), vec![WireCode::AuthFailed]);
+    assert!(host.done.is_empty());
 }
 
 #[test]
@@ -1344,4 +1391,342 @@ fn losing_the_create_tier_stops_creating_at_once() {
     let step = c.on_parsed(T0 + 4, create(2), &mut host);
     assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
     assert_eq!(host.created.len(), 1);
+}
+
+// --- Starting, stopping and restarting projects (tier `actions`) ---
+
+fn doer() -> (Fake, Connection) {
+    let mut host = Fake::with_device(&[Tier::Read, Tier::Actions]);
+    host.log_list = vec![LogInfo {
+        id: "20240101T000000Z-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa".into(),
+        started_at: 1_700_000_000,
+        size: 12,
+    }];
+    host.log_bytes = b"hello, world".to_vec();
+    let c = ready(&mut host);
+    (host, c)
+}
+
+fn action_signed(
+    counter: u64,
+    action: Action,
+    parameters: &[&str],
+    label: [u8; 16],
+    key: &SigningKey,
+) -> Vec<u8> {
+    let bytes = transcript::action(ID, &label, counter, action, parameters).unwrap();
+    sign(key, &bytes)
+}
+
+fn start_of(project: &str, counter: u64) -> Parsed {
+    message(
+        100 + counter,
+        Body::ProjectStart {
+            project_id: project.into(),
+            counter,
+            signature: action_signed(
+                counter,
+                Action::ProjectStart,
+                &[project],
+                LABEL,
+                &signing_key(5),
+            ),
+        },
+    )
+}
+
+fn stop_of(project: &str, counter: u64) -> Parsed {
+    message(
+        100 + counter,
+        Body::ProjectStop {
+            project_id: project.into(),
+            counter,
+            signature: action_signed(
+                counter,
+                Action::ProjectStop,
+                &[project],
+                LABEL,
+                &signing_key(5),
+            ),
+        },
+    )
+}
+
+fn restart_of(project: &str, counter: u64) -> Parsed {
+    message(
+        100 + counter,
+        Body::ProjectRestart {
+            project_id: project.into(),
+            counter,
+            signature: action_signed(
+                counter,
+                Action::ProjectRestart,
+                &[project],
+                LABEL,
+                &signing_key(5),
+            ),
+        },
+    )
+}
+
+const LOG: &str = "20240101T000000Z-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+
+fn read_of(project: &str, log: &str, offset: u64, length: u32, counter: u64) -> Parsed {
+    message(
+        100 + counter,
+        Body::LogsRead {
+            project_id: project.into(),
+            log_id: log.into(),
+            offset,
+            length,
+            counter,
+            signature: action_signed(
+                counter,
+                Action::LogsRead,
+                &[project, log],
+                LABEL,
+                &signing_key(5),
+            ),
+        },
+    )
+}
+
+fn project_event(step: &Step) -> Option<(String, ProjectState)> {
+    step.send.iter().find_map(|m| match &m.body {
+        Body::Event {
+            event: Event::ProjectState { project_id, state },
+        } => Some((project_id.clone(), *state)),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_signed_start_stop_and_restart_are_answered_by_the_event_for_the_new_state() {
+    let (mut host, mut c) = doer();
+    let step = c.on_parsed(T0 + 3, start_of("web", 1), &mut host);
+    assert_eq!(
+        project_event(&step),
+        Some(("web".into(), ProjectState::Starting))
+    );
+    assert_eq!(step.send[0].id, 101, "the reply repeats the id");
+    let step = c.on_parsed(T0 + 4, stop_of("web", 2), &mut host);
+    assert_eq!(
+        project_event(&step),
+        Some(("web".into(), ProjectState::Stopped))
+    );
+    let step = c.on_parsed(T0 + 5, restart_of("web", 3), &mut host);
+    assert_eq!(
+        project_event(&step),
+        Some(("web".into(), ProjectState::Starting))
+    );
+    assert_eq!(
+        host.done,
+        vec![
+            ("web".to_string(), ProjectAction::Start),
+            ("web".to_string(), ProjectAction::Stop),
+            ("web".to_string(), ProjectAction::Restart),
+        ]
+    );
+}
+
+#[test]
+fn a_device_without_the_actions_tier_may_do_and_read_nothing_to_projects() {
+    let mut host = Fake::with_device(&[Tier::Read, Tier::Terminal, Tier::TerminalWrite]);
+    host.log_bytes = b"x".to_vec();
+    let mut c = ready(&mut host);
+    for (n, parsed) in [
+        start_of("web", 1),
+        stop_of("web", 2),
+        restart_of("web", 3),
+        message(
+            9,
+            Body::LogsList {
+                project_id: "web".into(),
+            },
+        ),
+        read_of("web", LOG, 0, 10, 4),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let step = c.on_parsed(T0 + 3 + n as u64, parsed, &mut host);
+        assert_eq!(
+            codes(&step),
+            vec![WireCode::PermissionDenied],
+            "message {n}"
+        );
+    }
+    assert!(host.done.is_empty());
+}
+
+#[test]
+fn actions_are_a_tier_of_their_own() {
+    use crate::remote::devices::normalized;
+    assert_eq!(
+        normalized(&[Tier::Read, Tier::Actions]),
+        vec![Tier::Read, Tier::Actions]
+    );
+    // Actions alone give no view of any terminal.
+    let (mut host, mut c) = doer();
+    let step = c.on_parsed(
+        T0 + 3,
+        message(
+            5,
+            Body::OutputAttach {
+                session_id: "s1".into(),
+                from_seq: None,
+            },
+        ),
+        &mut host,
+    );
+    assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
+}
+
+#[test]
+fn a_replayed_action_is_refused() {
+    let (mut host, mut c) = doer();
+    assert!(project_event(&c.on_parsed(T0 + 3, start_of("web", 1), &mut host)).is_some());
+    // The same message again, and an older counter.
+    let step = c.on_parsed(T0 + 4, start_of("web", 1), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::AuthFailed]);
+    assert!(project_event(&c.on_parsed(T0 + 5, start_of("web", 5), &mut host)).is_some());
+    let step = c.on_parsed(T0 + 6, stop_of("web", 4), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::AuthFailed]);
+    assert_eq!(host.done.len(), 2);
+}
+
+#[test]
+fn a_signature_does_one_thing_to_one_project_on_one_connection() {
+    // Each case on its own connection: three bad signatures in a row end one.
+    let refused = |parsed: Parsed| {
+        let (mut host, mut c) = doer();
+        let step = c.on_parsed(T0 + 3, parsed, &mut host);
+        assert_eq!(codes(&step), vec![WireCode::AuthFailed]);
+        assert!(host.done.is_empty());
+    };
+    // A stop signature sent as a start.
+    refused(message(
+        1,
+        Body::ProjectStart {
+            project_id: "web".into(),
+            counter: 1,
+            signature: action_signed(1, Action::ProjectStop, &["web"], LABEL, &signing_key(5)),
+        },
+    ));
+    // A signature for one project sent for another.
+    refused(message(
+        2,
+        Body::ProjectStart {
+            project_id: "api".into(),
+            counter: 2,
+            signature: action_signed(2, Action::ProjectStart, &["web"], LABEL, &signing_key(5)),
+        },
+    ));
+    // Another connection's, another key's.
+    refused(message(
+        3,
+        Body::ProjectStart {
+            project_id: "web".into(),
+            counter: 3,
+            signature: action_signed(3, Action::ProjectStart, &["web"], [7; 16], &signing_key(5)),
+        },
+    ));
+    refused(message(
+        3,
+        Body::ProjectStart {
+            project_id: "web".into(),
+            counter: 3,
+            signature: action_signed(3, Action::ProjectStart, &["web"], LABEL, &signing_key(6)),
+        },
+    ));
+}
+
+#[test]
+fn a_signature_for_typing_or_for_a_log_does_not_start_a_project() {
+    let (mut host, mut c) = doer();
+    for action in [Action::InputOpen, Action::SessionCreate, Action::LogsRead] {
+        let signature = action_signed(1, action, &["web"], LABEL, &signing_key(5));
+        let parsed = message(
+            1,
+            Body::ProjectStart {
+                project_id: "web".into(),
+                counter: 1,
+                signature,
+            },
+        );
+        assert_eq!(
+            codes(&c.on_parsed(T0 + 3, parsed, &mut host)),
+            vec![WireCode::AuthFailed]
+        );
+    }
+    assert!(host.done.is_empty());
+}
+
+#[test]
+fn what_the_host_refuses_reaches_the_phone_and_the_counter_is_still_spent() {
+    let (mut host, mut c) = doer();
+    host.action_answer = Some(WireCode::NotFound);
+    let step = c.on_parsed(T0 + 3, start_of("gone", 1), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::NotFound]);
+    host.action_answer = None;
+    // The signed message was used up, even though the host said no.
+    let step = c.on_parsed(T0 + 4, start_of("web", 1), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::AuthFailed]);
+    assert!(project_event(&c.on_parsed(T0 + 5, start_of("web", 2), &mut host)).is_some());
+}
+
+#[test]
+fn the_list_of_logs_needs_no_signature_and_the_text_of_one_does() {
+    let (mut host, mut c) = doer();
+    let step = c.on_parsed(
+        T0 + 3,
+        message(
+            8,
+            Body::LogsList {
+                project_id: "web".into(),
+            },
+        ),
+        &mut host,
+    );
+    match &step.send[0].body {
+        Body::Logs { project_id, logs } => {
+            assert_eq!(project_id, "web");
+            assert_eq!(logs.len(), 1);
+            assert_eq!(logs[0].size, 12);
+        }
+        other => panic!("{other:?}"),
+    }
+    // Reading is signed for this project and this log.
+    let step = c.on_parsed(T0 + 4, read_of("web", LOG, 0, 5, 1), &mut host);
+    match &step.send[0].body {
+        Body::LogChunk {
+            offset, data, end, ..
+        } => assert_eq!((*offset, data.as_slice(), *end), (0, &b"hello"[..], false)),
+        other => panic!("{other:?}"),
+    }
+    let step = c.on_parsed(T0 + 5, read_of("web", LOG, 5, 100, 2), &mut host);
+    match &step.send[0].body {
+        Body::LogChunk {
+            offset, data, end, ..
+        } => assert_eq!((*offset, data.as_slice(), *end), (5, &b", world"[..], true)),
+        other => panic!("{other:?}"),
+    }
+    // A signature for another log is no signature for this one.
+    let other = "20240102T000000Z-bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    let signature = action_signed(3, Action::LogsRead, &["web", other], LABEL, &signing_key(5));
+    let parsed = message(
+        3,
+        Body::LogsRead {
+            project_id: "web".into(),
+            log_id: LOG.into(),
+            offset: 0,
+            length: 5,
+            counter: 3,
+            signature,
+        },
+    );
+    assert_eq!(
+        codes(&c.on_parsed(T0 + 6, parsed, &mut host)),
+        vec![WireCode::AuthFailed]
+    );
 }
