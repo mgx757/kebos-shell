@@ -129,6 +129,7 @@ fn action_of(name: &str) -> transcript::Action {
         "project.restart" => transcript::Action::ProjectRestart,
         "logs.read" => transcript::Action::LogsRead,
         "input.open" => transcript::Action::InputOpen,
+        "session.create" => transcript::Action::SessionCreate,
         other => panic!("unknown action {other}"),
     }
 }

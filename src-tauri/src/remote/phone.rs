@@ -42,6 +42,15 @@ pub trait Snapshots: Send + Sync {
     fn write_input(&self, session_id: &str, data: &[u8]) -> Result<(), WireCode>;
     /// See [`super::session::Host::resize`].
     fn resize(&self, session_id: &str, cols: u16, rows: u16) -> Result<(), WireCode>;
+    /// See [`super::session::Host::create_session`]. A source that cannot
+    /// open sessions refuses.
+    fn create_session(&self, _device_id: &str) -> Result<String, WireCode> {
+        Err(WireCode::PermissionDenied)
+    }
+    /// See [`super::session::Host::close_session`].
+    fn close_session(&self, _device_id: &str, _session_id: &str) -> Result<(), WireCode> {
+        Err(WireCode::NotFound)
+    }
 }
 
 /// Encryption bound to the current user, for the certificate's key.
@@ -150,6 +159,14 @@ impl Host for Link {
 
     fn resize(&mut self, session_id: &str, cols: u16, rows: u16) -> Result<(), WireCode> {
         self.0.snapshots.resize(session_id, cols, rows)
+    }
+
+    fn create_session(&mut self, device_id: &str) -> Result<String, WireCode> {
+        self.0.snapshots.create_session(device_id)
+    }
+
+    fn close_session(&mut self, device_id: &str, session_id: &str) -> Result<(), WireCode> {
+        self.0.snapshots.close_session(device_id, session_id)
     }
 }
 
@@ -485,6 +502,32 @@ impl Phone {
             .collect();
         if allowed {
             tiers.push(Tier::TerminalWrite);
+        }
+        devices.set_tiers(id, &tiers);
+        drop(devices);
+        self.state
+            .save_devices()
+            .map_err(|_| "The phone list could not be saved.".to_string())?;
+        Ok(true)
+    }
+
+    /// Lets a phone open new terminals on this PC (its tier `terminalCreate`),
+    /// or takes that away. It needs `terminal` and `terminalWrite` first.
+    /// Whether the phone was there.
+    pub fn set_terminal_create(&self, id: &str, allowed: bool) -> Result<bool, String> {
+        let mut devices = self.state.devices.lock();
+        let Some(held) = devices.find(id).map(|d| d.tiers.clone()) else {
+            return Ok(false);
+        };
+        if allowed && !(held.contains(&Tier::Terminal) && held.contains(&Tier::TerminalWrite)) {
+            return Err("Let this phone type into terminals first.".into());
+        }
+        let mut tiers: Vec<Tier> = held
+            .into_iter()
+            .filter(|t| *t != Tier::TerminalCreate)
+            .collect();
+        if allowed {
+            tiers.push(Tier::TerminalCreate);
         }
         devices.set_tiers(id, &tiers);
         drop(devices);

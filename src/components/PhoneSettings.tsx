@@ -184,6 +184,7 @@ export default function PhoneSettings() {
           <h3>{t('settings.phone.devices')}</h3>
           <p>{t('settings.phone.viewTerminalNote')}</p>
           <p>{t('settings.phone.writeTerminalNote')}</p>
+          <p>{t('settings.phone.createTerminalNote')}</p>
           {status && status.devices.length === 0 && (
             <p>{t('settings.phone.none')}</p>
           )}
@@ -217,6 +218,16 @@ export default function PhoneSettings() {
                 disabled={!device.tiers.includes('terminal')}
                 onChange={(allowed) =>
                   void run(() => api.phoneSetTerminalWrite(device.id, allowed))
+                }
+              />
+              <Switch
+                label={t('settings.phone.createTerminal', {
+                  name: device.name,
+                })}
+                checked={device.tiers.includes('terminalCreate')}
+                disabled={!device.tiers.includes('terminalWrite')}
+                onChange={(allowed) =>
+                  void run(() => api.phoneSetTerminalCreate(device.id, allowed))
                 }
               />
               <button

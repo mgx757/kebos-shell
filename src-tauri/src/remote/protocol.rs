@@ -53,6 +53,7 @@ pub enum Tier {
     Actions,
     Terminal,
     TerminalWrite,
+    TerminalCreate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -280,6 +281,16 @@ pub enum Body {
         cols: u16,
         rows: u16,
     },
+    #[serde(rename = "session.create", rename_all = "camelCase")]
+    SessionCreate {
+        counter: u64,
+        #[serde(with = "b64")]
+        signature: Vec<u8>,
+    },
+    #[serde(rename = "session.created", rename_all = "camelCase")]
+    SessionCreated { session_id: String },
+    #[serde(rename = "session.close", rename_all = "camelCase")]
+    SessionClose { session_id: String },
     #[serde(rename = "ping")]
     Ping {},
     #[serde(rename = "pong")]
@@ -289,7 +300,7 @@ pub enum Body {
 }
 
 /// The `type` of every body, to tell an unknown type from a damaged message.
-const TYPES: [&str; 27] = [
+const TYPES: [&str; 30] = [
     "hello",
     "challenge",
     "auth",
@@ -314,6 +325,9 @@ const TYPES: [&str; 27] = [
     "input.window",
     "input.write",
     "resize",
+    "session.create",
+    "session.created",
+    "session.close",
     "ping",
     "pong",
     "error",
@@ -521,6 +535,10 @@ impl Body {
                 cols,
                 rows,
             } => ident(session_id) && (1..=1000).contains(cols) && (1..=1000).contains(rows),
+            Body::SessionCreate { counter, signature } => signed(*counter, signature),
+            Body::SessionCreated { session_id } | Body::SessionClose { session_id } => {
+                ident(session_id)
+            }
             Body::Ping {} | Body::Pong {} => true,
             Body::Error { message, .. } => text_ok(message, 200),
         }
@@ -601,6 +619,7 @@ pub mod transcript {
         ProjectRestart = 3,
         LogsRead = 4,
         InputOpen = 5,
+        SessionCreate = 6,
     }
 
     fn field(out: &mut Vec<u8>, bytes: &[u8]) -> Option<()> {

@@ -39,6 +39,10 @@ struct Fake {
     /// What was typed, per session, and the sizes given.
     typed: Vec<(String, Vec<u8>)>,
     sizes: Vec<(String, u16, u16)>,
+    /// Sessions opened for a phone, and what the next opening answers with.
+    created: Vec<String>,
+    create_answer: Option<WireCode>,
+    closed: Vec<(String, String)>,
 }
 
 impl Fake {
@@ -56,6 +60,9 @@ impl Fake {
             terminals: vec![],
             typed: vec![],
             sizes: vec![],
+            created: vec![],
+            create_answer: None,
+            closed: vec![],
         }
     }
 
@@ -142,6 +149,24 @@ impl Host for Fake {
             return Err(WireCode::NotFound);
         }
         self.sizes.push((session_id.into(), cols, rows));
+        Ok(())
+    }
+    fn create_session(&mut self, device_id: &str) -> Result<String, WireCode> {
+        assert_eq!(device_id, ID);
+        if let Some(code) = self.create_answer {
+            return Err(code);
+        }
+        let id = format!("new{}", self.created.len() + 1);
+        self.created.push(id.clone());
+        self.terminals.push((id.clone(), vec![]));
+        Ok(id)
+    }
+    fn close_session(&mut self, device_id: &str, session_id: &str) -> Result<(), WireCode> {
+        if !self.created.iter().any(|c| c == session_id) {
+            return Err(WireCode::NotFound);
+        }
+        self.closed.push((device_id.into(), session_id.into()));
+        self.terminals.retain(|(id, _)| id != session_id);
         Ok(())
     }
     fn snapshot(&self) -> Body {
@@ -1138,4 +1163,185 @@ fn typing_into_a_session_that_ended_is_not_found() {
     host.terminals.retain(|(id, _)| id != "s1");
     let step = c.on_parsed(T0 + 4, type_into("s1", b"a"), &mut host);
     assert_eq!(codes(&step), vec![WireCode::NotFound]);
+}
+
+// --- Opening a terminal on the PC from the phone (tier `terminalCreate`) ---
+
+fn creator() -> (Fake, Connection) {
+    let mut host = Fake::with_device(&[
+        Tier::Read,
+        Tier::Terminal,
+        Tier::TerminalWrite,
+        Tier::TerminalCreate,
+    ]);
+    let c = ready(&mut host);
+    (host, c)
+}
+
+fn create_signed(counter: u64, label: [u8; 16], key: &SigningKey) -> Parsed {
+    let bytes = transcript::action(ID, &label, counter, Action::SessionCreate, &[]).unwrap();
+    message(
+        60 + counter,
+        Body::SessionCreate {
+            counter,
+            signature: sign(key, &bytes),
+        },
+    )
+}
+
+fn create(counter: u64) -> Parsed {
+    create_signed(counter, LABEL, &signing_key(5))
+}
+
+fn close_of(session: &str) -> Parsed {
+    message(
+        70,
+        Body::SessionClose {
+            session_id: session.into(),
+        },
+    )
+}
+
+fn created_id(step: &Step) -> Option<String> {
+    step.send.iter().find_map(|m| match &m.body {
+        Body::SessionCreated { session_id } => Some(session_id.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_signed_create_opens_a_session_and_names_it() {
+    let (mut host, mut c) = creator();
+    let step = c.on_parsed(T0 + 3, create(1), &mut host);
+    assert_eq!(created_id(&step), Some("new1".into()));
+    assert_eq!(step.send[0].id, 61, "the reply repeats the id");
+    assert_eq!(host.created, vec!["new1".to_string()]);
+}
+
+#[test]
+fn a_device_without_the_terminal_create_tier_may_not_create_or_close() {
+    let mut host = Fake::with_device(&[Tier::Read, Tier::Terminal, Tier::TerminalWrite]);
+    let mut c = ready(&mut host);
+    let step = c.on_parsed(T0 + 3, create(1), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
+    let step = c.on_parsed(T0 + 4, close_of("new1"), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
+    assert!(host.created.is_empty() && host.closed.is_empty());
+}
+
+#[test]
+fn terminal_create_means_nothing_without_the_tiers_under_it() {
+    use crate::remote::devices::normalized;
+    assert_eq!(
+        normalized(&[Tier::Read, Tier::TerminalCreate]),
+        vec![Tier::Read]
+    );
+    assert_eq!(
+        normalized(&[Tier::Read, Tier::Terminal, Tier::TerminalCreate]),
+        vec![Tier::Read, Tier::Terminal]
+    );
+    assert_eq!(
+        normalized(&[Tier::TerminalCreate, Tier::TerminalWrite, Tier::Terminal]),
+        vec![Tier::Terminal, Tier::TerminalWrite, Tier::TerminalCreate]
+    );
+}
+
+#[test]
+fn a_bad_signature_or_a_stale_counter_creates_nothing() {
+    let (mut host, mut c) = creator();
+    // Signed by another key.
+    let step = c.on_parsed(T0 + 3, create_signed(1, LABEL, &signing_key(6)), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::AuthFailed]);
+    // Signed for another connection.
+    let step = c.on_parsed(
+        T0 + 4,
+        create_signed(2, [7; 16], &signing_key(5)),
+        &mut host,
+    );
+    assert_eq!(codes(&step), vec![WireCode::AuthFailed]);
+    assert!(host.created.is_empty());
+    // A good one, then the same counter again.
+    assert!(created_id(&c.on_parsed(T0 + 5, create(3), &mut host)).is_some());
+    let step = c.on_parsed(T0 + 6, create(3), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::AuthFailed]);
+    assert_eq!(host.created.len(), 1);
+}
+
+#[test]
+fn a_signature_made_for_typing_does_not_create_a_session() {
+    let (mut host, mut c) = creator();
+    let bytes = transcript::action(ID, &LABEL, 1, Action::InputOpen, &[]).unwrap();
+    let step = c.on_parsed(
+        T0 + 3,
+        message(
+            80,
+            Body::SessionCreate {
+                counter: 1,
+                signature: sign(&signing_key(5), &bytes),
+            },
+        ),
+        &mut host,
+    );
+    assert_eq!(codes(&step), vec![WireCode::AuthFailed]);
+    assert!(host.created.is_empty());
+}
+
+#[test]
+fn three_bad_signatures_in_a_row_end_the_connection() {
+    let (mut host, mut c) = creator();
+    let bad = |n| create_signed(n, LABEL, &signing_key(6));
+    assert!(!c.on_parsed(T0 + 3, bad(1), &mut host).close);
+    assert!(!c.on_parsed(T0 + 4, bad(2), &mut host).close);
+    assert!(c.on_parsed(T0 + 5, bad(3), &mut host).close);
+}
+
+#[test]
+fn the_hosts_limits_reach_the_phone_as_busy_and_rate_limited() {
+    let (mut host, mut c) = creator();
+    host.create_answer = Some(WireCode::Busy);
+    let step = c.on_parsed(T0 + 3, create(1), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::Busy]);
+    host.create_answer = Some(WireCode::RateLimited);
+    let step = c.on_parsed(T0 + 4, create(2), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::RateLimited]);
+    // The connection stays open and the counter is used up.
+    host.create_answer = None;
+    assert!(created_id(&c.on_parsed(T0 + 5, create(3), &mut host)).is_some());
+}
+
+#[test]
+fn a_created_session_can_be_watched_and_then_closed_by_the_phone_that_made_it() {
+    let (mut host, mut c) = creator();
+    let step = c.on_parsed(T0 + 3, create(1), &mut host);
+    let session = created_id(&step).unwrap();
+    c.on_parsed(T0 + 4, attach(&session, None), &mut host);
+    assert!(c.is_watching());
+    let step = c.on_parsed(T0 + 5, close_of(&session), &mut host);
+    assert!(step
+        .send
+        .iter()
+        .any(|m| matches!(&m.body, Body::Detach { session_id } if session_id == &session)));
+    assert!(!c.is_watching(), "closing ends the watching");
+    assert_eq!(host.closed, vec![(ID.to_string(), session)]);
+}
+
+#[test]
+fn closing_a_session_the_device_did_not_create_is_not_found() {
+    let (mut host, mut c) = creator();
+    host.terminals.push(("mine-on-the-pc".into(), vec![]));
+    let step = c.on_parsed(T0 + 3, close_of("mine-on-the-pc"), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::NotFound]);
+    assert!(host.closed.is_empty());
+}
+
+#[test]
+fn losing_the_create_tier_stops_creating_at_once() {
+    let (mut host, mut c) = creator();
+    assert!(created_id(&c.on_parsed(T0 + 3, create(1), &mut host)).is_some());
+    assert!(host
+        .devices
+        .set_tiers(ID, &[Tier::Read, Tier::Terminal, Tier::TerminalWrite]));
+    let step = c.on_parsed(T0 + 4, create(2), &mut host);
+    assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
+    assert_eq!(host.created.len(), 1);
 }

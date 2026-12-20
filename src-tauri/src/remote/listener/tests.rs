@@ -82,6 +82,12 @@ impl Host for App {
         self.sizes.lock().push((cols, rows));
         Ok(())
     }
+    fn create_session(&mut self, _device_id: &str) -> Result<String, WireCode> {
+        Err(WireCode::PermissionDenied)
+    }
+    fn close_session(&mut self, _device_id: &str, _session_id: &str) -> Result<(), WireCode> {
+        Err(WireCode::NotFound)
+    }
     fn snapshot(&self) -> Body {
         Body::Snapshot {
             projects: vec![],

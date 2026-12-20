@@ -20,7 +20,12 @@ pub const IDLE_MS: u64 = 5 * 60 * 1000;
 pub const HANDSHAKE_MS: u64 = 5 * 1000;
 /// The tiers this build can serve. A device's other tiers are kept in its
 /// record and take effect when their messages exist (R4 for actions).
-pub const SUPPORTED_TIERS: [Tier; 3] = [Tier::Read, Tier::Terminal, Tier::TerminalWrite];
+pub const SUPPORTED_TIERS: [Tier; 4] = [
+    Tier::Read,
+    Tier::Terminal,
+    Tier::TerminalWrite,
+    Tier::TerminalCreate,
+];
 /// How long one signed `input.open` lets a phone type into a session, in milliseconds.
 pub const WRITE_WINDOW_MS: u64 = 300 * 1000;
 /// Signatures in a row that may fail before the connection ends.
@@ -64,6 +69,12 @@ pub trait Host {
     fn write_input(&mut self, session_id: &str, data: &[u8]) -> Result<(), WireCode>;
     /// Resizes the session's terminal, with the same answers as `write_input`.
     fn resize(&mut self, session_id: &str, cols: u16, rows: u16) -> Result<(), WireCode>;
+    /// Opens a new ordinary session (never administrator, never SSH) for a
+    /// device and returns its id. The host keeps the limits: how many a device
+    /// may have at once and how many in an hour (`Busy`, `RateLimited`).
+    fn create_session(&mut self, device_id: &str) -> Result<String, WireCode>;
+    /// Closes a session this device created. `NotFound` for any other.
+    fn close_session(&mut self, device_id: &str, session_id: &str) -> Result<(), WireCode>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -457,6 +468,10 @@ impl Connection {
                 counter,
                 signature,
             } => self.open_input(now, id, session_id, counter, &signature, host),
+            Body::SessionCreate { counter, signature } => {
+                self.create_terminal(id, counter, &signature, host)
+            }
+            Body::SessionClose { session_id } => self.close_terminal(id, session_id, host),
             Body::InputWrite { session_id, data } => {
                 if !self.may_type(now, &session_id, host) {
                     return reply(WireCode::PermissionDenied);
@@ -533,32 +548,16 @@ impl Connection {
         if !self.attached.iter().any(|a| a.session_id == session_id) {
             return reply(WireCode::NotFound);
         }
-        let Stage::Ready { device_id } = &self.stage else {
-            return reply(WireCode::InvalidInput);
-        };
-        let device_id = device_id.clone();
-        let proved = counter > self.counter
-            && host
-                .device(&device_id)
-                .and_then(|d| hex_decode(&d.public_key))
-                .zip(transcript::action(
-                    &device_id,
-                    &self.label,
-                    counter,
-                    Action::InputOpen,
-                    &[&session_id],
-                ))
-                .is_some_and(|(key, bytes)| verify(&key, &bytes, signature));
-        if !proved {
-            self.bad_signatures += 1;
-            return if self.bad_signatures >= BAD_SIGNATURES {
-                self.end_with(id, WireCode::AuthFailed, true)
-            } else {
-                reply(WireCode::AuthFailed)
-            };
+        if let Err(step) = self.prove(
+            id,
+            counter,
+            Action::InputOpen,
+            &[&session_id],
+            signature,
+            host,
+        ) {
+            return step;
         }
-        self.bad_signatures = 0;
-        self.counter = counter;
         if let Some(attach) = self
             .attached
             .iter_mut()
@@ -575,6 +574,111 @@ impl Connection {
                 },
             )],
             ..Step::default()
+        }
+    }
+
+    /// Checks a signed message: a signature over this device, this connection, a
+    /// counter that went up and the parameters. A good one uses the counter up.
+    /// A bad one is `auth_failed`, and the third in a row ends the connection.
+    fn prove(
+        &mut self,
+        id: u64,
+        counter: u64,
+        action: Action,
+        parameters: &[&str],
+        signature: &[u8],
+        host: &dyn Host,
+    ) -> Result<(), Step> {
+        let Stage::Ready { device_id } = &self.stage else {
+            return Err(Step {
+                send: vec![say(id, WireCode::InvalidInput)],
+                ..Step::default()
+            });
+        };
+        let device_id = device_id.clone();
+        let proved = counter > self.counter
+            && host
+                .device(&device_id)
+                .and_then(|d| hex_decode(&d.public_key))
+                .zip(transcript::action(
+                    &device_id,
+                    &self.label,
+                    counter,
+                    action,
+                    parameters,
+                ))
+                .is_some_and(|(key, bytes)| verify(&key, &bytes, signature));
+        if proved {
+            self.bad_signatures = 0;
+            self.counter = counter;
+            return Ok(());
+        }
+        self.bad_signatures += 1;
+        Err(if self.bad_signatures >= BAD_SIGNATURES {
+            self.end_with(id, WireCode::AuthFailed, true)
+        } else {
+            Step {
+                send: vec![say(id, WireCode::AuthFailed)],
+                ..Step::default()
+            }
+        })
+    }
+
+    /// `session.create`: a signature made with Face ID, and the device's
+    /// `terminalCreate` tier. The host opens the session and keeps the limits.
+    fn create_terminal(
+        &mut self,
+        id: u64,
+        counter: u64,
+        signature: &[u8],
+        host: &mut dyn Host,
+    ) -> Step {
+        let reply = |code| Step {
+            send: vec![say(id, code)],
+            ..Step::default()
+        };
+        if !self.tiers(host).contains(&Tier::TerminalCreate) {
+            return reply(WireCode::PermissionDenied);
+        }
+        let Stage::Ready { device_id } = &self.stage else {
+            return reply(WireCode::InvalidInput);
+        };
+        let device_id = device_id.clone();
+        if let Err(step) = self.prove(id, counter, Action::SessionCreate, &[], signature, host) {
+            return step;
+        }
+        match host.create_session(&device_id) {
+            Ok(session_id) => Step {
+                send: vec![Message::new(id, Body::SessionCreated { session_id })],
+                ..Step::default()
+            },
+            Err(code) => reply(code),
+        }
+    }
+
+    /// `session.close`: no signature, because closing is never harmful, but only
+    /// for a session this device created.
+    fn close_terminal(&mut self, id: u64, session_id: String, host: &mut dyn Host) -> Step {
+        let reply = |code| Step {
+            send: vec![say(id, code)],
+            ..Step::default()
+        };
+        if !self.tiers(host).contains(&Tier::TerminalCreate) {
+            return reply(WireCode::PermissionDenied);
+        }
+        let Stage::Ready { device_id } = &self.stage else {
+            return reply(WireCode::InvalidInput);
+        };
+        let device_id = device_id.clone();
+        match host.close_session(&device_id, &session_id) {
+            Ok(()) => {
+                self.attached.retain(|a| a.session_id != session_id);
+                Step {
+                    send: vec![Message::new(id, Body::Detach { session_id })],
+                    ..Step::default()
+                }
+            }
+            Err(code) => reply(code),
         }
     }
 
