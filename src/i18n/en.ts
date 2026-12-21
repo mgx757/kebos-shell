@@ -757,6 +757,9 @@ export const en = {
       neverSeen: 'Never connected',
       revoke: 'Remove {name}',
       removed: 'The phone was removed and disconnected.',
+      actions: 'Let {name} start and stop projects',
+      actionsNote:
+        'Lets this phone start, stop and restart your projects and read their run logs. Each one needs a fresh Face ID on the phone. It cannot add, edit or remove a project, and it cannot run a command. A log can hold anything a program printed.',
       viewTerminal: 'Show terminals on {name}',
       viewTerminalNote:
         'Lets this phone watch the output of your own sessions, read-only. Administrator and SSH sessions are never shown. Terminal output can hold secrets.',

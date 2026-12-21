@@ -10,8 +10,10 @@ use crate::{
     remote::{
         phone::{Seal, Snapshots},
         protocol::{
-            Body, Health, PortInfo, ProjectInfo, ProjectState, SessionInfo, SessionStatus, WireCode,
+            Body, Health, LogInfo, PortInfo, ProjectInfo, ProjectState, SessionInfo, SessionStatus,
+            WireCode,
         },
+        session::ProjectAction,
     },
 };
 use parking_lot::Mutex;
@@ -186,13 +188,76 @@ impl Snapshots for PhoneSource {
         );
         app.close_session(session_id).map_err(wire)
     }
+
+    fn project_action(
+        &self,
+        device_id: &str,
+        project_id: &str,
+        action: ProjectAction,
+    ) -> Result<ProjectState, WireCode> {
+        let app = self.app.upgrade().ok_or(WireCode::ShuttingDown)?;
+        // The same calls as the buttons on the PC, so a restart, a backoff
+        // that is waiting or a project that is already running behave the same.
+        let state = match action {
+            ProjectAction::Start => {
+                project_state(Some(&app.start_project(project_id).map_err(wire)?))
+            }
+            ProjectAction::Restart => {
+                project_state(Some(&app.restart_project(project_id).map_err(wire)?))
+            }
+            ProjectAction::Stop => {
+                app.stop_project(project_id).map_err(wire)?;
+                ProjectState::Stopped
+            }
+        };
+        // Ids only: no name, command or output.
+        tracing::info!(
+            device = device_id,
+            project = project_id,
+            action = ?action,
+            "a phone changed a project"
+        );
+        // The next snapshot should show it, not a copy from before.
+        self.cache.lock().taken = None;
+        Ok(state)
+    }
+
+    fn list_logs(&self, project_id: &str) -> Result<Vec<LogInfo>, WireCode> {
+        let app = self.app.upgrade().ok_or(WireCode::ShuttingDown)?;
+        let runs = app.list_project_logs(project_id).map_err(wire)?;
+        Ok(runs
+            .into_iter()
+            .take(MAX_LOGS)
+            .map(|run| LogInfo {
+                id: run.log_id,
+                started_at: run.meta.started_at,
+                size: run.meta.bytes,
+            })
+            .collect())
+    }
+
+    fn read_log(
+        &self,
+        project_id: &str,
+        log_id: &str,
+        offset: u64,
+        length: usize,
+    ) -> Result<(Vec<u8>, bool), WireCode> {
+        let app = self.app.upgrade().ok_or(WireCode::ShuttingDown)?;
+        app.read_project_log_range(project_id, log_id, offset, length)
+            .map_err(wire)
+    }
 }
+
+/// Runs of one project listed to a phone (the protocol allows 256).
+const MAX_LOGS: usize = 50;
 
 /// What the phone is told of a failure: the kind, never the message.
 fn wire(error: AppError) -> WireCode {
     match error.code {
         ErrorCode::NotFound => WireCode::NotFound,
         ErrorCode::InvalidInput => WireCode::InvalidInput,
+        ErrorCode::AlreadyRunning => WireCode::AlreadyRunning,
         _ => WireCode::Io,
     }
 }

@@ -1067,6 +1067,17 @@ impl AppState {
         self.logs.read(project_id, log_id)
     }
 
+    /// A piece of a run's log by offset, for a phone that reads it in pieces.
+    pub fn read_project_log_range(
+        &self,
+        project_id: &str,
+        log_id: &str,
+        offset: u64,
+        length: usize,
+    ) -> AppResult<(Vec<u8>, bool)> {
+        self.logs.read_range(project_id, log_id, offset, length)
+    }
+
     /// The project's own log folder, for Explorer to open.
     pub fn project_log_folder(&self, project_id: &str) -> AppResult<PathBuf> {
         self.logs.folder(project_id)

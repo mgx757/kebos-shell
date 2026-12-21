@@ -182,6 +182,7 @@ export default function PhoneSettings() {
         )}
         <div className="settings-row settings-stacked">
           <h3>{t('settings.phone.devices')}</h3>
+          <p>{t('settings.phone.actionsNote')}</p>
           <p>{t('settings.phone.viewTerminalNote')}</p>
           <p>{t('settings.phone.writeTerminalNote')}</p>
           <p>{t('settings.phone.createTerminalNote')}</p>
@@ -205,6 +206,13 @@ export default function PhoneSettings() {
                     : t('settings.phone.neverSeen')}
                 </p>
               </div>
+              <Switch
+                label={t('settings.phone.actions', { name: device.name })}
+                checked={device.tiers.includes('actions')}
+                onChange={(allowed) =>
+                  void run(() => api.phoneSetActions(device.id, allowed))
+                }
+              />
               <Switch
                 label={t('settings.phone.viewTerminal', { name: device.name })}
                 checked={device.tiers.includes('terminal')}

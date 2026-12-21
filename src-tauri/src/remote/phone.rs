@@ -8,8 +8,8 @@ use super::{
     identity::Identity,
     listener::{serve, Limits},
     pairing::{Outcome, Pairing, Refused, Request},
-    protocol::{Body, Tier, WireCode},
-    session::{Host, PairOutcome},
+    protocol::{Body, LogInfo, ProjectState, Tier, WireCode},
+    session::{Host, PairOutcome, ProjectAction},
 };
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -49,6 +49,30 @@ pub trait Snapshots: Send + Sync {
     }
     /// See [`super::session::Host::close_session`].
     fn close_session(&self, _device_id: &str, _session_id: &str) -> Result<(), WireCode> {
+        Err(WireCode::NotFound)
+    }
+    /// See [`super::session::Host::project_action`]. A source with no
+    /// projects refuses.
+    fn project_action(
+        &self,
+        _device_id: &str,
+        _project_id: &str,
+        _action: ProjectAction,
+    ) -> Result<ProjectState, WireCode> {
+        Err(WireCode::PermissionDenied)
+    }
+    /// See [`super::session::Host::list_logs`].
+    fn list_logs(&self, _project_id: &str) -> Result<Vec<LogInfo>, WireCode> {
+        Err(WireCode::NotFound)
+    }
+    /// See [`super::session::Host::read_log`].
+    fn read_log(
+        &self,
+        _project_id: &str,
+        _log_id: &str,
+        _offset: u64,
+        _length: usize,
+    ) -> Result<(Vec<u8>, bool), WireCode> {
         Err(WireCode::NotFound)
     }
 }
@@ -167,6 +191,33 @@ impl Host for Link {
 
     fn close_session(&mut self, device_id: &str, session_id: &str) -> Result<(), WireCode> {
         self.0.snapshots.close_session(device_id, session_id)
+    }
+
+    fn project_action(
+        &mut self,
+        device_id: &str,
+        project_id: &str,
+        action: ProjectAction,
+    ) -> Result<ProjectState, WireCode> {
+        self.0
+            .snapshots
+            .project_action(device_id, project_id, action)
+    }
+
+    fn list_logs(&self, project_id: &str) -> Result<Vec<LogInfo>, WireCode> {
+        self.0.snapshots.list_logs(project_id)
+    }
+
+    fn read_log(
+        &self,
+        project_id: &str,
+        log_id: &str,
+        offset: u64,
+        length: usize,
+    ) -> Result<(Vec<u8>, bool), WireCode> {
+        self.0
+            .snapshots
+            .read_log(project_id, log_id, offset, length)
     }
 }
 
@@ -471,18 +522,45 @@ impl Phone {
     /// Lets a phone watch the terminals (its tier `terminal`), or takes that
     /// away; the stream stops within a moment. Whether the phone was there.
     pub fn set_terminal_view(&self, id: &str, allowed: bool) -> Result<bool, String> {
-        let tiers: &[Tier] = if allowed {
-            &[Tier::Read, Tier::Terminal]
-        } else {
-            &[Tier::Read]
+        let mut devices = self.state.devices.lock();
+        let Some(held) = devices.find(id).map(|d| d.tiers.clone()) else {
+            return Ok(false);
         };
-        let found = self.state.devices.lock().set_tiers(id, tiers);
-        if found {
-            self.state
-                .save_devices()
-                .map_err(|_| "The phone list could not be saved.".to_string())?;
+        // The terminal tiers all go (or the first comes); `actions` is its own.
+        let mut tiers = vec![Tier::Read];
+        if held.contains(&Tier::Actions) {
+            tiers.push(Tier::Actions);
         }
-        Ok(found)
+        if allowed {
+            tiers.push(Tier::Terminal);
+        }
+        devices.set_tiers(id, &tiers);
+        drop(devices);
+        self.state
+            .save_devices()
+            .map_err(|_| "The phone list could not be saved.".to_string())?;
+        Ok(true)
+    }
+
+    /// Lets a phone start, stop and restart projects and read their logs (its
+    /// tier `actions`), or takes that away. Each action carries its own
+    /// signature, so this only decides whether the phone may ask. Whether the
+    /// phone was there.
+    pub fn set_actions(&self, id: &str, allowed: bool) -> Result<bool, String> {
+        let mut devices = self.state.devices.lock();
+        let Some(held) = devices.find(id).map(|d| d.tiers.clone()) else {
+            return Ok(false);
+        };
+        let mut tiers: Vec<Tier> = held.into_iter().filter(|t| *t != Tier::Actions).collect();
+        if allowed {
+            tiers.push(Tier::Actions);
+        }
+        devices.set_tiers(id, &tiers);
+        drop(devices);
+        self.state
+            .save_devices()
+            .map_err(|_| "The phone list could not be saved.".to_string())?;
+        Ok(true)
     }
 
     /// Lets a phone type into the sessions it watches (its tier `terminalWrite`),

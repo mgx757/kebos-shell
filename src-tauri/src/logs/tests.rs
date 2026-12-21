@@ -240,6 +240,56 @@ fn reading_returns_only_the_tail_from_a_line_boundary() {
 }
 
 #[test]
+fn a_range_of_a_log_comes_back_in_pieces_that_join_to_the_whole() {
+    let store = LogStore::new(test_root());
+    let id = project();
+    let (run, log_id) = start(&store, &id, 1_700_000_000);
+    let text: Vec<u8> = (0..1_000u32)
+        .flat_map(|n| format!("{n:04}\n").into_bytes())
+        .collect();
+    run.write(&text);
+    run.finish(Some(0));
+    wait_ended(&store, &id, &log_id);
+
+    let mut joined = Vec::new();
+    let mut offset = 0u64;
+    loop {
+        let (piece, end) = store.read_range(&id, &log_id, offset, 777).unwrap();
+        assert!(piece.len() <= 777);
+        offset += piece.len() as u64;
+        joined.extend(piece);
+        if end {
+            break;
+        }
+    }
+    assert_eq!(joined, text);
+    // Past the end is an empty, final piece rather than an error.
+    assert_eq!(
+        store.read_range(&id, &log_id, offset + 50, 10).unwrap(),
+        (Vec::new(), true)
+    );
+    // A piece that stops exactly at the end says so.
+    let (piece, end) = store.read_range(&id, &log_id, offset - 5, 5).unwrap();
+    assert_eq!((piece.len(), end), (5, true));
+    fs::remove_dir_all(&store.root).unwrap();
+}
+
+#[test]
+fn a_range_refuses_what_a_full_read_refuses() {
+    let store = LogStore::new(test_root());
+    let (id, other) = (project(), project());
+    let (run, log_id) = start(&store, &id, 1_700_000_000);
+    run.write(b"x");
+    run.finish(Some(0));
+    wait_ended(&store, &id, &log_id);
+    assert!(store.read_range("..", &log_id, 0, 10).is_err());
+    assert!(store.read_range(&id, "../x", 0, 10).is_err());
+    assert!(store.read_range(&id, "C:\\x", 0, 10).is_err());
+    assert!(store.read_range(&other, &log_id, 0, 10).is_err());
+    fs::remove_dir_all(&store.root).unwrap();
+}
+
+#[test]
 fn removing_a_project_deletes_only_its_logs() {
     let store = LogStore::new(test_root());
     let (gone, kept) = (project(), project());
