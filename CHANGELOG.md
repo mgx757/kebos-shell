@@ -2,6 +2,34 @@
 
 Built from the verification records in `docs/`. Newest first.
 
+## 1.16.0
+
+Read the JSON, tokens and times your terminal prints, without pasting them into a website.
+
+- **Quick text tools.** Select a text in the terminal and right-click it. The menu offers the tool that fits: **Format JSON**, **Read JWT**, **Decode Base64** or **Convert Unix time**. You can also open the tools from the command palette and paste a text.
+- **JSON** keeps long numbers and repeated keys exactly as they were.
+- **JWT** shows the header, the contents and when the token expires. The signature is not checked.
+- **Unix time** is read in seconds, milliseconds, microseconds or nanoseconds, and a date gives you its Unix time.
+- **Offline.** The text stays on your PC. Nothing is sent.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.16.0
+
+اقرأ ما تطبعه الطرفية من JSON ورموز وأوقات، دون لصقها في موقع.
+
+- **أدوات نصية سريعة.** حدّد نصًا في الطرفية وانقر عليه بالزر الأيمن، فتعرض القائمة الأداة المناسبة: **تنسيق JSON** أو **قراءة JWT** أو **فك Base64** أو **تحويل وقت Unix**. ويمكنك أيضًا فتح الأدوات من لوحة الأوامر ولصق النص.
+- **JSON** تبقى فيه الأرقام الطويلة والمفاتيح المكررة كما هي.
+- **JWT** تظهر ترويسته ومحتواه ووقت انتهائه. ولا يُتحقق من التوقيع.
+- **وقت Unix** يُقرأ بالثواني أو المللي ثانية أو الميكروثانية أو النانوثانية، ويعطيك التاريخ وقت Unix المقابل له.
+- **دون إنترنت.** يبقى النص على جهازك، ولا يُرسل شيء.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
 ## 1.15.0
 
 Run a project's tests, build or any other script with one press.

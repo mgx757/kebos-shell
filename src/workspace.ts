@@ -111,6 +111,8 @@ interface WorkspaceState {
   commandsError: string | null;
   /** The command being added or edited, wherever the form was opened from. */
   commandForm: SavedCommand | null;
+  /** The text the quick tools are open with; null while they are closed. */
+  toolsText: string | null;
   /** A command that waits for the values of its placeholders. */
   commandValues: SavedCommand | null;
   /** The last error line of each SSH session that dropped (`session-disconnected`). */
@@ -256,6 +258,7 @@ let state: WorkspaceState = {
   commandsError: null,
   commandForm: null,
   commandValues: null,
+  toolsText: null,
   disconnects: {},
   sshMissing: false,
   hostCheck: null,
@@ -737,6 +740,12 @@ export const workspace = {
     } finally {
       update({ creating: false });
     }
+  },
+  openTools(text = '') {
+    update({ toolsText: text });
+  },
+  closeTools() {
+    update({ toolsText: null });
   },
   async loadCommands() {
     try {

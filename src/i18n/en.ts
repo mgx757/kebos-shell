@@ -217,6 +217,48 @@ export const en = {
       conflicted: 'Conflict',
     },
   },
+  tools: {
+    title: 'Quick text tools',
+    subtitle: 'The text stays on this PC. Nothing is sent.',
+    choose: 'Tool',
+    text: 'Text',
+    result: 'Result',
+    copy: 'Copy: {name}',
+    names: {
+      json: 'Format JSON',
+      jwt: 'Read JWT',
+      base64: 'Decode Base64',
+      time: 'Unix time',
+    },
+    menu: {
+      json: 'Format JSON…',
+      jwt: 'Read JWT…',
+      base64: 'Decode Base64…',
+      time: 'Convert Unix time…',
+      any: 'Quick text tools…',
+    },
+    problems: {
+      empty: 'Paste or type a text above.',
+      json: 'This is not valid JSON.',
+      jwt: 'This is not a JWT. One has three parts with dots between them.',
+      base64: 'This is not valid Base64.',
+      binary: 'This decodes to {bytes} bytes that are not text.',
+      time: 'Enter a Unix time, such as 1700000000, or a date, such as 2026-01-31 or 2026-01-31T09:00:00Z.',
+    },
+    notVerified:
+      'The signature is not checked, so don’t take these contents as proof of anything.',
+    header: 'Header',
+    payload: 'Payload',
+    claims: {
+      iat: 'Issued',
+      nbf: 'Valid from',
+      exp: 'Expires',
+      expired: 'Expired',
+    },
+    utc: 'UTC',
+    seconds: 'Unix time in seconds',
+    milliseconds: 'Unix time in milliseconds',
+  },
   commands: {
     title: 'Commands',
     intro:
@@ -490,6 +532,7 @@ export const en = {
     saveOutput: 'Save output…',
     lastFailed: 'Jump to last failed command',
     freePort: 'Free a port…',
+    tools: 'Quick text tools…',
     settings: 'Open Settings',
     about: 'Open About & Updates',
     project: {

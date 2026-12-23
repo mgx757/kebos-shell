@@ -48,6 +48,7 @@ import { linkProvider } from '../smartLinks';
 import { BLOCK_ACTIONS, isAppShortcut, matchesAction } from '../keybindings';
 import type { ActionId } from '../keybindings';
 import { BlockView, blockViewOf, registerBlockView } from '../blockView';
+import { suggestTool } from '../quickTools';
 import { suggestName } from '../savedCommands';
 import { agentOf, blockMarkdown, fixPrompt, pickAgentTab } from '../askAgent';
 import { RtlLayer } from '../rtl';
@@ -628,6 +629,10 @@ export default function TerminalView({
                           );
                       },
                     },
+                    {
+                      label: toolLabel(menu.selection),
+                      run: () => workspace.openTools(menu.selection),
+                    },
                   ]
                 : []),
               ...(readOnly
@@ -843,6 +848,12 @@ export default function TerminalView({
       ) : null}
     </section>
   );
+}
+
+/** Names the tool that fits the selected text, or all of them. */
+function toolLabel(selection: string) {
+  const tool = suggestTool(selection);
+  return tool ? t(`tools.menu.${tool}`) : t('tools.menu.any');
 }
 
 function runBlockAction(blocks: BlockView, action: ActionId) {

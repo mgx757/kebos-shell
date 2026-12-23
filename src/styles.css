@@ -5062,3 +5062,62 @@ kbd,
   color: var(--paper-3);
   font-size: 12.5px;
 }
+
+/* Quick text tools --------------------------------------------------------- */
+.tools-dialog {
+  padding-bottom: 22px;
+}
+.project-form textarea.mono {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  resize: vertical;
+}
+.tool-output header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tool-output h3 {
+  color: var(--paper-2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.tool-output pre {
+  max-height: 300px;
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 9px;
+  background: var(--ink-0);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+  text-align: left;
+  user-select: text;
+  white-space: pre-wrap;
+}
+.tool-problem {
+  color: var(--paper-3);
+  font-size: 13px;
+}
+.tool-local {
+  font-size: 16px;
+  font-weight: 600;
+}
+.tool-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 0;
+}
+.tool-times dt {
+  color: var(--paper-3);
+  font-size: 12px;
+}
+.tool-times dd {
+  margin: 0;
+  font-size: 13.5px;
+}
+.tool-times .expired {
+  color: var(--stop);
+}

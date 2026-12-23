@@ -38,6 +38,7 @@ import AboutPage from './components/AboutPage';
 import HealthPage from './components/HealthPage';
 import SessionsPage from './components/SessionsPage';
 import CommandsPage from './components/CommandsPage';
+import QuickTools from './components/QuickTools';
 import CommandDialogs from './components/CommandDialogs';
 import HostsPage from './components/HostsPage';
 import SplitDividers from './components/SplitDividers';
@@ -702,6 +703,7 @@ export default function App() {
         </div>
       ) : null}
       <CommandDialogs />
+      <QuickTools />
       <StopPortDialog />
       <FreePortDialog />
       <McpApproval />

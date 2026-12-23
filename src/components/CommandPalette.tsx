@@ -161,6 +161,14 @@ function useCommands(): Command[] {
       });
 
     commands.push({
+      id: 'quick-tools',
+      label: t('palette.tools'),
+      detail: 'JSON JWT Base64 Unix',
+      group: t('palette.groups.app'),
+      run: () => workspace.openTools(),
+    });
+
+    commands.push({
       id: 'free-port',
       label: t('palette.freePort'),
       group: t('palette.groups.terminal'),
