@@ -60,6 +60,10 @@ pub trait Host {
     fn snapshot(&self) -> Body;
     /// A number that changes whenever the snapshot would.
     fn snapshot_version(&self) -> u64;
+    /// The number of the newest alert, 0 before the first.
+    fn last_alert(&self) -> u64;
+    /// The alerts numbered above `after`, oldest first, each with its number.
+    fn alerts_since(&self, after: u64) -> Vec<(u64, Event)>;
     /// Where to start reading a session so at most `backlog` bytes of history
     /// come first. `None` when the session is gone or isn't one a phone may see.
     fn output_start(&self, session_id: &str, backlog: usize) -> Option<u64>;
@@ -171,6 +175,8 @@ pub struct Connection {
     counter: u64,
     /// Signatures that failed since the last good one.
     bad_signatures: u8,
+    /// The newest alert this phone was sent, or that came before it connected.
+    alerted: u64,
 }
 
 fn say(id: u64, code: WireCode) -> Message {
@@ -214,6 +220,7 @@ impl Connection {
             attached: Vec::new(),
             counter: 0,
             bad_signatures: 0,
+            alerted: 0,
         }
     }
 
@@ -386,6 +393,8 @@ impl Connection {
             return self.end_with(id, WireCode::AuthFailed, true);
         }
         host.touch(&device_id);
+        // Alerts have no time in them, so old ones would read as new.
+        self.alerted = host.last_alert();
         self.stage = Stage::Ready {
             device_id: device_id.clone(),
         };
@@ -986,9 +995,29 @@ impl Connection {
                 } else if now.saturating_sub(self.last_traffic) >= IDLE_MS {
                     self.end(false)
                 } else {
-                    Step::default()
+                    self.new_alerts(host)
                 }
             }
+        }
+    }
+
+    /// The alerts raised since the last look. A device that may not read gets
+    /// none, now or once it may.
+    fn new_alerts(&mut self, host: &dyn Host) -> Step {
+        let alerts = host.alerts_since(self.alerted);
+        let Some((newest, _)) = alerts.last() else {
+            return Step::default();
+        };
+        self.alerted = *newest;
+        if !self.tiers(host).contains(&Tier::Read) {
+            return Step::default();
+        }
+        Step {
+            send: alerts
+                .into_iter()
+                .map(|(_, event)| Message::new(0, Body::Event { event }))
+                .collect(),
+            ..Step::default()
         }
     }
 }

@@ -28,7 +28,7 @@ pub(crate) use imp::pipe;
 pub(crate) use imp::tray;
 
 use crate::{error::AppResult, gpu::GpuUsage};
-use std::{ffi::OsString, io, path::Path, path::PathBuf, time::Duration};
+use std::{ffi::OsString, io, net::Ipv4Addr, path::Path, path::PathBuf, time::Duration};
 
 pub use pty::{
     PtyChild, PtyConsole, PtySpawner, ShellCommand, Size, Spawned, StartPath, Woke,
@@ -114,6 +114,11 @@ pub fn kill_tree(pid: u32) -> bool {
 /// A command that runs without a console window of its own.
 pub fn background_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
     imp::background_command(program)
+}
+
+/// Every IPv4 address this machine has in use, loopback and VPNs included.
+pub fn own_addresses() -> io::Result<Vec<Ipv4Addr>> {
+    imp::own_addresses()
 }
 
 /// Opens `url` with its default handler.
