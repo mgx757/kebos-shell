@@ -15,6 +15,7 @@ use crate::{
         },
         session::ProjectAction,
     },
+    security,
 };
 use parking_lot::Mutex;
 use std::{
@@ -139,6 +140,7 @@ impl Snapshots for PhoneSource {
 
     fn create_session(&self, device_id: &str) -> Result<String, WireCode> {
         let app = self.app.upgrade().ok_or(WireCode::ShuttingDown)?;
+        refuse_as_administrator(security::is_elevated())?;
         let alive: Vec<String> = app.engine.list().into_iter().map(|info| info.id).collect();
         let mut opened = self.opened.lock();
         let mine = opened.entry(device_id.to_owned()).or_default();
@@ -196,6 +198,7 @@ impl Snapshots for PhoneSource {
         action: ProjectAction,
     ) -> Result<ProjectState, WireCode> {
         let app = self.app.upgrade().ok_or(WireCode::ShuttingDown)?;
+        refuse_as_administrator(security::is_elevated())?;
         // The same calls as the buttons on the PC, so a restart, a backoff
         // that is waiting or a project that is already running behave the same.
         let state = match action {
@@ -247,6 +250,15 @@ impl Snapshots for PhoneSource {
         app.read_project_log_range(project_id, log_id, offset, length)
             .map_err(wire)
     }
+}
+
+/// Whatever an app started as administrator starts is an administrator session
+/// too, and those are not the phone's business, so it may start and stop nothing.
+fn refuse_as_administrator(elevated: bool) -> Result<(), WireCode> {
+    if elevated {
+        return Err(WireCode::PermissionDenied);
+    }
+    Ok(())
 }
 
 /// Runs of one project listed to a phone (the protocol allows 256).
@@ -439,6 +451,15 @@ mod tests {
                 assert_eq!(shown(&info), wanted, "{permission} {shell}");
             }
         }
+    }
+
+    #[test]
+    fn an_administrator_app_starts_nothing_for_a_phone() {
+        assert_eq!(
+            refuse_as_administrator(true),
+            Err(WireCode::PermissionDenied)
+        );
+        assert_eq!(refuse_as_administrator(false), Ok(()));
     }
 
     #[test]
