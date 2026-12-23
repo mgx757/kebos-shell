@@ -12,8 +12,8 @@ use crate::{
     remote::{
         phone::{Activity, Seal, Snapshots},
         protocol::{
-            Body, Health, LogInfo, PortInfo, ProjectInfo, ProjectState, SessionInfo, SessionStatus,
-            WireCode,
+            Approval, Body, Health, LogInfo, PortInfo, ProjectInfo, ProjectState, SessionInfo,
+            SessionStatus, WireCode,
         },
         session::ProjectAction,
     },
@@ -62,6 +62,9 @@ pub(super) struct PhoneSource {
     cache: Mutex<Cache>,
     /// By device id. Only in memory: after a restart the sessions are gone too.
     opened: Mutex<HashMap<String, Opened>>,
+    /// The last agent's request looked at, and what a phone is shown of it.
+    #[cfg(windows)]
+    looked: Mutex<Option<(u64, Option<Approval>)>>,
 }
 
 struct Cache {
@@ -82,6 +85,8 @@ impl PhoneSource {
                 system: System::new(),
             }),
             opened: Mutex::new(HashMap::new()),
+            #[cfg(windows)]
+            looked: Mutex::new(None),
         }
     }
 
@@ -285,6 +290,90 @@ impl Snapshots for PhoneSource {
         app.read_project_log_range(project_id, log_id, offset, length)
             .map_err(wire)
     }
+
+    #[cfg(windows)]
+    fn approval(&self) -> Option<Approval> {
+        let app = self.app.upgrade()?;
+        refuse_as_administrator(security::is_elevated()).ok()?;
+        let prompt = app.mcp_pending()?;
+        let seconds = seconds_left(prompt.deadline, unix_millis())?;
+        let mut looked = self.looked.lock();
+        // The secrets are read once for each request, not at every look.
+        if looked.as_ref().is_none_or(|(id, _)| *id != prompt.id) {
+            use crate::mcp::tools::Source;
+            let secrets = super::mcp_source::McpSource(self.app.clone()).secrets();
+            let shown = approval_view(&prompt, &secrets);
+            if shown.is_none() {
+                tracing::info!(request = prompt.id, "a request is for the PC only");
+            }
+            *looked = Some((prompt.id, shown));
+        }
+        let (_, shown) = looked.as_ref()?;
+        shown.clone().map(|approval| Approval {
+            seconds,
+            ..approval
+        })
+    }
+
+    #[cfg(windows)]
+    fn answer_approval(
+        &self,
+        device_id: &str,
+        approval_id: &str,
+        allow: bool,
+    ) -> Result<(), WireCode> {
+        let app = self.app.upgrade().ok_or(WireCode::ShuttingDown)?;
+        refuse_as_administrator(security::is_elevated())?;
+        let id = approval_id.parse().map_err(|_| WireCode::NotFound)?;
+        // Once, never for a while or for good: a phone leaves no grant or rule.
+        if !app.mcp_answer(id, allow, None) {
+            return Err(WireCode::NotFound);
+        }
+        // Ids only: not what was asked.
+        tracing::info!(
+            device = device_id,
+            request = id,
+            allow,
+            "a phone answered an agent's request"
+        );
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+fn unix_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// Whole seconds until `deadline`, at least 1. `None` once it has passed.
+#[cfg(any(windows, test))]
+fn seconds_left(deadline: u64, now: u64) -> Option<u32> {
+    let left = deadline.checked_sub(now).filter(|left| *left > 0)?;
+    let most = crate::mcp::approval::ANSWER_WAIT.as_secs();
+    u32::try_from(left.div_ceil(1000).min(most)).ok()
+}
+
+/// An agent's request as a phone shows it: whole, or not at all. A phone must
+/// not get a secret, and must show exactly what would run, so nothing is
+/// masked, cut or cleaned up to make a request fit.
+#[cfg(any(windows, test))]
+fn approval_view(prompt: &crate::mcp::approval::Prompt, secrets: &[String]) -> Option<Approval> {
+    use crate::mcp::{text::mask, tools::disguising};
+    let approval = Approval {
+        approval_id: prompt.id.to_string(),
+        tab: prompt.tab.clone(),
+        tool: prompt.tool.clone(),
+        target: prompt.target.clone(),
+        folder: prompt.folder.clone(),
+        detail: prompt.detail.clone(),
+        seconds: 1,
+    };
+    let plain = approval.parameters().iter().all(|text| {
+        !text.chars().any(|c| c != '\n' && disguising(c)) && mask(text, secrets) == **text
+    });
+    (plain && approval.within_limits()).then_some(approval)
 }
 
 /// Whatever an app started as administrator starts is an administrator session
@@ -301,6 +390,8 @@ fn activity_text<'a>(activity: Activity, project: &'a str) -> Text<'a> {
     match activity {
         Activity::Connected => Text::PhoneConnected,
         Activity::TerminalOpened => Text::PhoneOpenedTerminal,
+        Activity::Answered { allow: true } => Text::PhoneAllowed,
+        Activity::Answered { allow: false } => Text::PhoneDenied,
         Activity::Project { action, .. } => match action {
             ProjectAction::Start => Text::PhoneStarted { name: project },
             ProjectAction::Stop => Text::PhoneStopped { name: project },
@@ -537,5 +628,57 @@ mod tests {
         assert_eq!(project_state(Some(&ready)), ProjectState::Ready);
         assert_eq!(project_state(Some(&starting)), ProjectState::Starting);
         assert_eq!(project_state(Some(&waiting)), ProjectState::Starting);
+    }
+
+    fn prompt(detail: &str) -> crate::mcp::approval::Prompt {
+        crate::mcp::approval::Prompt {
+            id: 7,
+            tab: Some("وكيل".into()),
+            tool: "run_command".into(),
+            target: "main".into(),
+            detail: detail.into(),
+            deadline: 60_000,
+            folder: Some("C:\\code\\web".into()),
+        }
+    }
+
+    #[test]
+    fn a_phone_is_shown_an_agents_request_word_for_word() {
+        let shown = approval_view(&prompt("npm test -- \"a  b\""), &[]).expect("shown");
+        assert_eq!(shown.approval_id, "7");
+        assert_eq!(shown.detail, "npm test -- \"a  b\"");
+        assert_eq!(shown.folder.as_deref(), Some("C:\\code\\web"));
+        assert!(approval_view(&prompt("Stop a (PID 1)\nStop b (PID 2)"), &[]).is_some());
+    }
+
+    #[test]
+    fn a_request_a_phone_cannot_show_whole_or_that_holds_a_secret_stays_on_the_pc() {
+        let secrets = ["hunter2-token".to_owned()];
+        for detail in [
+            "curl -H hunter2-token".to_owned(),
+            "dir \u{202e}txt.exe".into(),
+            "dir\u{200b}".into(),
+            "dir\u{1b}[8m".into(),
+            "a".repeat(8193),
+        ] {
+            assert_eq!(
+                approval_view(&prompt(&detail), &secrets),
+                None,
+                "{detail:?}"
+            );
+        }
+        let mut in_folder = prompt("dir");
+        in_folder.folder = Some("C:\\hunter2-token".into());
+        assert_eq!(approval_view(&in_folder, &secrets), None);
+    }
+
+    #[test]
+    fn the_seconds_left_are_rounded_up_and_none_are_left_at_the_deadline() {
+        assert_eq!(seconds_left(60_000, 0), Some(60));
+        assert_eq!(seconds_left(60_000, 59_001), Some(1));
+        assert_eq!(seconds_left(60_000, 60_000), None);
+        assert_eq!(seconds_left(60_000, 61_000), None);
+        // A clock that was set back can't promise more than there is.
+        assert_eq!(seconds_left(9_000_000, 0), Some(60));
     }
 }

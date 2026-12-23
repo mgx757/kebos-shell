@@ -202,6 +202,18 @@ async fn phone_set_actions(
 }
 
 #[tauri::command]
+async fn phone_set_approvals(
+    state: AppHandleState<'_>,
+    id: String,
+    allowed: bool,
+) -> AppResult<bool> {
+    blocking("phone_set_approvals", state, move |s| {
+        s.phone.set_approvals(&id, allowed).map_err(AppError::io)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn phone_set_terminal_create(
     state: AppHandleState<'_>,
     id: String,
@@ -1485,6 +1497,7 @@ pub fn run() {
             phone_set_terminal_view,
             phone_set_terminal_write,
             phone_set_terminal_create,
+            phone_set_approvals,
             phone_set_actions,
             disconnect_mcp_agents,
             mcp_bridge_path,

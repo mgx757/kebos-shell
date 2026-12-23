@@ -121,6 +121,8 @@ pub enum Text<'a> {
     /// What a paired phone did; the title is the phone's name.
     PhoneConnected,
     PhoneOpenedTerminal,
+    PhoneAllowed,
+    PhoneDenied,
     PhoneStarted {
         name: &'a str,
     },
@@ -167,6 +169,8 @@ fn english(text: Text) -> String {
         }
         Text::PhoneConnected => "This phone connected to OLUZA Shell.".into(),
         Text::PhoneOpenedTerminal => "This phone opened a terminal.".into(),
+        Text::PhoneAllowed => "This phone allowed an agent's request.".into(),
+        Text::PhoneDenied => "This phone denied an agent's request.".into(),
         Text::PhoneStarted { name } => format!("This phone started {name}."),
         Text::PhoneStopped { name } => format!("This phone stopped {name}."),
         Text::PhoneRestarted { name } => format!("This phone restarted {name}."),
@@ -197,6 +201,8 @@ fn arabic(text: Text) -> String {
         }
         Text::PhoneConnected => "اتصل هذا الهاتف بـ OLUZA Shell.".into(),
         Text::PhoneOpenedTerminal => "فتح هذا الهاتف طرفية.".into(),
+        Text::PhoneAllowed => "سمح هذا الهاتف بطلب وكيل.".into(),
+        Text::PhoneDenied => "رفض هذا الهاتف طلب وكيل.".into(),
         Text::PhoneStarted { name } => format!("شغّل هذا الهاتف {name}."),
         Text::PhoneStopped { name } => format!("أوقف هذا الهاتف {name}."),
         Text::PhoneRestarted { name } => format!("أعاد هذا الهاتف تشغيل {name}."),
@@ -236,6 +242,8 @@ mod tests {
             Text::McpApproval,
             Text::PhoneConnected,
             Text::PhoneOpenedTerminal,
+            Text::PhoneAllowed,
+            Text::PhoneDenied,
             Text::PhoneStarted { name: "api" },
             Text::PhoneStopped { name: "api" },
             Text::PhoneRestarted { name: "api" },

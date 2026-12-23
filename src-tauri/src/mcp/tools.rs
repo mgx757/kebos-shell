@@ -805,6 +805,8 @@ pub fn definitions() -> Value {
 }
 
 mod actions;
+#[cfg(any(windows, test))]
+pub use actions::disguising;
 pub use actions::programs_inside;
 
 #[cfg(test)]

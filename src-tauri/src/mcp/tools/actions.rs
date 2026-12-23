@@ -46,7 +46,7 @@ pub fn call(source: &dyn Source, agent: u32, tool: &str, args: &Value) -> (Outco
 /// format character (Unicode category Cf: bidirectional marks and controls,
 /// zero-width characters, the soft hyphen, tag characters…), the line and
 /// paragraph separators (Zl, Zp), and any whitespace other than U+0020.
-fn disguising(c: char) -> bool {
+pub fn disguising(c: char) -> bool {
     (c.is_whitespace() && c != ' ')
         || matches!(
             c,
