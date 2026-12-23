@@ -218,6 +218,23 @@ A tier a device doesn't hold is refused with `permission_denied`, and the connec
 
 What is **not** stopped: with the tier on and Face ID given, the phone has a shell as the user. That is the point of the tier, and the reason the note beside the switch says so. The connection test the phone has for a server does not apply here: the PC's certificate is pinned in the phone at pairing, as for every other message.
 
+### 3e. The agents board (1.11)
+
+**Who's on the other side:** Claude Code or Codex, started by the app in a tab with a task the user wrote, working in a Git worktree of the user's repository. What it reads there can carry prompt injection.
+
+**A worktree separates work; it is not a sandbox.** The agent runs with the user's own token and can reach anything the user can, as it can when the user starts it by hand. Its own permission prompts are the gate, and the app passes no flag that loosens them.
+
+| Threat | Mitigation |
+| --- | --- |
+| Unreviewed work reaches the user's branch | A merge names the exact commit the review showed. If the copy changed since, it is refused with `review_outdated` and the review is read again |
+| An agent merges or discards its own work | Neither is an MCP tool; both are commands of the main window only |
+| A merge damages the user's own changes | The merge is worked out without touching a file (`git merge-tree`), then applied with `merge --ff-only`, which refuses when a file with changes in no commit is in the way |
+| Task text runs as a command | The text is held in an environment variable of the tab, and the typed line is fixed. A text that starts like an option gets a space first |
+| A repository's hooks or config run code | Every git call of the app sets `core.hooksPath` to nothing and uses the same safe arguments as the changes panel |
+| Secrets reach an agent | Files Git ignores are not in a copy. `.env` files are copied only after the user says so for that project, are left out of the merged commit, and a project's secret variables are never passed |
+| Deleting a copy deletes something else | Only a folder inside the app's own `agents` folder is removed |
+| An elevated app runs git in a user's folder | The board is off while the app runs as administrator |
+
 ### 4. Credential Manager
 
 **Who's on the other side:** Windows, which protects the values with the user's logon.
@@ -363,6 +380,7 @@ All five are locked for Tauri's Linux targets; `cargo tree --target x86_64-pc-wi
 | With MCP on, any program of this user can read what the agent tools return | The peer check proves the same executable and account, which any program of the user can satisfy by starting the bridge itself. The setting is the gate (see 3b) |
 | An agent may see a secret the masking misses, and output may carry prompt injection | See the limits of masking in 3b |
 | An approved agent action can still do harm | Prompt injection can make a harmful command look routine. Every action needs the user's approval in the app, with the exact text shown (see 3b) |
+| An agent on the board can still change files outside its copy | A worktree is not a sandbox (see 3e). The agent's own permission prompts decide what it may do |
 
 ## `unsafe` blocks
 

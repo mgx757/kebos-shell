@@ -2,6 +2,40 @@
 
 Built from the verification records in `docs/`. Newest first.
 
+## 1.11.0
+
+An Agents page: give Claude Code or Codex several tasks at once, each in its own copy of the code, and merge only what you have reviewed.
+
+- **Agents.** A new **Agents** item in the side rail. Write a task, choose Claude, Codex or both, and each one starts in its own tab and its own copy of the project (a Git worktree on its own branch). Your branch and your files stay as they are while they work.
+- **See who needs you.** Tasks stand in three columns: **Needs you**, **Working** and **Ready to review**. For this, turn on agent notifications in Settings. When the app restarts, an unfinished task shows **Stopped** and can be continued.
+- **Review, then merge.** See the files an agent changed and their diffs, and whether they conflict with newer work. **Merge** adds everything as one commit to the branch the task started from, with a message you can edit. You can also ask for a change, or ask the agent to settle a conflict. Nothing is pushed to GitHub.
+- **Discard and restore.** A discarded task can be restored for 7 days.
+- **`.env` files.** A copy has none of the files Git ignores. The app asks once for each project whether to copy its `.env` files.
+- **Limits.** At most 4 agents at once, from 1 to 8 in Settings. The page needs Git 2.38 or newer to merge and a local repository with a commit, and it is off while the app runs as administrator.
+- **Fix: checkpoints of Git worktrees.** Worktrees of one repository shared a single list of checkpoints, so one could show, or push out, another's. Each has its own list now. Checkpoints saved in a worktree before this version are no longer listed there.
+- **Fix: Git hooks.** The app's own Git calls no longer run a repository's hooks.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.11.0
+
+صفحة للوكلاء: أعطِ Claude Code أو Codex عدة مهام معًا، كل مهمة في نسخة منفصلة من الكود، ولا يُدمج إلا ما راجعته.
+
+- **الوكلاء.** عنصر جديد باسم **الوكلاء** في الشريط الجانبي. اكتب المهمة واختر Claude أو Codex أو الاثنين، فيبدأ كل منهما في تبويب خاص ونسخة خاصة من المشروع (Git worktree على فرع مستقل). ويبقى فرعك وملفاتك كما هي أثناء العمل.
+- **من يحتاجك الآن.** تتوزع المهام على ثلاثة أعمدة: **يحتاجك** و**يعمل** و**جاهز للمراجعة**. ويلزم لذلك تفعيل إشعارات الوكلاء من الإعدادات. وبعد إعادة تشغيل التطبيق تظهر المهمة غير المكتملة **متوقفة** ويمكن متابعتها.
+- **راجع ثم ادمج.** ترى الملفات التي غيّرها الوكيل وفروقها، وهل تتعارض مع عمل أحدث. يضيف **الدمج** كل شيء في commit واحد إلى الفرع الذي بدأت منه المهمة، برسالة يمكنك تعديلها. ويمكنك طلب تعديل، أو أن تطلب من الوكيل حل التعارض. ولا يُرفع شيء إلى GitHub.
+- **التجاهل والاسترجاع.** يمكن استرجاع المهمة المتجاهَلة خلال 7 أيام.
+- **ملفات `.env`.** لا تحوي النسخة الملفات التي يتجاهلها Git. ويسألك التطبيق مرة واحدة لكل مشروع هل ينسخ ملفات `.env`.
+- **الحدود.** أربعة وكلاء معًا على الأكثر، ويمكن اختيار عدد من 1 إلى 8 في الإعدادات. ويحتاج الدمج إلى Git 2.38 أو أحدث، وتحتاج الصفحة إلى مستودع محلي فيه commit واحد على الأقل، وهي متوقفة عند تشغيل التطبيق كمسؤول.
+- **إصلاح: نقاط الاسترجاع في نسخ Git worktree.** كانت نسخ المستودع الواحد تتشارك قائمة واحدة من نقاط الاسترجاع، فقد تعرض إحداها نقاط الأخرى أو تزيحها. صار لكل نسخة قائمتها. ولا تظهر فيها النقاط التي حُفظت قبل هذا الإصدار.
+- **إصلاح: خطافات Git.** لم تعد أوامر Git التي يشغلها التطبيق بنفسه تنفّذ خطافات المستودع.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
 ## 1.10.0
 
 Command blocks and Git changes in the terminal, AI agents that act only with your approval, fuller SSH, readable Arabic, and optional access from a phone.
