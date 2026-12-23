@@ -137,9 +137,9 @@ Administrator and SSH sessions are never pinned in 1.7: the host runs at the app
 - A password typed into a tab (at an `ssh`, `sudo` or database prompt) isn't a stored secret, so it is not masked if the program echoes it.
 - Output can carry prompt injection. A program, a web page or a file the user prints can include text aimed at the agent. The tools return output as plain text and the app doesn't filter it; the agent and the user must treat it as untrusted.
 
-### 3c. Remote access from the phone (planned; design only)
+### 3c. Remote access from the phone
 
-**Status.** Nothing in this section exists yet. It is written before the listener, as the plan asks, so the code is built to it and the review afterwards has something to check against. Each row will name its test when the code lands.
+**Status.** Built: pairing, watching, typing and project actions. This section was written before the listener so the code could be built to it; the rows name the tests that hold it.
 
 **Who's on the other side.** iShell, a native iPhone app, on the same network as this PC or reached through the user's own VPN. It is the first boundary where the peer is **another machine** and the transport is **not private to the account**: the pipes in 3a and 3b are closed to every other account by a DACL, while a TCP port is open to anything that can route to it. The pipes' peer check (same account, same executable) has no equivalent here, so the checks below do that work: a pinned certificate for the PC, a device key for the phone, and a signature for every action.
 
@@ -254,7 +254,7 @@ What is **not** stopped: with the tier on and Face ID given, the phone has a she
 
 ### 7. The updater
 
-**Who's on the other side:** the public repository `saleh0x1/oluza-shell-releases` and the network between it and the app. The manifest, `latest.json`, is not signed and is trusted for nothing except where to look. Only the signature decides what runs.
+**Who's on the other side:** the public repository `mgx757/oluza-shell-releases` (versions up to 1.9.0 look under its earlier name, `saleh0x1/oluza-shell-releases`) and the network between it and the app. The manifest, `latest.json`, is not signed and is trusted for nothing except where to look. Only the signature decides what runs.
 
 | Threat | Mitigation |
 | --- | --- |
