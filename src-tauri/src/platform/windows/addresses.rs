@@ -22,7 +22,9 @@ fn parse_table(table: &[u32]) -> Vec<Ipv4Addr> {
     table
         .get(1..)
         .unwrap_or_default()
-        .chunks_exact(size_of::<Row>() / WORD)
+        .as_chunks::<{ size_of::<Row>() / WORD }>()
+        .0
+        .iter()
         .take(count)
         .filter(|row| {
             // `wType` is the high half of the last word.
