@@ -4,6 +4,12 @@
 //! kept under `refs/oluza/checkpoints/`. Making one leaves the branch, the
 //! index and the files alone; such refs are not pushed by default.
 //!
+//! Refs are shared by every worktree of a repository, so a linked worktree's
+//! checkpoints are kept apart, under `refs/oluza/worktrees/<name>/`: restoring
+//! one of another worktree would write that worktree's files here. Git's own
+//! per-worktree refs (`refs/worktree/`) are no use for this: `git gc` in the
+//! main working tree deletes what they point to.
+//!
 //! Restoring writes the checkpoint's files back and removes the files made
 //! since, so `git status` reads as it did then. The state before a restore is
 //! saved as a checkpoint first, so a restore can itself be undone. Ignored
@@ -22,11 +28,13 @@ use std::{
 };
 
 const REFS: &str = "refs/oluza/checkpoints/";
-/// Checkpoints kept per repository; older ones are dropped.
+/// The same for linked worktrees, each under its name.
+const WORKTREE_REFS: &str = "refs/oluza/worktrees/";
+/// Checkpoints kept per working tree; older ones are dropped.
 pub const KEEP: usize = 30;
 /// Hashing every file of a big tree takes a while the first time.
-const SLOW: Duration = Duration::from_secs(60);
-const QUICK: Duration = Duration::from_secs(10);
+pub(crate) const SLOW: Duration = Duration::from_secs(60);
+pub(crate) const QUICK: Duration = Duration::from_secs(10);
 /// A checkpoint keeps each file's bytes as they are: with `core.autocrlf`
 /// on, LF files would come back as CRLF. Attributes and filters still apply,
 /// the same way in and out.
@@ -74,7 +82,7 @@ fn root_of(directory: &str, elevated: bool) -> AppResult<PathBuf> {
 
 /// A git command that names an author, so `commit-tree` works without the
 /// user's own identity set.
-fn git_as_app(root: &Path) -> Command {
+pub(crate) fn git_as_app(root: &Path) -> Command {
     let mut command = git(root);
     for (key, value) in [
         ("GIT_AUTHOR_NAME", "OLUZA Shell"),
@@ -87,7 +95,7 @@ fn git_as_app(root: &Path) -> Command {
     command
 }
 
-fn run(command: Command, timeout: Duration, what: &str) -> AppResult<Vec<u8>> {
+pub(crate) fn run(command: Command, timeout: Duration, what: &str) -> AppResult<Vec<u8>> {
     match capture_for(command, MAX_LIST, timeout) {
         Some((out, false, Some(0))) => Ok(out),
         Some((_, true, _)) => Err(AppError::io(format!("git {what}: too much output."))),
@@ -98,7 +106,7 @@ fn run(command: Command, timeout: Duration, what: &str) -> AppResult<Vec<u8>> {
     }
 }
 
-fn text(bytes: &[u8]) -> String {
+pub(crate) fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).trim().to_owned()
 }
 
@@ -118,6 +126,27 @@ impl TempIndex {
 impl Drop for TempIndex {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// Where the checkpoints of the working tree at `root` are kept. Every byte of
+/// a worktree's name other than a letter, digit or `-` is written as `_xx`, so
+/// any name is a valid ref and no two share one.
+fn refs_of(root: &Path) -> String {
+    match git_info::linked_worktree(root) {
+        None => REFS.into(),
+        Some(name) => {
+            let mut refs = String::from(WORKTREE_REFS);
+            for byte in name.bytes() {
+                if byte.is_ascii_alphanumeric() || byte == b'-' {
+                    refs.push(char::from(byte));
+                } else {
+                    refs.push_str(&format!("_{byte:02x}"));
+                }
+            }
+            refs.push('/');
+            refs
+        }
     }
 }
 
@@ -148,7 +177,16 @@ fn now_millis() -> u128 {
         .unwrap_or(0)
 }
 
-fn snapshot(root: &Path, label: &str) -> AppResult<Checkpoint> {
+/// Commits every file git would track, and returns the commit's hash. `raw`
+/// keeps each file's bytes as they are; without it the user's line-ending
+/// settings apply, as in a commit of their own. `without` names files at the
+/// root that are left out even if git would track them.
+pub(crate) fn commit_files(
+    root: &Path,
+    label: &str,
+    raw: bool,
+    without: &[String],
+) -> AppResult<String> {
     let index = TempIndex::new();
     // Start from HEAD so the commit's tree is complete; a repository with
     // no commit yet starts empty.
@@ -165,18 +203,27 @@ fn snapshot(root: &Path, label: &str) -> AppResult<Checkpoint> {
     };
     run(read, QUICK, "read-tree")?;
     let mut add = index.on(git(root));
-    add.args(RAW).args(["add", "-A", "--", "."]);
+    if raw {
+        add.args(RAW);
+    }
+    add.args(["add", "-A", "--", "."]);
+    add.args(without.iter().map(|f| format!(":(top,exclude,literal){f}")));
     run(add, SLOW, "add")?;
     let mut write = index.on(git(root));
     write.arg("write-tree");
     let tree = text(&run(write, QUICK, "write-tree")?);
-    let label = clean_label(label);
     let mut commit = git_as_app(root);
-    commit.args(["commit-tree", &tree, "-m", &label]);
+    commit.args(["commit-tree", &tree, "-m", label]);
     if let Some(hash) = &parent {
         commit.args(["-p", hash]);
     }
-    let hash = text(&run(commit, QUICK, "commit-tree")?);
+    Ok(text(&run(commit, QUICK, "commit-tree")?))
+}
+
+fn snapshot(root: &Path, label: &str) -> AppResult<Checkpoint> {
+    let label = clean_label(label);
+    let hash = commit_files(root, &label, true, &[])?;
+    let refs = refs_of(root);
     // Two checkpoints in one millisecond get the next free id.
     let mut millis = now_millis();
     let existing = list_in(root)?;
@@ -185,7 +232,7 @@ fn snapshot(root: &Path, label: &str) -> AppResult<Checkpoint> {
     }
     let id = millis.to_string();
     let mut update = git(root);
-    update.args(["update-ref", &format!("{REFS}{id}"), &hash]);
+    update.args(["update-ref", &format!("{refs}{id}"), &hash]);
     run(update, QUICK, "update-ref")?;
     prune(root)?;
     Ok(Checkpoint {
@@ -196,13 +243,14 @@ fn snapshot(root: &Path, label: &str) -> AppResult<Checkpoint> {
     })
 }
 
-/// Parses `git for-each-ref` lines of `refname NUL hash NUL time NUL subject`.
-pub fn parse_refs(output: &[u8]) -> Vec<Checkpoint> {
+/// Parses `git for-each-ref` lines of `refname NUL hash NUL time NUL subject`,
+/// keeping the refs right under `refs`.
+pub fn parse_refs(output: &[u8], refs: &str) -> Vec<Checkpoint> {
     String::from_utf8_lossy(output)
         .lines()
         .filter_map(|line| {
             let mut parts = line.split('\0');
-            let id = parts.next()?.strip_prefix(REFS)?.to_owned();
+            let id = parts.next()?.strip_prefix(refs)?.to_owned();
             let commit = parts.next()?.to_owned();
             let at = parts.next()?.parse().ok()?;
             let label = parts.next().unwrap_or("").to_owned();
@@ -218,23 +266,30 @@ pub fn parse_refs(output: &[u8]) -> Vec<Checkpoint> {
 
 /// Newest first.
 fn list_in(root: &Path) -> AppResult<Vec<Checkpoint>> {
+    let refs = refs_of(root);
     let mut command = git(root);
     command.args([
         "for-each-ref",
         "--sort=-refname",
         "--format=%(refname)%00%(objectname)%00%(committerdate:unix)%00%(contents:subject)",
-        REFS,
+        &refs,
     ]);
-    let mut list = parse_refs(&run(command, QUICK, "for-each-ref")?);
+    let mut list = parse_refs(&run(command, QUICK, "for-each-ref")?, &refs);
     // Ids are times of different lengths only far apart; sort as numbers.
     list.sort_by(|a, b| b.id.len().cmp(&a.id.len()).then_with(|| b.id.cmp(&a.id)));
     Ok(list)
 }
 
 fn prune(root: &Path) -> AppResult<()> {
-    for old in list_in(root)?.into_iter().skip(KEEP) {
+    drop_after(root, KEEP)
+}
+
+/// Deletes the checkpoints of the working tree at `root` past the newest `keep`.
+pub(crate) fn drop_after(root: &Path, keep: usize) -> AppResult<()> {
+    let refs = refs_of(root);
+    for old in list_in(root)?.into_iter().skip(keep) {
         let mut delete = git(root);
-        delete.args(["update-ref", "-d", &format!("{REFS}{}", old.id)]);
+        delete.args(["update-ref", "-d", &format!("{refs}{}", old.id)]);
         run(delete, QUICK, "update-ref")?;
     }
     Ok(())
@@ -345,7 +400,7 @@ mod tests {
     #[test]
     fn refs_parse_and_foreign_ones_are_skipped() {
         let out = b"refs/oluza/checkpoints/1700000000000\0abc\x001700000000\0before claude\nrefs/oluza/checkpoints/x\0def\x001\0bad id\nrefs/heads/main\0ghi\x001\0no\n";
-        let list = parse_refs(out);
+        let list = parse_refs(out, REFS);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].id, "1700000000000");
         assert_eq!(list[0].commit, "abc");
@@ -461,6 +516,46 @@ mod tests {
         let all = list(&directory, false).unwrap();
         assert_eq!(all.len(), KEEP);
         assert_eq!(all[0].label, format!("cp {}", KEEP + 1));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn each_worktree_has_its_own_checkpoints_and_gc_keeps_them() {
+        let dir = std::env::temp_dir().join(format!("oluza-cp-{}", uuid::Uuid::new_v4()));
+        let main = dir.join("main");
+        fs::create_dir_all(&main).unwrap();
+        if !git_ok(&main, &["init", "-q"]) {
+            println!("SKIPPED: git is not installed");
+            return;
+        }
+        fs::write(main.join("a.txt"), "a\n").unwrap();
+        assert!(git_ok(&main, &["add", "."]));
+        assert!(git_ok(&main, &["commit", "-qm", "c1"]));
+        // A name git allows and a ref does not take as it is.
+        for name in ["w 1", "w_201"] {
+            let folder = dir.join(name).to_string_lossy().into_owned();
+            assert!(git_ok(
+                &main,
+                &["worktree", "add", "-q", "--detach", &folder]
+            ));
+        }
+        let (one, two) = (dir.join("w 1"), dir.join("w_201"));
+        fs::write(one.join("only-one.txt"), "1\n").unwrap();
+        let in_main = snapshot(&main, "main").unwrap();
+        let in_one = snapshot(&one, "one").unwrap();
+        snapshot(&two, "two").unwrap();
+        assert_eq!(list_in(&main).unwrap(), [in_main]);
+        assert_eq!(list_in(&one).unwrap(), std::slice::from_ref(&in_one));
+        assert_eq!(list_in(&two).unwrap()[0].label, "two");
+        assert_eq!(list_in(&two).unwrap().len(), 1);
+
+        assert!(git_ok(&main, &["gc", "-q", "--prune=now"]));
+        let file = format!("{}:only-one.txt", in_one.commit);
+        assert!(git_ok(&one, &["cat-file", "-e", &file]));
+
+        drop_after(&one, 0).unwrap();
+        assert!(list_in(&one).unwrap().is_empty());
+        assert_eq!(list_in(&main).unwrap().len(), 1);
         let _ = fs::remove_dir_all(&dir);
     }
 }
