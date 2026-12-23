@@ -2,6 +2,42 @@
 
 Built from the verification records in `docs/`. Newest first.
 
+## 1.10.0
+
+Command blocks and Git changes in the terminal, AI agents that act only with your approval, fuller SSH, readable Arabic, and optional access from a phone.
+
+- **Command blocks.** Each command and its output is one block, with a bar that turns green or red by its result and a time for longer commands. Hover it to copy the command or the output, save it, run it again or copy it as Markdown. Ctrl+Up and Ctrl+Down move between commands. For a failed command, **Ask the agent to explain and fix** puts a request in your agent's tab; you read it and press Enter yourself.
+- **Changes and checkpoints.** The **Changes** panel lists the files changed in the tab's Git repository and shows each file's diff. **Checkpoints** are snapshots of the repository's files: one is saved when an agent starts in a local tab, and you can save one by hand. **Restore** brings the files back and saves the current state first, so you can undo it. Files Git ignores are not included.
+- **AI agents (MCP).** Claude Code and Codex can see your sessions, projects and ports, and read output. With **Allow actions (with approval)** they can also ask to run a command, start or stop a project, free a port or save a checkpoint. You see exactly what will run, then choose **Deny**, **Allow once**, **Allow for 10 minutes** or, for a command in a folder, **Always allow here**. Both settings are off by default, and agents can't run commands in administrator or SSH tabs.
+- **SSH.** The app shows a new host's fingerprint before you trust it, and warns you if a known host's key changes. A key button makes a key for a host. New options keep a session on the server with tmux and forward ports. The files button browses a host over SFTP, to download files, or upload them by dropping them on the window. SFTP needs a key, not a password.
+- **Arabic in the terminal.** Arabic and other right-to-left text now appears joined and in the right order. The text you copy and search is unchanged.
+- **Links, branches and ports.** Ctrl+click opens web links and files named in the output. Tabs show their Git branch, with a dot for uncommitted changes. **Free a port…** in the command palette stops the program holding a port, after you confirm.
+- **Phone access (experimental).** Off by default, in **Settings → Phone**. A phone with the iShell app can pair by QR code over your own network or VPN and see your projects, ports, sessions and health. Watching terminals, typing in them, opening new ones, and controlling projects are separate switches for each phone, all off at first. A connected phone also gets your project alerts. Administrator and SSH sessions are never shown.
+- **Copy and paste have changed.** Right-click the terminal to copy or paste. Ctrl+C and Ctrl+V now go to the shell, and updating turns the old setting off once; you can turn it on again in Settings. Ctrl+Shift+C and Ctrl+Shift+V work as before.
+- **Security and fixes.** Two security reviews led to stricter checks on links, folders, administrator mode and the release process. `cls` now clears the command marks, and dependencies with known advisories were updated.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.10.0
+
+كتل للأوامر وتعديلات Git داخل الطرفية، ووكلاء ذكاء اصطناعي لا ينفّذون إلا بموافقتك، وSSH أكمل، وعربية مقروءة، ووصول اختياري من الهاتف.
+
+- **كتل الأوامر.** صار كل أمر مع مخرجاته كتلة واحدة، لها شريط أخضر أو أحمر حسب النتيجة، ومدة للأوامر الأطول. مرّر المؤشر فوقها لنسخ الأمر أو المخرجات أو حفظها أو إعادة التشغيل أو النسخ بصيغة Markdown. وينقلك Ctrl+Up وCtrl+Down بين الأوامر. وعند فشل أمر يضع زر **اطلب من الوكيل الشرح والإصلاح** طلبًا في تبويب وكيلك، فتقرؤه وتضغط Enter بنفسك.
+- **التعديلات ونقاط الاسترجاع.** تسرد لوحة **التعديلات** الملفات المتغيرة في مستودع Git الخاص بالتبويب وتعرض فروق كل ملف. و**نقاط الاسترجاع** نسخ من ملفات المستودع: تُحفظ نقطة عندما يبدأ وكيل في تبويب محلي، ويمكنك حفظ نقطة يدويًا. يعيد زر **استرجاع** الملفات ويحفظ الحالة الحالية أولًا، فيمكنك التراجع. ولا تشمل النقاط الملفات التي يتجاهلها Git.
+- **وكلاء الذكاء الاصطناعي (MCP).** يستطيع Claude Code وCodex رؤية جلساتك ومشاريعك ومنافذك وقراءة المخرجات. ومع **السماح بالإجراءات (بموافقتك)** يمكنهما أيضًا طلب تشغيل أمر، أو تشغيل مشروع أو إيقافه، أو تحرير منفذ، أو حفظ نقطة استرجاع. ترى ما سيُشغَّل بالضبط ثم تختار **رفض** أو **السماح مرة واحدة** أو **السماح لمدة 10 دقائق** أو، لأمر في مجلد معيّن، **السماح دائمًا هنا**. الإعدادان متوقفان افتراضيًا، ولا يستطيع الوكلاء تشغيل أوامر في تبويبات المسؤول أو SSH.
+- **SSH.** يعرض التطبيق بصمة الخادم الجديد قبل أن تثق به، ويحذّرك إذا تغيّر مفتاح خادم معروف. وينشئ زر المفتاح مفتاحًا للخادم. وتُبقي خيارات جديدة الجلسة على الخادم عبر tmux وتحوّل المنافذ. ويتصفح زر الملفات الخادم عبر SFTP لتنزيل الملفات، أو رفعها بإفلاتها على النافذة. ويحتاج SFTP إلى مفتاح لا إلى كلمة مرور.
+- **العربية في الطرفية.** يظهر النص العربي وغيره من النصوص المكتوبة من اليمين إلى اليسار متصل الحروف وبالترتيب الصحيح. ولا يتغير النص الذي تنسخه أو تبحث فيه.
+- **الروابط والفروع والمنافذ.** يفتح Ctrl+النقر روابط الويب والملفات المذكورة في المخرجات. وتعرض التبويبات فرع Git مع نقطة عند وجود تعديلات غير محفوظة في commit. ويوقف **تحرير منفذ…** في لوحة الأوامر البرنامج الذي يشغل المنفذ بعد تأكيدك.
+- **الوصول من الهاتف (تجريبي).** متوقف افتراضيًا، ومكانه **الإعدادات ← الهاتف**. يمكن لهاتف عليه تطبيق iShell الاقتران برمز QR عبر شبكتك أو VPN الخاص بك، ورؤية مشاريعك ومنافذك وجلساتك والصحة. أما مشاهدة الطرفيات والكتابة فيها وفتح طرفيات جديدة والتحكم في المشاريع فمفاتيح منفصلة لكل هاتف، وكلها متوقفة في البداية. ويتلقى الهاتف المتصل تنبيهات مشاريعك أيضًا. ولا تظهر جلسات المسؤول وSSH أبدًا.
+- **تغيّر النسخ واللصق.** انقر الطرفية بالزر الأيمن للنسخ أو اللصق. صار Ctrl+C وCtrl+V يصلان إلى الصدفة، ويوقف التحديث الإعداد القديم مرة واحدة، ويمكنك تشغيله من جديد في الإعدادات. ويبقى Ctrl+Shift+C وCtrl+Shift+V كما هما.
+- **الأمان والإصلاحات.** أدّت مراجعتان أمنيتان إلى فحوص أشد للروابط والمجلدات ووضع المسؤول وعملية الإصدار. وصار `cls` يمسح علامات الأوامر، وحُدّثت الاعتماديات التي عليها تنبيهات أمنية معروفة.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
 ## 1.9.0
 
 A Health page that watches the app's own memory, with daily reports kept for 90 days.
