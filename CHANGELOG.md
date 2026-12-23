@@ -2,6 +2,34 @@
 
 Built from the verification records in `docs/`. Newest first.
 
+## 1.12.0
+
+Answer an agent's request from your phone.
+
+- **Answer agents from the phone.** When an agent asks to run a command, start or stop a project, free a port or save a checkpoint, a paired phone can show the same request, with the exact command and its folder. Allow it once or deny it, with a new Face ID each time. The dialog on the PC stays open, and the first answer counts.
+- **Off until you turn it on.** The switch is separate for each phone, in **Settings → Phone**. It needs an iShell version that supports it.
+- **What stays on the PC.** Allowing for 10 minutes or always, and any request that holds a secret value the app knows or hidden characters. Nothing is sent while the app runs as administrator.
+- **You are told.** A notification says which phone allowed or denied a request.
+- **Limits.** A request waits 60 seconds, and iShell must be open to show it. This covers what agents ask through OLUZA Shell (MCP), not the questions Claude Code or Codex ask in their own tab.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.12.0
+
+ردّ على طلب الوكيل من هاتفك.
+
+- **الرد على الوكلاء من الهاتف.** عندما يطلب وكيل تشغيل أمر، أو تشغيل مشروع أو إيقافه، أو تحرير منفذ، أو حفظ نقطة استرجاع، يمكن لهاتف مقترن أن يعرض الطلب نفسه مع نص الأمر ومجلده. تسمح به مرة واحدة أو ترفضه، وكل رد يحتاج Face ID جديدًا. وتبقى نافذة الطلب مفتوحة على الكمبيوتر، ويُحتسب أول رد.
+- **متوقف حتى تفعّله.** لكل هاتف مفتاح مستقل في **الإعدادات ← الهاتف**. وتحتاج الميزة إلى إصدار من iShell يدعمها.
+- **ما يبقى على الكمبيوتر.** السماح لمدة 10 دقائق أو دائمًا، وأي طلب يحتوي على قيمة سرّية يعرفها التطبيق أو على أحرف مخفية. ولا يُرسل شيء عند تشغيل التطبيق كمسؤول.
+- **تعرف بما حدث.** يخبرك إشعار باسم الهاتف الذي سمح بالطلب أو رفضه.
+- **الحدود.** ينتظر الطلب 60 ثانية، ويجب أن يكون iShell مفتوحًا ليعرضه. تشمل الميزة ما يطلبه الوكلاء عبر OLUZA Shell ‏(MCP)، ولا تشمل ما يسأله Claude Code أو Codex داخل تبويبه.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
 ## 1.11.0
 
 An Agents page: give Claude Code or Codex several tasks at once, each in its own copy of the code, and merge only what you have reviewed.
