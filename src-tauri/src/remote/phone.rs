@@ -16,7 +16,7 @@ use serde::Serialize;
 use std::{
     collections::{HashMap, VecDeque},
     io,
-    net::{IpAddr, TcpListener as StdListener, UdpSocket},
+    net::{IpAddr, Ipv4Addr, TcpListener as StdListener, UdpSocket},
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -52,6 +52,10 @@ pub trait Snapshots: Send + Sync {
     fn snapshot(&self) -> Body;
     /// A number that changes whenever the snapshot does.
     fn version(&self) -> u64;
+    /// This machine's IPv4 addresses, in any order.
+    fn addresses(&self) -> Vec<Ipv4Addr> {
+        Vec::new()
+    }
     /// Tells the user what the phone called `device_name` did.
     fn announce(&self, _device_name: &str, _activity: Activity) {}
     /// See [`super::session::Host::output_start`].
@@ -367,13 +371,34 @@ fn views(devices: &Devices) -> Vec<DeviceView> {
         .collect()
 }
 
-/// The addresses a phone may reach this PC at: the one the system would use to
-/// go out, found without sending anything.
-fn own_address() -> Option<IpAddr> {
+/// The address the system would use to go out, found without sending anything.
+fn main_address() -> Option<Ipv4Addr> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("192.0.2.1:9").ok()?;
-    let ip = socket.local_addr().ok()?.ip();
-    (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(ip) => Some(ip),
+        IpAddr::V6(_) => None,
+    }
+}
+
+/// Most addresses in a QR code: more would only make it harder to scan.
+const MAX_ADDRESSES: usize = 6;
+
+/// The addresses a phone may reach this PC at, the likeliest first: the main one,
+/// then VPNs in the shared range (Tailscale's), then the other private ones,
+/// where a VPN and a virtual machine's switch can't be told apart.
+fn reachable(main: Option<Ipv4Addr>, all: &[Ipv4Addr]) -> Vec<Ipv4Addr> {
+    let shared = |ip: &Ipv4Addr| ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64;
+    let vpns = all.iter().copied().filter(shared);
+    let others = all.iter().copied().filter(Ipv4Addr::is_private);
+    let mut out: Vec<Ipv4Addr> = Vec::new();
+    for ip in main.into_iter().chain(vpns).chain(others) {
+        let usable = !ip.is_unspecified() && !ip.is_loopback() && !ip.is_link_local();
+        if usable && !out.contains(&ip) && out.len() < MAX_ADDRESSES {
+            out.push(ip);
+        }
+    }
+    out
 }
 
 fn computer_name() -> String {
@@ -536,7 +561,7 @@ impl Phone {
         let token = uuid::Uuid::new_v4().simple().to_string();
         let at = now();
         self.state.pairing.lock().open(at, token.clone());
-        let addresses: Vec<String> = own_address().map(|ip| ip.to_string()).into_iter().collect();
+        let addresses = reachable(main_address(), &self.state.snapshots.addresses());
         let payload = serde_json::json!({
             "v": 1,
             "host": computer_name(),
