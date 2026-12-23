@@ -192,7 +192,7 @@ A tier a device doesn't hold is refused with `permission_denied`, and the connec
 | The audit leaks a command | As in 3b, it holds time, device id, message type and verdict only. Typed input is never logged |
 | A device is added by editing `devices.json` | The file holds public keys only, so a planted entry lets in only whoever owns the matching private key, and that is the attacker's own phone. Writing the file takes the user's own account, which is out of scope (see the start of this file). The window has no file system access to it |
 
-**What the user sees on the PC.** A toast for every connection and every action, an entry for each device in Phone settings with its last connection, and one button to revoke each. Actions from the phone don't open the MCP approval dialog: the Face ID signature is the approval, and the toast and the log are the record.
+**What the user sees on the PC.** A toast when a phone connects (at most one every 10 minutes per phone, because iOS closes the connection each time the app is left), and one for each project it starts, stops or restarts and each terminal it opens (`the_user_is_told_when_a_phone_connects_or_does_something`). Like other notifications, they follow the Notifications setting. Also an entry for each device in Phone settings with its last connection, and one button to revoke each. Actions from the phone don't open the MCP approval dialog: the Face ID signature is the approval, and the toast and the log are the record.
 
 **Residual risk.**
 - Anyone on the same network can see that the port is open, and the PC's name and address from the certificate.

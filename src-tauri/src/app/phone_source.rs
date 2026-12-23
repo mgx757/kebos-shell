@@ -4,11 +4,13 @@
 //! (see the threat model, section 3c).
 use super::AppState;
 use crate::{
+    alerts::Alert,
     error::{AppError, ErrorCode},
+    i18n::{tr, Text},
     models::{Permission, Readiness, SessionStatus as Status, Shell},
     platform,
     remote::{
-        phone::{Seal, Snapshots},
+        phone::{Activity, Seal, Snapshots},
         protocol::{
             Body, Health, LogInfo, PortInfo, ProjectInfo, ProjectState, SessionInfo, SessionStatus,
             WireCode,
@@ -109,6 +111,33 @@ impl Snapshots for PhoneSource {
 
     fn version(&self) -> u64 {
         self.refresh().1
+    }
+
+    fn announce(&self, device_name: &str, activity: Activity) {
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
+        if !app.get_settings().notifications {
+            return;
+        }
+        let project = match activity {
+            Activity::Project { id, .. } => app
+                .store
+                .lock()
+                .projects
+                .iter()
+                .find(|p| p.id == id)
+                .map(|p| (p.id.clone(), p.name.clone())),
+            _ => None,
+        };
+        let (project_id, name) = project.unwrap_or_default();
+        if let Some(send) = app.notifier.get() {
+            send(Alert {
+                project_id,
+                title: device_name.to_owned(),
+                body: tr(activity_text(activity, &name)),
+            });
+        }
     }
 
     fn output_start(&self, session_id: &str, backlog: usize) -> Option<u64> {
@@ -259,6 +288,19 @@ fn refuse_as_administrator(elevated: bool) -> Result<(), WireCode> {
         return Err(WireCode::PermissionDenied);
     }
     Ok(())
+}
+
+/// What the notification says a phone did.
+fn activity_text<'a>(activity: Activity, project: &'a str) -> Text<'a> {
+    match activity {
+        Activity::Connected => Text::PhoneConnected,
+        Activity::TerminalOpened => Text::PhoneOpenedTerminal,
+        Activity::Project { action, .. } => match action {
+            ProjectAction::Start => Text::PhoneStarted { name: project },
+            ProjectAction::Stop => Text::PhoneStopped { name: project },
+            ProjectAction::Restart => Text::PhoneRestarted { name: project },
+        },
+    }
 }
 
 /// Runs of one project listed to a phone (the protocol allows 256).
