@@ -118,6 +118,7 @@ impl State {
 }
 
 /// What the listener asks the app, through the shared state.
+#[derive(Clone)]
 struct Link(Arc<State>);
 
 impl Host for Link {
