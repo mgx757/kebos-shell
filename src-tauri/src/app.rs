@@ -53,6 +53,9 @@ pub struct AppState {
     /// removal of that project, and by the restart supervisor. Projects never
     /// wait for each other. Created on demand, removed with the project.
     project_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// The agents board, and the tabs its agents run in.
+    board: crate::agent_tasks::Board,
+    board_tabs: board::Tabs,
     /// What each stack is doing.
     stack_runs: stacks::Runs,
     /// This state, for the threads that run stacks.
@@ -146,6 +149,11 @@ impl AppState {
             integration: install_integration(data),
             diagnostics: data.join("diagnostics"),
             project_locks: Mutex::new(HashMap::new()),
+            board: crate::agent_tasks::Board::open(
+                data.join("agent-tasks.json"),
+                board::copies_folder(data),
+            ),
+            board_tabs: board::Tabs::default(),
             stack_runs: stacks::Runs::default(),
             this: weak.clone(),
             home,
@@ -1253,6 +1261,7 @@ impl Host for AppHost {
     }
 }
 
+pub mod board;
 #[cfg(windows)]
 mod mcp_source;
 mod phone_source;

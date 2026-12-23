@@ -9,6 +9,8 @@
 
 #[cfg(windows)]
 mod admin;
+mod agent_copies;
+mod agent_tasks;
 mod agents;
 mod alerts;
 mod app;
@@ -934,6 +936,105 @@ async fn git_checkpoint_restore(
     .await
 }
 
+/// The agents board (see `agent_tasks`): every command works on a task by id.
+#[tauri::command]
+async fn agent_tasks(state: AppHandleState<'_>) -> AppResult<Vec<app::board::BoardTask>> {
+    blocking("agent_tasks", state, |s| s.agent_tasks()).await
+}
+
+#[tauri::command]
+async fn agent_task_prepare(
+    state: AppHandleState<'_>,
+    directory: String,
+) -> AppResult<agent_tasks::Preparation> {
+    blocking("agent_task_prepare", state, move |s| {
+        s.agent_task_prepare(&directory)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn agent_task_create(
+    state: AppHandleState<'_>,
+    task: agent_tasks::NewTask,
+) -> AppResult<Vec<app::board::BoardTask>> {
+    blocking("agent_task_create", state, move |s| {
+        s.agent_task_create(&task)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn agent_task_resume(
+    state: AppHandleState<'_>,
+    id: String,
+) -> AppResult<app::board::BoardTask> {
+    blocking("agent_task_resume", state, move |s| {
+        s.agent_task_resume(&id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn agent_task_review(
+    state: AppHandleState<'_>,
+    id: String,
+) -> AppResult<agent_tasks::Review> {
+    blocking("agent_task_review", state, move |s| {
+        s.agent_task_review(&id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn agent_task_diff(
+    state: AppHandleState<'_>,
+    id: String,
+    result: String,
+    path: String,
+    from: Option<String>,
+) -> AppResult<git_changes::FileDiff> {
+    blocking("agent_task_diff", state, move |s| {
+        s.agent_task_diff(&id, &result, &path, from.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn agent_task_merge(
+    state: AppHandleState<'_>,
+    id: String,
+    result: String,
+    message: String,
+) -> AppResult<app::board::BoardTask> {
+    blocking("agent_task_merge", state, move |s| {
+        s.agent_task_merge(&id, &result, &message)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn agent_task_discard(
+    state: AppHandleState<'_>,
+    id: String,
+) -> AppResult<app::board::BoardTask> {
+    blocking("agent_task_discard", state, move |s| {
+        s.agent_task_discard(&id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn agent_task_restore(
+    state: AppHandleState<'_>,
+    id: String,
+) -> AppResult<app::board::BoardTask> {
+    blocking("agent_task_restore", state, move |s| {
+        s.agent_task_restore(&id)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn list_ports(state: AppHandleState<'_>) -> AppResult<Vec<free_port::PortRow>> {
     blocking("list_ports", state, |s| s.list_ports()).await
@@ -1199,6 +1300,7 @@ pub fn run() {
             app.manage(health);
             app.manage(Arc::new(health::Trim::default()));
             let updater_state = state.clone();
+            state.sweep_agent_tasks();
             app.manage(state);
             app.manage(monitor);
             app.manage(Updates::new(&data));
@@ -1288,6 +1390,15 @@ pub fn run() {
             git_checkpoints,
             git_checkpoint_create,
             git_checkpoint_restore,
+            agent_tasks,
+            agent_task_prepare,
+            agent_task_create,
+            agent_task_resume,
+            agent_task_review,
+            agent_task_diff,
+            agent_task_merge,
+            agent_task_discard,
+            agent_task_restore,
             list_ports,
             plan_stop_port,
             stop_port_process,
