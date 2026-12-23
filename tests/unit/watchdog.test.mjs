@@ -4,10 +4,19 @@ import assert from 'node:assert/strict';
 import { createWriteWatchdog, STALL_MS } from '../../src/watchdog.ts';
 
 /** A terminal whose write callbacks never run, as after xterm's queue dies. */
-const deadTerminal = () => ({ written: [], write(data, _callback) { this.written.push(data); } });
+const deadTerminal = () => ({
+  written: [],
+  write(data, _callback) {
+    this.written.push(data);
+  },
+});
 
 /** A terminal that runs each write callback at once. */
-const liveTerminal = () => ({ write(_data, callback) { callback(); } });
+const liveTerminal = () => ({
+  write(_data, callback) {
+    callback();
+  },
+});
 
 function setup(term, { visible = true } = {}) {
   let clock = 0;
@@ -85,7 +94,11 @@ test('a working terminal never stalls, idle or busy', () => {
 
 test('slow callbacks that keep coming are not a stall', () => {
   const callbacks = [];
-  const term = { write(_d, callback) { callbacks.push(callback); } };
+  const term = {
+    write(_d, callback) {
+      callbacks.push(callback);
+    },
+  };
   const { write, advance, stalls } = setup(term);
   for (let seq = 1; seq <= 10; seq++) write(seq, 'x');
   for (const callback of callbacks) {

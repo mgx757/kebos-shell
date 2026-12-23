@@ -118,6 +118,18 @@ pub enum Text<'a> {
     MemoryGrowing,
     /// An agent asks to take an action; the window isn't focused.
     McpApproval,
+    /// What a paired phone did; the title is the phone's name.
+    PhoneConnected,
+    PhoneOpenedTerminal,
+    PhoneStarted {
+        name: &'a str,
+    },
+    PhoneStopped {
+        name: &'a str,
+    },
+    PhoneRestarted {
+        name: &'a str,
+    },
 }
 
 /// `text` in the current language.
@@ -153,6 +165,11 @@ fn english(text: Text) -> String {
         Text::McpApproval => {
             "An AI agent asks for your approval. Open OLUZA Shell to allow or deny it within 60 seconds.".into()
         }
+        Text::PhoneConnected => "This phone connected to OLUZA Shell.".into(),
+        Text::PhoneOpenedTerminal => "This phone opened a terminal.".into(),
+        Text::PhoneStarted { name } => format!("This phone started {name}."),
+        Text::PhoneStopped { name } => format!("This phone stopped {name}."),
+        Text::PhoneRestarted { name } => format!("This phone restarted {name}."),
     }
 }
 
@@ -178,6 +195,11 @@ fn arabic(text: Text) -> String {
         Text::McpApproval => {
             "يطلب وكيل ذكاء اصطناعي موافقتك. افتح OLUZA Shell للسماح أو الرفض خلال 60 ثانية.".into()
         }
+        Text::PhoneConnected => "اتصل هذا الهاتف بـ OLUZA Shell.".into(),
+        Text::PhoneOpenedTerminal => "فتح هذا الهاتف طرفية.".into(),
+        Text::PhoneStarted { name } => format!("شغّل هذا الهاتف {name}."),
+        Text::PhoneStopped { name } => format!("أوقف هذا الهاتف {name}."),
+        Text::PhoneRestarted { name } => format!("أعاد هذا الهاتف تشغيل {name}."),
     }
 }
 
@@ -212,6 +234,11 @@ mod tests {
             Text::AttentionBell,
             Text::MemoryGrowing,
             Text::McpApproval,
+            Text::PhoneConnected,
+            Text::PhoneOpenedTerminal,
+            Text::PhoneStarted { name: "api" },
+            Text::PhoneStopped { name: "api" },
+            Text::PhoneRestarted { name: "api" },
         ];
         for text in all {
             let (en, ar) = (in_lang(Lang::En, text), in_lang(Lang::Ar, text));

@@ -1,12 +1,6 @@
 import { useEffect, useMemo, useState, type PointerEvent } from 'react';
 import { save } from '@tauri-apps/plugin-dialog';
-import {
-  AlertTriangle,
-  Archive,
-  Download,
-  Eraser,
-  Gauge,
-} from 'lucide-react';
+import { AlertTriangle, Archive, Download, Eraser, Gauge } from 'lucide-react';
 import { api, desktop, errorMessage, onHealth } from '../api';
 import {
   formatMemory,

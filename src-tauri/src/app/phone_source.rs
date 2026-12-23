@@ -4,17 +4,20 @@
 //! (see the threat model, section 3c).
 use super::AppState;
 use crate::{
+    alerts::Alert,
     error::{AppError, ErrorCode},
+    i18n::{tr, Text},
     models::{Permission, Readiness, SessionStatus as Status, Shell},
     platform,
     remote::{
-        phone::{Seal, Snapshots},
+        phone::{Activity, Seal, Snapshots},
         protocol::{
             Body, Health, LogInfo, PortInfo, ProjectInfo, ProjectState, SessionInfo, SessionStatus,
             WireCode,
         },
         session::ProjectAction,
     },
+    security,
 };
 use parking_lot::Mutex;
 use std::{
@@ -110,6 +113,33 @@ impl Snapshots for PhoneSource {
         self.refresh().1
     }
 
+    fn announce(&self, device_name: &str, activity: Activity) {
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
+        if !app.get_settings().notifications {
+            return;
+        }
+        let project = match activity {
+            Activity::Project { id, .. } => app
+                .store
+                .lock()
+                .projects
+                .iter()
+                .find(|p| p.id == id)
+                .map(|p| (p.id.clone(), p.name.clone())),
+            _ => None,
+        };
+        let (project_id, name) = project.unwrap_or_default();
+        if let Some(send) = app.notifier.get() {
+            send(Alert {
+                project_id,
+                title: device_name.to_owned(),
+                body: tr(activity_text(activity, &name)),
+            });
+        }
+    }
+
     fn output_start(&self, session_id: &str, backlog: usize) -> Option<u64> {
         let app = self.app.upgrade()?;
         watchable(&app, session_id)?;
@@ -139,6 +169,7 @@ impl Snapshots for PhoneSource {
 
     fn create_session(&self, device_id: &str) -> Result<String, WireCode> {
         let app = self.app.upgrade().ok_or(WireCode::ShuttingDown)?;
+        refuse_as_administrator(security::is_elevated())?;
         let alive: Vec<String> = app.engine.list().into_iter().map(|info| info.id).collect();
         let mut opened = self.opened.lock();
         let mine = opened.entry(device_id.to_owned()).or_default();
@@ -196,6 +227,7 @@ impl Snapshots for PhoneSource {
         action: ProjectAction,
     ) -> Result<ProjectState, WireCode> {
         let app = self.app.upgrade().ok_or(WireCode::ShuttingDown)?;
+        refuse_as_administrator(security::is_elevated())?;
         // The same calls as the buttons on the PC, so a restart, a backoff
         // that is waiting or a project that is already running behave the same.
         let state = match action {
@@ -246,6 +278,28 @@ impl Snapshots for PhoneSource {
         let app = self.app.upgrade().ok_or(WireCode::ShuttingDown)?;
         app.read_project_log_range(project_id, log_id, offset, length)
             .map_err(wire)
+    }
+}
+
+/// Whatever an app started as administrator starts is an administrator session
+/// too, and those are not the phone's business, so it may start and stop nothing.
+fn refuse_as_administrator(elevated: bool) -> Result<(), WireCode> {
+    if elevated {
+        return Err(WireCode::PermissionDenied);
+    }
+    Ok(())
+}
+
+/// What the notification says a phone did.
+fn activity_text<'a>(activity: Activity, project: &'a str) -> Text<'a> {
+    match activity {
+        Activity::Connected => Text::PhoneConnected,
+        Activity::TerminalOpened => Text::PhoneOpenedTerminal,
+        Activity::Project { action, .. } => match action {
+            ProjectAction::Start => Text::PhoneStarted { name: project },
+            ProjectAction::Stop => Text::PhoneStopped { name: project },
+            ProjectAction::Restart => Text::PhoneRestarted { name: project },
+        },
     }
 }
 
@@ -439,6 +493,15 @@ mod tests {
                 assert_eq!(shown(&info), wanted, "{permission} {shell}");
             }
         }
+    }
+
+    #[test]
+    fn an_administrator_app_starts_nothing_for_a_phone() {
+        assert_eq!(
+            refuse_as_administrator(true),
+            Err(WireCode::PermissionDenied)
+        );
+        assert_eq!(refuse_as_administrator(false), Ok(()));
     }
 
     #[test]

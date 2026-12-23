@@ -137,9 +137,9 @@ Administrator and SSH sessions are never pinned in 1.7: the host runs at the app
 - A password typed into a tab (at an `ssh`, `sudo` or database prompt) isn't a stored secret, so it is not masked if the program echoes it.
 - Output can carry prompt injection. A program, a web page or a file the user prints can include text aimed at the agent. The tools return output as plain text and the app doesn't filter it; the agent and the user must treat it as untrusted.
 
-### 3c. Remote access from the phone (planned; design only)
+### 3c. Remote access from the phone
 
-**Status.** Nothing in this section exists yet. It is written before the listener, as the plan asks, so the code is built to it and the review afterwards has something to check against. Each row will name its test when the code lands.
+**Status.** Built: pairing, watching, typing and project actions. This section was written before the listener so the code could be built to it; the rows name the tests that hold it.
 
 **Who's on the other side.** iShell, a native iPhone app, on the same network as this PC or reached through the user's own VPN. It is the first boundary where the peer is **another machine** and the transport is **not private to the account**: the pipes in 3a and 3b are closed to every other account by a DACL, while a TCP port is open to anything that can route to it. The pipes' peer check (same account, same executable) has no equivalent here, so the checks below do that work: a pinned certificate for the PC, a device key for the phone, and a signature for every action.
 
@@ -147,7 +147,7 @@ Administrator and SSH sessions are never pinned in 1.7: the host runs at the app
 1. **Actions need a fresh signature each; the terminal has a write window.** `project.start`, `stop`, `restart` and `logs.read` each carry a new signature made with Face ID. Typing into a terminal can't ask for Face ID per key, so one signature opens a **write window** for one session: at most 5 minutes, ended early by the phone, by a disconnect or by revocation, and never carried over to another session or connection.
 2. **Pairing is approved on the PC.** The QR code only starts it. OLUZA Shell shows the device's name and a short code that the phone shows too, and registers the device only after the user presses Allow on the PC. A photographed QR code is therefore not enough.
 3. **LAN or VPN only in v1. No relay, no cloud.** The listener refuses peers whose address isn't private, loopback or link-local, or a VPN range the user chose. Away from home the user needs their own VPN.
-4. **Administrator and SSH sessions never appear on the phone**, with no setting to change that in v1. Secrets and environment values are never sent.
+4. **Administrator and SSH sessions never appear on the phone**, with no setting to change that in v1. While OLUZA Shell itself runs as administrator, everything it starts is an administrator session, so a phone may then start, stop or restart no project and open no terminal (`an_administrator_app_starts_nothing_for_a_phone`). Secrets and environment values are never sent.
 
 **The real gate is the "Phone access" setting.** It is off by default, and while it is off there is **no listener at all**: no socket, no thread, no certificate use (`with_phone_access_off_nothing_listens`). Turning it on shows what Windows Firewall will ask, and says that OLUZA Shell changes no firewall rule itself. The listener binds one chosen port (default 47821) on every interface, then refuses at accept time any peer that is not loopback, private, link-local or in 100.64.0.0/10, before reading a byte (`allowed_peer`). Choosing interfaces is not done in v1; the Windows Firewall "Private" profile is the way to narrow it further.
 
@@ -192,7 +192,7 @@ A tier a device doesn't hold is refused with `permission_denied`, and the connec
 | The audit leaks a command | As in 3b, it holds time, device id, message type and verdict only. Typed input is never logged |
 | A device is added by editing `devices.json` | The file holds public keys only, so a planted entry lets in only whoever owns the matching private key, and that is the attacker's own phone. Writing the file takes the user's own account, which is out of scope (see the start of this file). The window has no file system access to it |
 
-**What the user sees on the PC.** A toast for every connection and every action, an entry for each device in Phone settings with its last connection, and one button to revoke each. Actions from the phone don't open the MCP approval dialog: the Face ID signature is the approval, and the toast and the log are the record.
+**What the user sees on the PC.** A toast when a phone connects (at most one every 10 minutes per phone, because iOS closes the connection each time the app is left), and one for each project it starts, stops or restarts and each terminal it opens (`the_user_is_told_when_a_phone_connects_or_does_something`). Like other notifications, they follow the Notifications setting. Also an entry for each device in Phone settings with its last connection, and one button to revoke each. Actions from the phone don't open the MCP approval dialog: the Face ID signature is the approval, and the toast and the log are the record.
 
 **Residual risk.**
 - Anyone on the same network can see that the port is open, and the PC's name and address from the certificate.
@@ -254,7 +254,7 @@ What is **not** stopped: with the tier on and Face ID given, the phone has a she
 
 ### 7. The updater
 
-**Who's on the other side:** the public repository `saleh0x1/oluza-shell-releases` and the network between it and the app. The manifest, `latest.json`, is not signed and is trusted for nothing except where to look. Only the signature decides what runs.
+**Who's on the other side:** the public repository `mgx757/oluza-shell-releases` (versions up to 1.9.0 look under its earlier name, `saleh0x1/oluza-shell-releases`) and the network between it and the app. The manifest, `latest.json`, is not signed and is trusted for nothing except where to look. Only the signature decides what runs.
 
 | Threat | Mitigation |
 | --- | --- |

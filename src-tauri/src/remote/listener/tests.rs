@@ -12,9 +12,13 @@ use p256::ecdsa::SigningKey;
 use std::{net::SocketAddr, sync::atomic::AtomicU64};
 use tokio::net::TcpStream;
 
+/// A project whose actions take two seconds.
+const SLOW: &str = "p-slow";
+
 /// A session's output: (sequence number, bytes) per chunk.
 type Chunks = Arc<Mutex<Vec<(u64, Vec<u8>)>>>;
 
+#[derive(Clone)]
 struct App {
     devices: Devices,
     pairing: Arc<Mutex<Pairing>>,
@@ -93,10 +97,15 @@ impl Host for App {
     fn project_action(
         &mut self,
         _device_id: &str,
-        _project_id: &str,
+        project_id: &str,
         _action: ProjectAction,
     ) -> Result<ProjectState, WireCode> {
-        Err(WireCode::NotFound)
+        if project_id != SLOW {
+            return Err(WireCode::NotFound);
+        }
+        // As stopping a real process can.
+        std::thread::sleep(Duration::from_secs(2));
+        Ok(ProjectState::Starting)
     }
     fn list_logs(&self, _project_id: &str) -> Result<Vec<LogInfo>, WireCode> {
         Err(WireCode::NotFound)
@@ -542,4 +551,36 @@ fn the_certificate_is_kept_across_a_restart_and_its_key_is_never_printed() {
     let other = Identity::generate().unwrap();
     let mismatched = Identity::from_der(first.cert_der().to_vec(), other.key_der().to_vec());
     assert!(mismatched.server_config().is_none());
+}
+
+// One thread runs the listener here, so work on it would hold up everyone.
+#[tokio::test]
+async fn a_slow_project_action_holds_up_no_other_phone() {
+    let mut devices = known_device();
+    assert!(devices.set_tiers(ID, &[Tier::Read, Tier::Actions]));
+    let running = start(devices, Pairing::default(), Limits::default()).await;
+    let mut slow = connect(running.address, running.pin).await.unwrap();
+    let (_, label) = log_in_labelled(&mut slow, running.pin, &key()).await;
+    let mut other = connect(running.address, running.pin).await.unwrap();
+    log_in(&mut other, running.pin, &key()).await;
+
+    let bytes =
+        transcript::action(ID, &label, 1, transcript::Action::ProjectStart, &[SLOW]).unwrap();
+    let action = Body::ProjectStart {
+        project_id: SLOW.into(),
+        counter: 1,
+        signature: sign(&key(), &bytes),
+    };
+    let asked = Instant::now();
+    send(&mut slow, Message::new(9, action)).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    send(&mut other, Message::new(10, Body::Ping {})).await;
+    assert_eq!(receive(&mut other).await.unwrap().body, Body::Pong {});
+    assert!(asked.elapsed() < Duration::from_secs(1));
+
+    assert!(matches!(
+        receive(&mut slow).await.unwrap().body,
+        Body::Event { .. }
+    ));
+    assert!(asked.elapsed() >= Duration::from_secs(2));
 }

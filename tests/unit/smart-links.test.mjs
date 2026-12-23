@@ -179,15 +179,21 @@ test('quotes, pipes and redirects around a path are not part of it', () => {
     ['./x/y.py', 7, undefined],
     ['lib/z.c', 4, 2],
   ]);
-  assert.deepEqual(paths(String.raw`echo "it's \"C:\w\a.rs:1\"" && type C:\w\b.rs`), [
-    [String.raw`C:\w\a.rs`, 1, undefined],
-    [String.raw`C:\w\b.rs`, undefined, undefined],
-  ]);
+  assert.deepEqual(
+    paths(String.raw`echo "it's \"C:\w\a.rs:1\"" && type C:\w\b.rs`),
+    [
+      [String.raw`C:\w\a.rs`, 1, undefined],
+      [String.raw`C:\w\b.rs`, undefined, undefined],
+    ],
+  );
   // JSON output escapes the quote that ends the path.
-  assert.deepEqual(paths(String.raw`{"file":\"src/a.ts\",\"at\":\"C:\w\b.rs(3,4)\"}`), [
-    ['src/a.ts', undefined, undefined],
-    [String.raw`C:\w\b.rs`, 3, 4],
-  ]);
+  assert.deepEqual(
+    paths(String.raw`{"file":\"src/a.ts\",\"at\":\"C:\w\b.rs(3,4)\"}`),
+    [
+      ['src/a.ts', undefined, undefined],
+      [String.raw`C:\w\b.rs`, 3, 4],
+    ],
+  );
   // A longer path is still not cut short.
   assert.deepEqual(paths(String.raw`C:\w\a.rs\more`), []);
 });
@@ -208,7 +214,8 @@ test('Arabic and other non-ASCII names are paths', () => {
 test('a very long line is searched quickly or not at all', () => {
   assert.deepEqual(findLinks(`${'x'.repeat(4000)} src/a.ts:1`), []);
   for (const filler of ['a', 'م', '#', 'a/', 'a.', 'a:1 ', '"', 'http://']) {
-    const line = filler.repeat(Math.floor(3980 / filler.length)) + ' src/a.ts:1';
+    const line =
+      filler.repeat(Math.floor(3980 / filler.length)) + ' src/a.ts:1';
     const started = performance.now();
     const found = findLinks(line);
     const took = performance.now() - started;

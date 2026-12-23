@@ -236,12 +236,7 @@ export interface BranchInfo {
 }
 
 export type FileStatus =
-  | 'modified'
-  | 'added'
-  | 'deleted'
-  | 'renamed'
-  | 'untracked'
-  | 'conflicted';
+  'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflicted';
 
 /** A file that differs from HEAD (`git_changes.rs`). */
 export interface ChangedFile {

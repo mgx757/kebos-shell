@@ -106,8 +106,7 @@ impl Blocklist {
     }
 }
 
-struct Shared<H> {
-    host: Mutex<H>,
+struct Shared {
     blocklist: Mutex<Blocklist>,
     identity: Identity,
     limits: Limits,
@@ -148,8 +147,9 @@ fn random<const N: usize>() -> [u8; N] {
 }
 
 /// Serves phones on `listener` until `stop` becomes `true` (or its sender is
-/// dropped). Ending it closes the socket and every connection.
-pub async fn serve<H: Host + Send + 'static>(
+/// dropped). Ending it closes the socket and every connection. Each connection
+/// gets its own clone of `host`, so one phone's slow request holds up no other.
+pub async fn serve<H: Host + Clone + Send + 'static>(
     listener: TcpListener,
     identity: Identity,
     host: H,
@@ -159,7 +159,6 @@ pub async fn serve<H: Host + Send + 'static>(
 ) -> Option<()> {
     let acceptor = TlsAcceptor::from(identity.server_config()?);
     let shared = Arc::new(Shared {
-        host: Mutex::new(host),
         blocklist: Mutex::new(Blocklist::default()),
         identity,
         limits,
@@ -182,7 +181,13 @@ pub async fn serve<H: Host + Send + 'static>(
                     continue;
                 }
                 shared.unauthenticated.fetch_add(1, Ordering::SeqCst);
-                tasks.spawn(connection(stream, ip, acceptor.clone(), shared.clone()));
+                tasks.spawn(connection(
+                    stream,
+                    ip,
+                    acceptor.clone(),
+                    shared.clone(),
+                    host.clone(),
+                ));
                 // Finished connections don't pile up.
                 while tasks.try_join_next().is_some() {}
             }
@@ -193,7 +198,7 @@ pub async fn serve<H: Host + Send + 'static>(
     Some(())
 }
 
-fn milliseconds<H>(shared: &Shared<H>) -> u64 {
+fn milliseconds(shared: &Shared) -> u64 {
     u64::try_from(shared.started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
@@ -201,13 +206,14 @@ async fn connection<H: Host + Send + 'static>(
     stream: TcpStream,
     ip: IpAddr,
     acceptor: TlsAcceptor,
-    shared: Arc<Shared<H>>,
+    shared: Arc<Shared>,
+    mut host: H,
 ) {
     let mut slot = Slot {
         count: &shared.unauthenticated,
         held: true,
     };
-    let fail = |shared: &Shared<H>| {
+    let fail = |shared: &Shared| {
         shared
             .blocklist
             .lock()
@@ -229,7 +235,7 @@ async fn connection<H: Host + Send + 'static>(
     let mut chunk = [0u8; 4096];
     let mut ticker = interval(Duration::from_millis(250));
     let mut pump = interval(Duration::from_millis(40));
-    let (mut version, mut pushed) = (shared.host.lock().snapshot_version(), 0u64);
+    let (mut version, mut pushed) = (host.snapshot_version(), 0u64);
     loop {
         // Everything already read, one frame at a time.
         loop {
@@ -238,7 +244,17 @@ async fn connection<H: Host + Send + 'static>(
                 Ok(Some((parsed, used))) => {
                     buffer.drain(..used);
                     let now = milliseconds(&shared);
-                    conn.on_parsed(now, parsed, &mut *shared.host.lock())
+                    // Stopping a project or opening a terminal can take
+                    // seconds, so it never runs on the async threads.
+                    let work = tokio::task::spawn_blocking(move || {
+                        let step = conn.on_parsed(now, parsed, &mut host);
+                        (conn, host, step)
+                    });
+                    let Ok((back, kept, step)) = work.await else {
+                        return;
+                    };
+                    (conn, host) = (back, kept);
+                    step
                 }
                 Err(_) => conn.on_bad_frame(),
             };
@@ -255,20 +271,20 @@ async fn connection<H: Host + Send + 'static>(
                 Ok(n) => buffer.extend_from_slice(&chunk[..n]),
             },
             _ = pump.tick(), if conn.is_watching() => {
-                let step = conn.pump(&mut *shared.host.lock());
+                let step = conn.pump(&mut host);
                 if !finish(&mut writer, step, &shared, &fail).await {
                     return;
                 }
             }
             _ = ticker.tick() => {
                 let now = milliseconds(&shared);
-                let mut step = conn.tick(now, &mut *shared.host.lock());
+                let mut step = conn.tick(now, &mut host);
                 if !step.close {
-                    let latest = shared.host.lock().snapshot_version();
+                    let latest = host.snapshot_version();
                     if latest != version && now.saturating_sub(pushed) >= 1000 {
                         version = latest;
                         pushed = now;
-                        step.send.extend(conn.snapshot(&*shared.host.lock()).send);
+                        step.send.extend(conn.snapshot(&host).send);
                     }
                 }
                 if !finish(&mut writer, step, &shared, &fail).await {
@@ -281,11 +297,11 @@ async fn connection<H: Host + Send + 'static>(
 
 /// Sends what the step says and applies its verdict. `false` when the
 /// connection is over.
-async fn finish<H>(
+async fn finish(
     writer: &mut (impl AsyncWriteExt + Unpin),
     step: Step,
-    shared: &Shared<H>,
-    fail: &impl Fn(&Shared<H>),
+    shared: &Shared,
+    fail: &impl Fn(&Shared),
 ) -> bool {
     for message in &step.send {
         let Ok(frame) = encode(message) else { continue };

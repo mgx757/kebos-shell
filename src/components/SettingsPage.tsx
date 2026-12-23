@@ -531,7 +531,10 @@ function TerminalSettings() {
               placeholder={t('settings.terminal.editorCommandPlaceholder')}
               onChange={(event) => setEditorDraft(event.target.value)}
               onBlur={() => {
-                if (editorDraft.trim() && editorDraft.trim() !== settings.editorCommand)
+                if (
+                  editorDraft.trim() &&
+                  editorDraft.trim() !== settings.editorCommand
+                )
                   save({
                     openFilesWith: 'custom',
                     editorCommand: editorDraft.trim(),

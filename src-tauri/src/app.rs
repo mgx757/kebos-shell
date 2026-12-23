@@ -175,6 +175,7 @@ impl AppState {
         #[cfg(windows)]
         state.mcp.set_enabled(state.get_settings().mcp_enabled);
         state.apply_phone(&state.get_settings());
+        #[cfg(windows)]
         state
             .mcp_approvals
             .set_rules(state.get_settings().mcp_rules);

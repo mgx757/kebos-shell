@@ -14,6 +14,7 @@ use super::{
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::{
+    collections::HashMap,
     io,
     net::{IpAddr, TcpListener as StdListener, UdpSocket},
     path::{Path, PathBuf},
@@ -28,12 +29,26 @@ const ENTROPY: &[u8] = b"OLUZA Shell phone identity v1";
 const DEVICES_FILE: &str = "devices.json";
 const IDENTITY_FILE: &str = "phone-identity.bin";
 
+/// Something a phone did that the user is told about on the PC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Activity<'a> {
+    Connected,
+    Project { id: &'a str, action: ProjectAction },
+    TerminalOpened,
+}
+
+/// A phone that connects again within this many seconds of the last notice isn't
+/// announced again: iOS closes the connection each time the app is left.
+const ANNOUNCE_AGAIN: u64 = 10 * 60;
+
 /// What the app knows that a phone may be shown.
 pub trait Snapshots: Send + Sync {
     /// The `snapshot` message body.
     fn snapshot(&self) -> Body;
     /// A number that changes whenever the snapshot does.
     fn version(&self) -> u64;
+    /// Tells the user what the phone called `device_name` did.
+    fn announce(&self, _device_name: &str, _activity: Activity) {}
     /// See [`super::session::Host::output_start`].
     fn output_start(&self, session_id: &str, backlog: usize) -> Option<u64>;
     /// See [`super::session::Host::output_since`].
@@ -103,9 +118,30 @@ struct State {
     devices_locked: bool,
     pairing: Mutex<Pairing>,
     snapshots: Arc<dyn Snapshots>,
+    /// When each phone's connection was last announced, in Unix seconds.
+    announced: Mutex<HashMap<String, u64>>,
 }
 
 impl State {
+    fn announce(&self, id: &str, activity: Activity) {
+        let name = self.devices.lock().find(id).map(|d| d.name.clone());
+        if let Some(name) = name {
+            self.snapshots.announce(&name, activity);
+        }
+    }
+
+    /// Whether to announce that this phone connected, which then counts as done.
+    fn connection_due(&self, id: &str, at: u64) -> bool {
+        let mut announced = self.announced.lock();
+        let due = announced
+            .get(id)
+            .is_none_or(|last| at.saturating_sub(*last) >= ANNOUNCE_AGAIN);
+        if due {
+            announced.insert(id.to_owned(), at);
+        }
+        due
+    }
+
     fn save_devices(&self) -> io::Result<()> {
         if self.devices_locked {
             return Err(io::Error::other("devices.json is kept as it is"));
@@ -118,6 +154,7 @@ impl State {
 }
 
 /// What the listener asks the app, through the shared state.
+#[derive(Clone)]
 struct Link(Arc<State>);
 
 impl Host for Link {
@@ -129,6 +166,9 @@ impl Host for Link {
         self.0.devices.lock().touch(id, now());
         // The time of the last connection isn't worth failing for.
         let _ = self.0.save_devices();
+        if self.0.connection_due(id, now()) {
+            self.0.announce(id, Activity::Connected);
+        }
     }
 
     fn offer_pairing(
@@ -186,7 +226,9 @@ impl Host for Link {
     }
 
     fn create_session(&mut self, device_id: &str) -> Result<String, WireCode> {
-        self.0.snapshots.create_session(device_id)
+        let session_id = self.0.snapshots.create_session(device_id)?;
+        self.0.announce(device_id, Activity::TerminalOpened);
+        Ok(session_id)
     }
 
     fn close_session(&mut self, device_id: &str, session_id: &str) -> Result<(), WireCode> {
@@ -199,9 +241,16 @@ impl Host for Link {
         project_id: &str,
         action: ProjectAction,
     ) -> Result<ProjectState, WireCode> {
-        self.0
+        let state = self
+            .0
             .snapshots
-            .project_action(device_id, project_id, action)
+            .project_action(device_id, project_id, action)?;
+        let activity = Activity::Project {
+            id: project_id,
+            action,
+        };
+        self.0.announce(device_id, activity);
+        Ok(state)
     }
 
     fn list_logs(&self, project_id: &str) -> Result<Vec<LogInfo>, WireCode> {
@@ -338,6 +387,7 @@ impl Phone {
                 devices_locked,
                 pairing: Mutex::new(Pairing::default()),
                 snapshots,
+                announced: Mutex::new(HashMap::new()),
             }),
             seal,
             handle,

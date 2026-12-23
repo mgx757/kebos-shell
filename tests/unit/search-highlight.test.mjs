@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { builtIn, contrastRatio, readableOn, searchDecorations } from '../../src/theme.ts';
+import {
+  builtIn,
+  contrastRatio,
+  readableOn,
+  searchDecorations,
+} from '../../src/theme.ts';
 
 for (const [id, scheme] of Object.entries(builtIn)) {
   test(`search highlights are readable and visible in ${id}`, () => {

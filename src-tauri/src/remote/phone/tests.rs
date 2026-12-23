@@ -397,3 +397,89 @@ async fn typing_is_a_separate_setting_that_needs_watching_and_survives_a_restart
         .contains(&Tier::TerminalWrite));
     assert!(!again.set_terminal_write("not-a-phone", true).unwrap());
 }
+
+/// Keeps what was announced; every request succeeds.
+#[derive(Default)]
+struct Told(Mutex<Vec<String>>);
+
+impl Snapshots for Told {
+    fn snapshot(&self) -> Body {
+        Fixed(AtomicU64::new(1)).snapshot()
+    }
+    fn version(&self) -> u64 {
+        1
+    }
+    fn announce(&self, device_name: &str, activity: Activity) {
+        self.0.lock().push(format!("{device_name}: {activity:?}"));
+    }
+    fn output_start(&self, _: &str, _: usize) -> Option<u64> {
+        None
+    }
+    fn output_since(&self, _: &str, _: u64, _: usize) -> Option<(u64, Vec<u8>)> {
+        None
+    }
+    fn write_input(&self, _: &str, _: &[u8]) -> Result<(), WireCode> {
+        Err(WireCode::NotFound)
+    }
+    fn resize(&self, _: &str, _: u16, _: u16) -> Result<(), WireCode> {
+        Err(WireCode::NotFound)
+    }
+    fn create_session(&self, _: &str) -> Result<String, WireCode> {
+        Ok("s1".into())
+    }
+    fn project_action(
+        &self,
+        _: &str,
+        project_id: &str,
+        _: ProjectAction,
+    ) -> Result<ProjectState, WireCode> {
+        if project_id == "p1" {
+            Ok(ProjectState::Starting)
+        } else {
+            Err(WireCode::NotFound)
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_user_is_told_when_a_phone_connects_or_does_something() {
+    let dir = folder();
+    let told = Arc::new(Told::default());
+    let phone = Phone::open(
+        &dir,
+        Arc::new(Flip),
+        told.clone(),
+        Handle::current(),
+        "1.9.0",
+    );
+    phone
+        .state
+        .devices
+        .lock()
+        .add(ID, "iPhone", &public(&key()), 1)
+        .unwrap();
+    let mut link = Link(phone.state.clone());
+    link.touch(ID);
+    // Coming back right away is not announced again.
+    link.touch(ID);
+    link.project_action(ID, "p1", ProjectAction::Start).unwrap();
+    // What failed is not announced as done.
+    assert!(link.project_action(ID, "p2", ProjectAction::Stop).is_err());
+    link.create_session(ID).unwrap();
+    assert_eq!(
+        *told.0.lock(),
+        [
+            "iPhone: Connected",
+            "iPhone: Project { id: \"p1\", action: Start }",
+            "iPhone: TerminalOpened",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_connection_is_announced_again_after_ten_minutes() {
+    let phone = phone_in(&folder());
+    assert!(phone.state.connection_due(ID, 1000));
+    assert!(!phone.state.connection_due(ID, 1000 + ANNOUNCE_AGAIN - 1));
+    assert!(phone.state.connection_due(ID, 1000 + ANNOUNCE_AGAIN));
+}
