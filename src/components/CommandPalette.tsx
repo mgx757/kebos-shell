@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { KeyboardEvent } from 'react';
 
-import type { Layout } from '../types';
+import type { Layout, ProjectTask } from '../types';
 
 import { canPin, isSsh, shellChoices, shellLabel } from '../types';
 import { groupCount } from '../groups';
 
 import { workspace, useWorkspace } from '../workspace';
 import { Kbd, Modal } from './ui';
+import { api, desktop } from '../api';
 import { exportOutput } from '../exportOutput';
 import { blockViewOf } from '../blockView';
 import { hintKeys, keysFor } from '../keybindings';
@@ -38,7 +39,34 @@ const LAYOUTS = [
   [4, 'layout.split4'],
 ] as const satisfies readonly (readonly [Layout, string])[];
 
+/** Every project's tasks, read once each time the palette opens. */
+function useAllTasks() {
+  const { projects } = useWorkspace();
+  const [tasks, setTasks] = useState<Record<string, ProjectTask[]>>({});
+  useEffect(() => {
+    if (!desktop) return;
+    let current = true;
+    for (const { id } of projects)
+      api
+        .listProjectTasks(id)
+        .then((groups) => {
+          if (current)
+            setTasks((all) => ({
+              ...all,
+              [id]: groups.flatMap((group) => group.tasks),
+            }));
+        })
+        // Its folder is gone or can't be read: it has nothing to offer.
+        .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [projects]);
+  return tasks;
+}
+
 function useCommands(): Command[] {
+  const tasks = useAllTasks();
   const {
     shells,
     sessions,
@@ -236,6 +264,19 @@ function useCommands(): Command[] {
       );
     }
 
+    for (const project of projects)
+      for (const task of tasks[project.id] ?? [])
+        commands.push({
+          id: `task-${project.id}-${task.command}`,
+          label: t('palette.runTask', {
+            command: `\u2066${task.command}\u2069`,
+          }),
+          detail: task.detail,
+          group: project.name,
+          run: () =>
+            void workspace.runLine(project.id, task.command, task.command),
+        });
+
     for (const stack of stacks)
       for (const name of ['start', 'stop', 'restart'] as const)
         commands.push({
@@ -304,6 +345,7 @@ function useCommands(): Command[] {
     layout,
     hosts,
     savedCommands,
+    tasks,
     language,
   ]);
 }

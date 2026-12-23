@@ -5003,3 +5003,62 @@ kbd,
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+/* A project's tasks -------------------------------------------------------- */
+.tasks-dialog {
+  padding: 18px 24px 22px;
+  overflow-y: auto;
+}
+.tasks-dialog section + section {
+  margin-top: 16px;
+}
+.tasks-dialog h3 {
+  margin-bottom: 6px;
+  color: var(--paper-3);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+[dir='rtl'] .tasks-dialog h3 {
+  text-align: right;
+}
+.tasks-dialog ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tasks-dialog li button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 7px;
+  text-align: start;
+}
+.tasks-dialog li button:hover,
+.tasks-dialog li button:focus-visible {
+  background: var(--ink-4);
+}
+.tasks-dialog li svg {
+  flex: none;
+  color: var(--amber);
+}
+.tasks-dialog li bdi {
+  flex: none;
+  font-weight: 500;
+}
+.tasks-dialog li code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--paper-3);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tasks-note {
+  margin-top: 14px;
+  color: var(--paper-3);
+  font-size: 12.5px;
+}

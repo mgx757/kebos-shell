@@ -38,6 +38,7 @@ mod output_export;
 mod pinned;
 mod platform;
 mod ports;
+mod project_tasks;
 #[cfg(test)]
 mod proptest_support;
 // Public so the protocol, which nothing uses until the listener exists, isn't dead code.
@@ -398,6 +399,18 @@ async fn rename_session(
 #[tauri::command]
 fn update_session_layout(state: AppHandleState<'_>, layout: session_layout::Arrangement) {
     state.update_session_layout(layout);
+}
+
+/// The scripts and targets of a project's folder. Read-only.
+#[tauri::command]
+async fn list_project_tasks(
+    state: AppHandleState<'_>,
+    project_id: String,
+) -> AppResult<Vec<project_tasks::TaskGroup>> {
+    blocking("list_project_tasks", state, move |s| {
+        s.list_project_tasks(&project_id)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1375,6 +1388,7 @@ pub fn run() {
             restore_sessions,
             clear_saved_output,
             save_output,
+            list_project_tasks,
             list_saved_commands,
             save_command,
             remove_saved_command,

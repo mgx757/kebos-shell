@@ -1,7 +1,10 @@
 //! Saved commands, and running one line in a tab for the user: in the tab in
 //! view when its shell waits at an empty prompt, or in a new tab.
 use super::*;
-use crate::saved_commands::{check_line, SavedCommand, MAX_NAME_CHARS};
+use crate::{
+    project_tasks::{self, TaskGroup},
+    saved_commands::{check_line, SavedCommand, MAX_NAME_CHARS},
+};
 use serde::Deserialize;
 use std::{
     thread,
@@ -67,6 +70,10 @@ impl AppState {
             .find(|p| p.id == id)
             .cloned()
             .ok_or_else(|| AppError::not_found("Project not found."))
+    }
+
+    pub fn list_project_tasks(&self, id: &str) -> AppResult<Vec<TaskGroup>> {
+        project_tasks::list(&self.project(id)?.directory)
     }
 
     pub fn list_saved_commands(&self) -> AppResult<Vec<SavedCommand>> {

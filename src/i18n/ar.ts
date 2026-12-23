@@ -504,6 +504,7 @@ export const ar: Messages = {
     newSession: 'جلسة {shell} جديدة',
     connectTo: 'الاتصال بـ {host}',
     manageHosts: 'إدارة خوادم SSH',
+    runTask: 'تشغيل {command}',
     addCommand: 'حفظ أمر…',
     close: 'إغلاق {name}',
     rename: 'إعادة تسمية الجلسة الحالية',
@@ -1140,6 +1141,17 @@ export const ar: Messages = {
     stop: 'إيقاف',
     restart: 'إعادة تشغيل {name}',
     logs: 'السجلات',
+    tasks: {
+      open: 'مهام {name}',
+      title: 'مهام المشروع',
+      run: 'تشغيل {command}',
+      note: 'تعمل كل مهمة في تبويب داخل مجلد المشروع، بصدفته ومتغيراته.',
+      noteSecrets:
+        'تعمل كل مهمة في تبويب داخل مجلد المشروع، بصدفته ومتغيراته. ولا تُمرَّر متغيرات المشروع السرية، فقد تفشل مهمة تحتاج إلى أحدها.',
+      empty: 'لم يُعثر على مهام',
+      emptyNote:
+        'تأتي المهام من package.json أو Cargo.toml أو Makefile في مجلد المشروع.',
+    },
     edit: 'تعديل {name}',
     remove: 'إزالة {name}',
     copyCommand: 'نسخ أمر تشغيل {name}',

@@ -636,6 +636,18 @@ export interface SavedCommand {
   /** The project it runs in; none for one that runs anywhere. */
   projectId?: string;
 }
+/** A script or target of a project (`project_tasks.rs`). */
+export interface ProjectTask {
+  name: string;
+  command: string;
+  /** What it runs, or its comment; may be empty. */
+  detail: string;
+}
+export interface TaskGroup {
+  /** The file that lists them, such as `package.json`. */
+  source: string;
+  tasks: ProjectTask[];
+}
 /** Where a new tab for a line opens (`LineTarget` in the back end). */
 export interface LineTarget {
   projectId: string | null;

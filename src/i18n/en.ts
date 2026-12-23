@@ -476,6 +476,7 @@ export const en = {
     newSession: 'New {shell} session',
     connectTo: 'Connect to {host}',
     manageHosts: 'Manage SSH hosts',
+    runTask: 'Run {command}',
     addCommand: 'Save a command…',
     close: 'Close {name}',
     rename: 'Rename current session',
@@ -1097,6 +1098,17 @@ export const en = {
     stop: 'Stop',
     restart: 'Restart {name}',
     logs: 'Logs',
+    tasks: {
+      open: 'Tasks of {name}',
+      title: 'Project tasks',
+      run: 'Run {command}',
+      note: 'Each task runs in a tab in the project’s folder, with its shell and variables.',
+      noteSecrets:
+        'Each task runs in a tab in the project’s folder, with its shell and variables. This project’s secret variables are not passed, so a task that needs one may fail.',
+      empty: 'No tasks found',
+      emptyNote:
+        'Tasks come from package.json, Cargo.toml or a Makefile in the project’s folder.',
+    },
     edit: 'Edit {name}',
     remove: 'Remove {name}',
     copyCommand: 'Copy {name} launch command',

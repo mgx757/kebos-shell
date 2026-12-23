@@ -2,6 +2,32 @@
 
 Built from the verification records in `docs/`. Newest first.
 
+## 1.15.0
+
+Run a project's tests, build or any other script with one press.
+
+- **Project tasks.** The tasks button on a project's card lists every script in its `package.json`, Cargo's commands and the targets of its Makefile. Press one to run it in a tab in the project's folder, with the project's shell and variables.
+- **From the command palette.** The tasks of all your projects are there too: type `test`, choose the project and press Enter.
+- **The same tab again.** A task runs in the tab it used before when that one is free, so tabs don't pile up.
+- **Secret variables are not passed** to a task's tab, so a task that needs one may fail.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.15.0
+
+شغّل اختبارات المشروع أو بناءه أو أي سكربت فيه بضغطة واحدة.
+
+- **مهام المشروع.** يعرض زر المهام في بطاقة المشروع كل سكربتات `package.json` وأوامر Cargo وأهداف Makefile. اضغط على أي منها ليعمل في تبويب داخل مجلد المشروع، بصدفته ومتغيراته.
+- **من لوحة الأوامر.** تجد فيها أيضًا مهام كل مشاريعك: اكتب `test` واختر المشروع ثم اضغط Enter.
+- **التبويب نفسه مرة أخرى.** تعمل المهمة في التبويب الذي استخدمته من قبل إن كان فارغًا، فلا تتراكم التبويبات.
+- **لا تُمرَّر المتغيرات السرية** إلى تبويب المهمة، فقد تفشل مهمة تحتاج إلى أحدها.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
 ## 1.14.0
 
 Save the commands you type every day, and run them by name.

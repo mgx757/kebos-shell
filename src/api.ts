@@ -51,6 +51,7 @@ import type {
   McpPrompt,
   BoardTask,
   SavedCommand,
+  TaskGroup,
   LineTarget,
   NewAgentTask,
   TaskPreparation,
@@ -99,6 +100,8 @@ export const api = {
       permission,
       directory: null,
     }),
+  listProjectTasks: (projectId: string) =>
+    call<TaskGroup[]>('list_project_tasks', { projectId }),
   listSavedCommands: () => call<SavedCommand[]>('list_saved_commands'),
   saveCommand: (command: SavedCommand) =>
     call<SavedCommand[]>('save_command', { command }),
