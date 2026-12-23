@@ -7,53 +7,79 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const out = path.resolve(process.argv[2] ?? path.join(root, 'test-results', `shots-${Date.now()}`));
+const out = path.resolve(
+  process.argv[2] ?? path.join(root, 'test-results', `shots-${Date.now()}`),
+);
 const suffix = process.argv[3] ?? '';
 const data = path.join(out, 'appdata');
 await mkdir(data, { recursive: true });
 const port = 9338;
-const app = spawn(path.join(root, 'src-tauri', 'target', 'debug', 'oluza-shell.exe'), [], {
-  cwd: root,
-  windowsHide: true,
-  stdio: 'ignore',
-  env: {
-    ...process.env,
-    APPDATA: data,
-    OLUZA_SHELL_TEST_DATA_DIR: data,
-    // English, so the accessible names the checks use stay the same.
-    OLUZA_SHELL_LANG: 'en',
-    WEBVIEW2_USER_DATA_FOLDER: path.join(out, 'webview'),
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+const app = spawn(
+  path.join(root, 'src-tauri', 'target', 'debug', 'oluza-shell.exe'),
+  [],
+  {
+    cwd: root,
+    windowsHide: true,
+    stdio: 'ignore',
+    env: {
+      ...process.env,
+      APPDATA: data,
+      OLUZA_SHELL_TEST_DATA_DIR: data,
+      // English, so the accessible names the checks use stay the same.
+      OLUZA_SHELL_LANG: 'en',
+      WEBVIEW2_USER_DATA_FOLDER: path.join(out, 'webview'),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+    },
   },
-});
+);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let browser;
 try {
   for (let i = 0; i < 200; i++) {
-    try { if ((await fetch(`http://127.0.0.1:${port}/json/version`)).ok) break; } catch {}
+    try {
+      if ((await fetch(`http://127.0.0.1:${port}/json/version`)).ok) break;
+    } catch {}
     await sleep(150);
   }
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   let page;
   for (let i = 0; i < 100 && !page; i++) {
-    page = browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes('1420') || p.url().includes('tauri.localhost'));
+    page = browser
+      .contexts()
+      .flatMap((c) => c.pages())
+      .find(
+        (p) => p.url().includes('1420') || p.url().includes('tauri.localhost'),
+      );
     await sleep(150);
   }
-  await page.getByRole('tab', { name: /PowerShell/ }).first().waitFor();
+  await page
+    .getByRole('tab', { name: /PowerShell/ })
+    .first()
+    .waitFor();
   await page.waitForSelector('.xterm-screen');
-  const shot = async (name) => { await sleep(500); await page.screenshot({ path: path.join(out, `${name}${suffix}.png`) }); };
-  const menu = () => page.getByRole('button', { name: 'New session menu', exact: true });
+  const shot = async (name) => {
+    await sleep(500);
+    await page.screenshot({ path: path.join(out, `${name}${suffix}.png`) });
+  };
+  const menu = () =>
+    page.getByRole('button', { name: 'New session menu', exact: true });
 
-  await page.locator('.terminal-slot:not(.slot-hidden) .xterm-helper-textarea').focus();
+  await page
+    .locator('.terminal-slot:not(.slot-hidden) .xterm-helper-textarea')
+    .focus();
   await page.keyboard.type('Write-Output "Hello from OLUZA Shell"; Get-Date');
   await page.keyboard.press('Enter');
   await shot('terminal');
 
   await menu().click();
   await shot('new-session-menu');
-  await page.getByRole('button', { name: /Command Prompt Windows command processor/ }).click();
+  await page
+    .getByRole('button', { name: /Command Prompt Windows command processor/ })
+    .click();
   await page.getByRole('button', { name: 'Split 2', exact: true }).click();
-  await page.getByRole('button', { name: 'Create session', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Create session', exact: true })
+    .click();
   await page.getByRole('tab', { name: /Command Prompt/ }).waitFor();
   await sleep(800);
   await shot('split-layout');
@@ -75,16 +101,25 @@ try {
   await shot('palette');
   await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: 'Add project', exact: true }).first().click();
+  await page
+    .getByRole('button', { name: 'Add project', exact: true })
+    .first()
+    .click();
   await page.getByLabel('Project name').fill('Environment demo');
   await page.getByLabel('Launch command').fill('npm run dev');
-  for (const [name, value, secret] of [['NODE_ENV', 'development', false], ['API_TOKEN', 'not-a-real-secret', true]]) {
+  for (const [name, value, secret] of [
+    ['NODE_ENV', 'development', false],
+    ['API_TOKEN', 'not-a-real-secret', true],
+  ]) {
     await page.getByRole('button', { name: 'Add variable' }).click();
     await page.getByLabel('Variable name').last().fill(name);
-    if (secret) await page.getByRole('switch', { name: `Secret ${name}` }).click();
+    if (secret)
+      await page.getByRole('switch', { name: `Secret ${name}` }).click();
     await page.getByLabel(`Value of ${name}`).fill(value);
   }
-  await page.getByRole('group', { name: 'Environment' }).scrollIntoViewIfNeeded();
+  await page
+    .getByRole('group', { name: 'Environment' })
+    .scrollIntoViewIfNeeded();
   await shot('project-environment');
   await page.getByRole('group', { name: 'Alerts' }).scrollIntoViewIfNeeded();
   await shot('project-alerts');
@@ -118,7 +153,9 @@ try {
   await sleep(12000);
   await shot('project-running');
 
-  await page.getByRole('button', { name: 'Settings & Security', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Settings & Security', exact: true })
+    .click();
   await shot('settings');
   await page.setViewportSize({ width: 860, height: 600 });
   await shot('min-size-settings');

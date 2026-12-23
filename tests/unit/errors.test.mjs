@@ -53,7 +53,10 @@ test('a known code shows its localized text; the English message is the fallback
   const localize = (code) => `localized ${code}`;
   assert.equal(errorMessage(error, localize), 'localized must_stop_first');
   // No text for the code: the back end's message.
-  assert.equal(errorMessage(error, () => undefined), 'Stop the project first.');
+  assert.equal(
+    errorMessage(error, () => undefined),
+    'Stop the project first.',
+  );
   // A code this frontend doesn't know keeps the back end's message.
   const unknown = { code: 'from_the_future', message: 'Something new.' };
   assert.equal(errorMessage(unknown, localize), 'Something new.');

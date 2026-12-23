@@ -6,14 +6,7 @@
 import type { ImportedHost } from './types';
 
 export type HostField =
-  | 'name'
-  | 'host'
-  | 'port'
-  | 'user'
-  | 'identity'
-  | 'jump'
-  | 'tmux'
-  | 'forwards';
+  'name' | 'host' | 'port' | 'user' | 'identity' | 'jump' | 'tmux' | 'forwards';
 
 /** A tmux session name, as ssh.rs allows it. */
 export const validTmux = (name: string) =>
