@@ -4,7 +4,8 @@ use crate::remote::{
     devices::{Device, Devices},
     pairing::{Outcome, Pairing, Refused},
     protocol::{
-        transcript, Body, Health, LogInfo, Message, ProjectState, Tier, WireCode, PRE_AUTH_MAX,
+        transcript, Body, Event, Health, LogInfo, Message, ProjectState, Tier, WireCode,
+        PRE_AUTH_MAX,
     },
     session::{PairOutcome, ProjectAction},
 };
@@ -62,6 +63,12 @@ impl Host for App {
     }
     fn snapshot_version(&self) -> u64 {
         self.version.load(Ordering::SeqCst)
+    }
+    fn last_alert(&self) -> u64 {
+        0
+    }
+    fn alerts_since(&self, _: u64) -> Vec<(u64, Event)> {
+        vec![]
     }
     fn output_start(&self, session_id: &str, _: usize) -> Option<u64> {
         (session_id == "s1").then_some(0)

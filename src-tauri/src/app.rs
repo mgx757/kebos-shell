@@ -1214,6 +1214,11 @@ impl AlertsHost for AlertHost {
         let Some(state) = self.0.upgrade() else {
             return;
         };
+        // The runs of an app started as administrator aren't the phone's business.
+        if !security::is_elevated() {
+            let text = format!("{}. {}", alert.title, alert.body);
+            state.phone.alert(&alert.project_id, &text);
+        }
         if let Some(send) = state.notifier.get() {
             send(alert);
         }

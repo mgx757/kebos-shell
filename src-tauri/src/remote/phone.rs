@@ -8,13 +8,13 @@ use super::{
     identity::Identity,
     listener::{serve, Limits},
     pairing::{Outcome, Pairing, Refused, Request},
-    protocol::{Body, LogInfo, ProjectState, Tier, WireCode},
+    protocol::{Body, Event, LogInfo, ProjectState, Tier, WireCode},
     session::{Host, PairOutcome, ProjectAction},
 };
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     io,
     net::{IpAddr, TcpListener as StdListener, UdpSocket},
     path::{Path, PathBuf},
@@ -40,6 +40,11 @@ pub enum Activity<'a> {
 /// A phone that connects again within this many seconds of the last notice isn't
 /// announced again: iOS closes the connection each time the app is left.
 const ANNOUNCE_AGAIN: u64 = 10 * 60;
+
+/// Alerts kept for the connected phones. Each is read within a second.
+const MAX_ALERTS: usize = 32;
+/// The longest text of an alert, in characters (the protocol's limit).
+const ALERT_CHARS: usize = 200;
 
 /// What the app knows that a phone may be shown.
 pub trait Snapshots: Send + Sync {
@@ -120,6 +125,8 @@ struct State {
     snapshots: Arc<dyn Snapshots>,
     /// When each phone's connection was last announced, in Unix seconds.
     announced: Mutex<HashMap<String, u64>>,
+    /// The newest alerts, oldest first, numbered from 1.
+    alerts: Mutex<VecDeque<(u64, Event)>>,
 }
 
 impl State {
@@ -207,6 +214,19 @@ impl Host for Link {
 
     fn snapshot_version(&self) -> u64 {
         self.0.snapshots.version()
+    }
+
+    fn last_alert(&self) -> u64 {
+        self.0.alerts.lock().back().map_or(0, |(number, _)| *number)
+    }
+
+    fn alerts_since(&self, after: u64) -> Vec<(u64, Event)> {
+        let alerts = self.0.alerts.lock();
+        alerts
+            .iter()
+            .filter(|(number, _)| *number > after)
+            .cloned()
+            .collect()
     }
 
     fn output_start(&self, session_id: &str, backlog: usize) -> Option<u64> {
@@ -388,6 +408,7 @@ impl Phone {
                 pairing: Mutex::new(Pairing::default()),
                 snapshots,
                 announced: Mutex::new(HashMap::new()),
+                alerts: Mutex::new(VecDeque::new()),
             }),
             seal,
             handle,
@@ -663,6 +684,25 @@ impl Phone {
             .save_devices()
             .map_err(|_| "The phone list could not be saved.".to_string())?;
         Ok(true)
+    }
+
+    /// Sends an alert about a project to the phones that are connected now.
+    pub fn alert(&self, project_id: &str, text: &str) {
+        let message = text
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(ALERT_CHARS)
+            .collect();
+        let mut alerts = self.state.alerts.lock();
+        let number = alerts.back().map_or(1, |(last, _)| last + 1);
+        if alerts.len() >= MAX_ALERTS {
+            alerts.pop_front();
+        }
+        let event = Event::Alert {
+            project_id: Some(project_id.to_owned()),
+            message,
+        };
+        alerts.push_back((number, event));
     }
 
     /// Forgets a phone; its connection ends within a second. Whether it was there.

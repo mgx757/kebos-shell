@@ -483,3 +483,51 @@ async fn a_connection_is_announced_again_after_ten_minutes() {
     assert!(!phone.state.connection_due(ID, 1000 + ANNOUNCE_AGAIN - 1));
     assert!(phone.state.connection_due(ID, 1000 + ANNOUNCE_AGAIN));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_alert_reaches_a_connected_phone() {
+    let phone = phone_in(&folder());
+    let port = free_port();
+    phone
+        .state
+        .devices
+        .lock()
+        .add(ID, "iPhone", &public(&key()), 1)
+        .unwrap();
+    phone.alert("p1", "from before it connected");
+    phone.set_enabled(true, port).unwrap();
+    let pin = pin_of(&phone);
+    let mut stream = connect(address(port), pin).await.unwrap();
+    log_in(&mut stream, pin, &key()).await;
+    phone.alert("p1", "api stopped unexpectedly");
+    assert_eq!(
+        receive(&mut stream).await.unwrap().body,
+        Body::Event {
+            event: Event::Alert {
+                project_id: Some("p1".into()),
+                message: "api stopped unexpectedly".into(),
+            }
+        }
+    );
+}
+
+#[tokio::test]
+async fn only_the_newest_alerts_are_kept_and_each_fits_the_protocol() {
+    let phone = phone_in(&folder());
+    let link = Link(phone.state.clone());
+    assert_eq!(link.last_alert(), 0);
+    for _ in 0..MAX_ALERTS + 5 {
+        phone.alert("p1", &format!("line\n{}", "x".repeat(300)));
+    }
+    let newest = MAX_ALERTS as u64 + 5;
+    assert_eq!(link.last_alert(), newest);
+    let kept = link.alerts_since(0);
+    assert_eq!(kept.len(), MAX_ALERTS);
+    assert_eq!(kept[0].0, 6);
+    assert!(link.alerts_since(newest).is_empty());
+    let Event::Alert { message, .. } = &kept[0].1 else {
+        panic!("not an alert");
+    };
+    assert_eq!(message.chars().count(), ALERT_CHARS);
+    assert!(message.starts_with("linexxx"));
+}
