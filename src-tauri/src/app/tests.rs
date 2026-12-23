@@ -727,6 +727,7 @@ fn a_project_session_cannot_be_renamed() {
 }
 
 mod commands;
+mod run_line;
 mod stacks;
 
 /// A stand-in for `ssh.exe` that prints its arguments and a failure, then exits 255.

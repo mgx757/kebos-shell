@@ -2734,7 +2734,7 @@ dependencies = [
 
 [[package]]
 name = "oluza-shell"
-version = "1.11.0"
+version = "1.14.0"
 dependencies = [
  "base64 0.23.1",
  "p256",

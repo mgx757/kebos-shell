@@ -12,6 +12,7 @@ use crate::{
     },
     ports,
     restart::{Host, Policy, Supervisor},
+    saved_commands::CommandStore,
     scrollback::{self, Candidate, ScrollbackStore},
     secrets, security,
     session_layout::{self as layouts, Arrangement, LayoutFile, RestoredLayout, SavedLayout},
@@ -34,6 +35,9 @@ pub struct AppState {
     store: Mutex<ProjectStore>,
     settings: Mutex<SettingsStore>,
     hosts: Mutex<HostStore>,
+    commands: Mutex<CommandStore>,
+    /// The tabs that projects' lines ran in.
+    line_tabs: run_line::LineTabs,
     layout: Arc<LayoutFile>,
     /// Ordinary tabs' output, kept across a restart.
     scrollback: ScrollbackStore,
@@ -140,6 +144,8 @@ impl AppState {
             store: Mutex::new(store),
             settings: Mutex::new(settings),
             hosts: Mutex::new(HostStore::open(data.join("hosts.json"))),
+            commands: Mutex::new(CommandStore::open(data.join("commands.json"))),
+            line_tabs: run_line::LineTabs::default(),
             scrollback: ScrollbackStore::new(data.join("scrollback"), keep_output),
             restored: AtomicBool::new(false),
             layout,
@@ -1052,6 +1058,14 @@ impl AppState {
             secrets::delete(id, &name);
         }
         self.project_locks.lock().remove(id);
+        // Kept as commands of no project, so nothing the user wrote is lost.
+        if let Err(error) = self.commands.lock().release_project(id) {
+            tracing::warn!(
+                project = id,
+                code = error.code.as_str(),
+                "saved commands not updated"
+            );
+        }
         for session in sessions {
             let _ = self.engine.close(&session.id);
         }
@@ -1270,6 +1284,7 @@ pub mod board;
 #[cfg(windows)]
 mod mcp_source;
 mod phone_source;
+pub mod run_line;
 mod smarts;
 pub use smarts::FileLink;
 mod stacks;

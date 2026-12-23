@@ -43,6 +43,7 @@ mod proptest_support;
 // Public so the protocol, which nothing uses until the listener exists, isn't dead code.
 pub mod remote;
 mod restart;
+mod saved_commands;
 mod scrollback;
 mod secrets;
 mod security;
@@ -397,6 +398,57 @@ async fn rename_session(
 #[tauri::command]
 fn update_session_layout(state: AppHandleState<'_>, layout: session_layout::Arrangement) {
     state.update_session_layout(layout);
+}
+
+#[tauri::command]
+fn list_saved_commands(state: AppHandleState<'_>) -> AppResult<Vec<saved_commands::SavedCommand>> {
+    error::reported("list_saved_commands", state.list_saved_commands())
+}
+
+#[tauri::command]
+async fn save_command(
+    state: AppHandleState<'_>,
+    command: saved_commands::SavedCommand,
+) -> AppResult<Vec<saved_commands::SavedCommand>> {
+    blocking("save_command", state, move |s| s.save_command(command)).await
+}
+
+#[tauri::command]
+async fn remove_saved_command(
+    state: AppHandleState<'_>,
+    id: String,
+) -> AppResult<Vec<saved_commands::SavedCommand>> {
+    blocking("remove_saved_command", state, move |s| {
+        s.remove_saved_command(&id)
+    })
+    .await
+}
+
+/// Runs a line at the empty prompt of a session; false when it has none.
+#[tauri::command]
+async fn run_line_here(
+    state: AppHandleState<'_>,
+    session: String,
+    line: String,
+) -> AppResult<bool> {
+    blocking("run_line_here", state, move |s| {
+        s.run_line_here(&session, &line)
+    })
+    .await
+}
+
+/// Runs a line in a tab of its own.
+#[tauri::command]
+async fn run_line_in_tab(
+    state: AppHandleState<'_>,
+    target: app::run_line::LineTarget,
+    name: String,
+    line: String,
+) -> AppResult<SessionInfo> {
+    blocking("run_line_in_tab", state, move |s| {
+        s.run_line_in_tab(&target, &name, &line)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1323,6 +1375,11 @@ pub fn run() {
             restore_sessions,
             clear_saved_output,
             save_output,
+            list_saved_commands,
+            save_command,
+            remove_saved_command,
+            run_line_here,
+            run_line_in_tab,
             list_hosts,
             add_host,
             update_host,

@@ -24,6 +24,7 @@ import type {
   HostCheck,
   HostInput,
   ImportedHost,
+  SavedCommand,
   StopPlan,
 } from './types';
 import { playChime } from './chime';
@@ -35,6 +36,8 @@ import {
   noticeText,
 } from './types';
 import { setLanguage, t } from './i18n';
+import { fillCommand, placeholders } from './savedCommands';
+import { terminalOf } from './terminalRegistry';
 import {
   clampGroup,
   closeTab,
@@ -103,6 +106,13 @@ interface WorkspaceState {
   /** Sessions whose program asked for approval: the "!" mark and its text. */
   attention: Record<string, string>;
   hosts: Host[];
+  savedCommands: SavedCommand[];
+  /** Why `commands.json` could not be read; nothing can be saved then. */
+  commandsError: string | null;
+  /** The command being added or edited, wherever the form was opened from. */
+  commandForm: SavedCommand | null;
+  /** A command that waits for the values of its placeholders. */
+  commandValues: SavedCommand | null;
   /** The last error line of each SSH session that dropped (`session-disconnected`). */
   disconnects: Record<string, string>;
   /** `ssh.exe` was not found the last time a connection was tried. */
@@ -242,6 +252,10 @@ let state: WorkspaceState = {
   finishedUnseen: {},
   attention: {},
   hosts: [],
+  savedCommands: [],
+  commandsError: null,
+  commandForm: null,
+  commandValues: null,
   disconnects: {},
   sshMissing: false,
   hostCheck: null,
@@ -565,6 +579,7 @@ export const workspace = {
           null,
         ],
       });
+      void workspace.loadCommands();
       if (data.info.storageError)
         workspace.notify(data.info.storageError, true);
       else if (data.info.settingsError)
@@ -722,6 +737,124 @@ export const workspace = {
     } finally {
       update({ creating: false });
     }
+  },
+  async loadCommands() {
+    try {
+      update({
+        savedCommands: await api.listSavedCommands(),
+        commandsError: null,
+      });
+    } catch (error) {
+      update({ commandsError: message(error) });
+    }
+  },
+  /** Opens the form for a new command, or for a saved one. */
+  editCommand(command: Partial<SavedCommand> = {}) {
+    update({ commandForm: { id: '', name: '', command: '', ...command } });
+  },
+  closeCommandForm() {
+    update({ commandForm: null });
+  },
+  async saveCommand(command: SavedCommand) {
+    update({ savedCommands: await api.saveCommand(command) });
+    workspace.notify(t('commands.saved', { name: command.name.trim() }));
+  },
+  async removeCommand(id: string) {
+    update({ savedCommands: await api.removeSavedCommand(id) });
+    workspace.notify(t('commands.removed'));
+  },
+  /** Runs a saved command, after asking for its placeholders' values. */
+  runCommand(command: SavedCommand) {
+    if (placeholders(command.command).length)
+      update({ commandValues: command });
+    else void workspace.runCommandWith(command, {});
+  },
+  closeCommandValues() {
+    update({ commandValues: null });
+  },
+  /** False when it did not run; the reason has been shown. */
+  async runCommandWith(
+    command: SavedCommand,
+    values: Readonly<Record<string, string>>,
+  ): Promise<boolean> {
+    return workspace.runLine(
+      command.projectId ?? null,
+      command.name,
+      fillCommand(command.command, values),
+    );
+  },
+  /**
+   * Runs one line for the user. A project's line gets a tab in the project's
+   * folder. Any other runs in the tab in view if its shell waits at an empty
+   * prompt; an SSH tab, whose prompt can't be seen from here, gets the line
+   * typed and not entered; otherwise a tab opens beside it.
+   */
+  async runLine(
+    projectId: string | null,
+    name: string,
+    line: string,
+  ): Promise<boolean> {
+    // A second press while the first is on its way would run it twice.
+    if (state.creating) return false;
+    update({ creating: true });
+    const id = state.panes[state.focusedPane] ?? null;
+    const active = state.sessions.find(
+      (s) => s.id === id && !s.projectId && s.status === 'running',
+    );
+    try {
+      if (!projectId && active) {
+        if (active.shell.startsWith('ssh:')) {
+          const term = terminalOf(active.id);
+          if (!term || term.buffer.active.type !== 'normal') {
+            workspace.notify(t('commands.sshBusy'), true);
+            return false;
+          }
+          workspace.selectSession(active.id);
+          term.paste(line);
+          workspace.notify(t('commands.typed'));
+          setTimeout(() => term.focus(), 60);
+          return true;
+        }
+        if (await api.runLineHere(active.id, line)) {
+          workspace.selectSession(active.id);
+          setTimeout(() => terminalOf(active.id)?.focus(), 60);
+          return true;
+        }
+      }
+      const session = await api.runLineInTab(
+        { projectId, beside: active?.id ?? null },
+        name,
+        line,
+      );
+      workspace.showSession(session);
+      return true;
+    } catch (error) {
+      workspace.notify(message(error), true);
+      return false;
+    } finally {
+      update({ creating: false });
+    }
+  },
+  /** Shows a session the back end opened as a tab, or one that is a tab. */
+  showSession(session: Session) {
+    if (state.sessions.some((s) => s.id === session.id)) {
+      workspace.selectSession(session.id);
+      return;
+    }
+    const free = state.panes.slice(0, state.layout).findIndex((id) => !id);
+    const { group } = placeNew(
+      tabIds(state.sessions).length,
+      state.group,
+      state.layout,
+    );
+    upsertSession(session);
+    if (state.layout > 1)
+      update({
+        ...arranged(state.sessions, state.layout, session.id, group),
+        page: 'terminal',
+      });
+    else
+      workspace.selectSession(session.id, free >= 0 ? free : state.focusedPane);
   },
   /** Opens a new SSH tab for a host. A host whose key isn't known yet, or
    * has changed, is shown first (HostKeyDialog); one that can't be checked
@@ -976,6 +1109,10 @@ export const workspace = {
         members: stack.members.filter((m) => m.projectId !== id),
       })),
       sessions: state.sessions.filter((s) => s.projectId !== id),
+      // Its saved commands stay, as commands of no project.
+      savedCommands: state.savedCommands.map((c) =>
+        c.projectId === id ? { ...c, projectId: undefined } : c,
+      ),
     });
     workspace.notify(t('projects.removed'));
   },

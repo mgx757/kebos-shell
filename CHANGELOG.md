@@ -2,6 +2,34 @@
 
 Built from the verification records in `docs/`. Newest first.
 
+## 1.14.0
+
+Save the commands you type every day, and run them by name.
+
+- **Saved commands.** A new **Commands** item in the side rail keeps commands with a name. Run one there, or type its name in the command palette. **Save this command…**, beside a command you have just run, saves it too.
+- **Values to fill in.** Write `{port}` in a command and the app asks for it each time; `{port=3000}` suggests a value. You see the full line before it runs. `{{port}}` keeps plain braces.
+- **For one project, or for any folder.** A project's command runs in a tab in its folder, with its shell and variables, and uses the same tab again when that one is free. Secret variables are not passed. Any other command runs in the tab in view, or in a new tab when that one is busy.
+- **SSH tabs.** The command is typed and you press Enter yourself, because the app can't see whether the server is ready for it.
+- **Storage.** Commands are saved as plain text on your PC in `commands.json`, so keep passwords out of them. When you remove a project, its commands stay under **Any folder**.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.14.0
+
+احفظ الأوامر التي تكتبها كل يوم، وشغّلها بأسمائها.
+
+- **الأوامر المحفوظة.** عنصر جديد باسم **الأوامر** في الشريط الجانبي يحفظ الأوامر بأسماء. شغّل الأمر من هناك، أو اكتب اسمه في لوحة الأوامر. ويحفظ زر **حفظ هذا الأمر…** بجانب أي أمر شغّلته للتو ذلك الأمر أيضًا.
+- **قيم تملؤها.** اكتب `{port}` في الأمر فيسألك التطبيق عن قيمته كل مرة، واكتب `{port=3000}` لاقتراح قيمة. وترى السطر كاملًا قبل تنفيذه. أما `{{port}}` فيبقي الأقواس العادية.
+- **لمشروع واحد أو لأي مجلد.** يعمل أمر المشروع في تبويب داخل مجلده وبصدفته ومتغيراته، ويستخدم التبويب نفسه مرة أخرى إن كان فارغًا. ولا تُمرَّر المتغيرات السرية. ويعمل أي أمر آخر في التبويب المعروض، أو في تبويب جديد إن كان مشغولًا.
+- **تبويبات SSH.** يُكتب الأمر وتضغط Enter بنفسك، لأن التطبيق لا يرى هل الخادم جاهز له.
+- **الحفظ.** تُحفظ الأوامر نصًا عاديًا على جهازك في `commands.json`، فلا تضع فيها كلمات مرور. وعند إزالة مشروع تبقى أوامره تحت **أي مجلد**.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
 ## 1.11.0
 
 An Agents page: give Claude Code or Codex several tasks at once, each in its own copy of the code, and merge only what you have reviewed.

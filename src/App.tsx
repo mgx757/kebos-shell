@@ -9,6 +9,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   BotMessageSquare,
   AlertCircle,
+  Bookmark,
   CheckCircle2,
   ChevronDown,
   CircleQuestionMark,
@@ -36,6 +37,8 @@ import ProjectsPage from './components/ProjectsPage';
 import AboutPage from './components/AboutPage';
 import HealthPage from './components/HealthPage';
 import SessionsPage from './components/SessionsPage';
+import CommandsPage from './components/CommandsPage';
+import CommandDialogs from './components/CommandDialogs';
 import HostsPage from './components/HostsPage';
 import SplitDividers from './components/SplitDividers';
 import TabBar from './components/TabBar';
@@ -246,6 +249,7 @@ export default function App() {
     { page: 'sessions', label: t('rail.sessions'), icon: Rows3 },
     { page: 'hosts', label: t('rail.hosts'), icon: Server },
     { page: 'projects', label: t('rail.projects'), icon: FolderKanban },
+    { page: 'commands', label: t('rail.commands'), icon: Bookmark },
     { page: 'agents', label: t('rail.agents'), icon: BotMessageSquare },
   ];
   return (
@@ -586,6 +590,7 @@ export default function App() {
               ) : null}
               {state.page === 'projects' ? <ProjectsPage /> : null}
               {state.page === 'hosts' ? <HostsPage /> : null}
+              {state.page === 'commands' ? <CommandsPage /> : null}
               {state.page === 'agents' ? <AgentsPage /> : null}
               {state.page === 'health' ? <HealthPage /> : null}
               {state.page === 'settings' ? <SettingsPage /> : null}
@@ -696,6 +701,7 @@ export default function App() {
           </IconButton>
         </div>
       ) : null}
+      <CommandDialogs />
       <StopPortDialog />
       <FreePortDialog />
       <McpApproval />

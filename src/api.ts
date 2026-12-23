@@ -50,6 +50,8 @@ import type {
   PhoneStatus,
   McpPrompt,
   BoardTask,
+  SavedCommand,
+  LineTarget,
   NewAgentTask,
   TaskPreparation,
   TaskReview,
@@ -97,6 +99,15 @@ export const api = {
       permission,
       directory: null,
     }),
+  listSavedCommands: () => call<SavedCommand[]>('list_saved_commands'),
+  saveCommand: (command: SavedCommand) =>
+    call<SavedCommand[]>('save_command', { command }),
+  removeSavedCommand: (id: string) =>
+    call<SavedCommand[]>('remove_saved_command', { id }),
+  runLineHere: (session: string, line: string) =>
+    call<boolean>('run_line_here', { session, line }),
+  runLineInTab: (target: LineTarget, name: string, line: string) =>
+    call<Session>('run_line_in_tab', { target, name, line }),
   listHosts: () => call<Host[]>('list_hosts'),
   addHost: (host: HostInput) => call<Host[]>('add_host', { host }),
   updateHost: (host: Host) => call<Host[]>('update_host', { host }),

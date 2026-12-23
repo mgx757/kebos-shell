@@ -24,6 +24,9 @@ interface Command {
   /** The command's shortcut, as it is bound now. */
   keys?: string;
 
+  /** Searched and shown on hover, such as a saved command's line. */
+  detail?: string;
+
   run: () => void;
 }
 
@@ -46,6 +49,7 @@ function useCommands(): Command[] {
     settings,
     layout,
     hosts,
+    savedCommands,
   } = useWorkspace();
   const language = useLanguage();
   return useMemo(() => {
@@ -84,6 +88,22 @@ function useCommands(): Command[] {
         group: t('palette.groups.session'),
         run: () => void workspace.connectHost(host.id),
       });
+    for (const saved of savedCommands)
+      commands.push({
+        id: `saved-${saved.id}`,
+        label: saved.name,
+        detail: saved.command,
+        group:
+          projects.find((p) => p.id === saved.projectId)?.name ??
+          t('palette.groups.saved'),
+        run: () => workspace.runCommand(saved),
+      });
+    commands.push({
+      id: 'add-command',
+      label: t('palette.addCommand'),
+      group: t('palette.groups.saved'),
+      run: () => workspace.editCommand(),
+    });
     commands.push({
       id: 'manage-hosts',
       label: t('palette.manageHosts'),
@@ -282,6 +302,8 @@ function useCommands(): Command[] {
     focusedPane,
     settings,
     layout,
+    hosts,
+    savedCommands,
     language,
   ]);
 }
@@ -289,7 +311,8 @@ function useCommands(): Command[] {
 /** Every word typed has to appear in the command, in any order. */
 
 function matches(command: Command, query: string) {
-  const text = `${command.label} ${command.group}`.toLowerCase();
+  const text =
+    `${command.label} ${command.group} ${command.detail ?? ''}`.toLowerCase();
 
   return query
 
@@ -399,7 +422,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
 
             onClick={() => run(command)}
           >
-            <span>{command.label}</span>
+            <span title={command.detail}>{command.label}</span>
 
             {command.keys ? <Kbd>{command.keys}</Kbd> : null}
 

@@ -22,6 +22,7 @@ export type Page =
   | 'sessions'
   | 'hosts'
   | 'projects'
+  | 'commands'
   | 'agents'
   | 'health'
   | 'settings'
@@ -626,6 +627,21 @@ export const keptRunning = (session: Session) =>
 export const hostIdOf = (shell: Shell) => shell.slice('ssh:'.length);
 
 /** A saved SSH host (`Host` in src-tauri/src/ssh.rs). */
+/** A command saved to run again (`commands.json`). */
+export interface SavedCommand {
+  /** Empty for one that is being added. */
+  id: string;
+  name: string;
+  command: string;
+  /** The project it runs in; none for one that runs anywhere. */
+  projectId?: string;
+}
+/** Where a new tab for a line opens (`LineTarget` in the back end). */
+export interface LineTarget {
+  projectId: string | null;
+  /** The session whose shell and folder it takes. */
+  beside: string | null;
+}
 export interface Host {
   id: string;
   name: string;
