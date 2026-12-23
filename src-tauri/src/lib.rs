@@ -23,7 +23,6 @@ mod git_checkpoints;
 mod git_info;
 mod gpu;
 mod health;
-#[cfg(windows)]
 mod history;
 mod i18n;
 mod links;
