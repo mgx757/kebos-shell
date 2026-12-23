@@ -384,6 +384,36 @@ async fn a_wrong_signature_is_refused_and_three_of_them_block_the_address() {
 }
 
 #[tokio::test]
+async fn attempts_dropped_before_tls_finishes_do_not_block_a_phone() {
+    let running = start(known_device(), Pairing::default(), Limits::default()).await;
+    for _ in 0..5 {
+        drop(TcpStream::connect(running.address).await.unwrap());
+        // Each is handled before the next, so none waits for a free place.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let mut stream = connect(running.address, running.pin).await.unwrap();
+    let replies = log_in(&mut stream, running.pin, &key()).await;
+    assert!(matches!(replies[0].body, Body::Ready { .. }));
+}
+
+#[tokio::test]
+async fn a_login_clears_the_failures_before_it() {
+    let running = start(known_device(), Pairing::default(), Limits::default()).await;
+    let wrong = SigningKey::from_slice(&[6; 32]).unwrap();
+    // Four failures in all, but never three without a login between them.
+    for _ in 0..2 {
+        for _ in 0..2 {
+            let mut stream = connect(running.address, running.pin).await.unwrap();
+            log_in(&mut stream, running.pin, &wrong).await;
+            assert!(is_closed(&mut stream).await);
+        }
+        let mut stream = connect(running.address, running.pin).await.unwrap();
+        let replies = log_in(&mut stream, running.pin, &key()).await;
+        assert!(matches!(replies[0].body, Body::Ready { .. }));
+    }
+}
+
+#[tokio::test]
 async fn a_new_phone_gets_a_code_waits_and_is_told_when_the_user_allows_it() {
     let mut pairing = Pairing::default();
     pairing.open(0, TOKEN.into());
