@@ -852,6 +852,9 @@ export const en = {
       actions: 'Let {name} start and stop projects',
       actionsNote:
         'Lets this phone start, stop and restart your projects and read their run logs. Each one needs a fresh Face ID on the phone. It cannot add, edit or remove a project, and it cannot run a command. A log can hold anything a program printed.',
+      approvals: 'Let {name} answer AI agents',
+      approvalsNote:
+        'Shows this phone what an agent asks to do through MCP, with the exact command and its folder, and lets it allow the request once or deny it. Each answer needs a fresh Face ID. An allowed command runs as you. Allowing for 10 minutes or always stays on this PC, and so does a request that holds a secret value the app knows.',
       viewTerminal: 'Show terminals on {name}',
       viewTerminalNote:
         'Lets this phone watch the output of your own sessions, read-only. Administrator and SSH sessions are never shown. Terminal output can hold secrets.',

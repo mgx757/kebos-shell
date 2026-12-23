@@ -19,6 +19,8 @@ pub const MAX_FRAME: usize = 1024 * 1024;
 pub const MAX_COUNTER: u64 = (1 << 53) - 1;
 /// What one `input.write` may carry.
 pub const MAX_INPUT: usize = 64 * 1024;
+/// The longest `detail` of an `approval`, in characters.
+pub const MAX_DETAIL: usize = 8192;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum FrameError {
@@ -54,6 +56,8 @@ pub enum Tier {
     Terminal,
     TerminalWrite,
     TerminalCreate,
+    /// Kept in the device's record only: `ready` says it in `approvals`.
+    Approvals,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,6 +136,56 @@ pub enum Event {
     },
 }
 
+/// What an agent asks to do, in full: the phone shows every field and signs
+/// every field but `seconds`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Approval {
+    pub approval_id: String,
+    /// The tab the agent runs in; `null` when it runs outside the app.
+    pub tab: Option<String>,
+    pub tool: String,
+    pub target: String,
+    /// The folder a command runs in, when it is a local one.
+    pub folder: Option<String>,
+    /// The exact command, or what the action does. Lines end with `\n`.
+    pub detail: String,
+    /// Whole seconds left to answer.
+    pub seconds: u32,
+}
+
+impl Approval {
+    /// Whether a phone can show all of it as it is. Nothing is ever cut or
+    /// changed: a request that doesn't fit is answered on the PC only.
+    pub fn within_limits(&self) -> bool {
+        ident(&self.approval_id)
+            && self.tab.as_deref().is_none_or(|t| text_ok(t, 128))
+            && ident(&self.tool)
+            && text_ok(&self.target, 1024)
+            && self.folder.as_deref().is_none_or(|f| text_ok(f, 1024))
+            && !self.detail.is_empty()
+            && self.detail.chars().count() <= MAX_DETAIL
+            && self.detail.chars().all(|c| c == '\n' || !c.is_control())
+            && (1..=600).contains(&self.seconds)
+    }
+
+    /// The signed parameters, in order.
+    pub fn parameters(&self) -> [&str; 6] {
+        [
+            &self.approval_id,
+            self.tab.as_deref().unwrap_or_default(),
+            &self.tool,
+            &self.target,
+            self.folder.as_deref().unwrap_or_default(),
+            &self.detail,
+        ]
+    }
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
 /// Bytes that travel as standard base64 with padding.
 mod b64 {
     use super::STANDARD;
@@ -174,7 +228,14 @@ pub enum Body {
         signature: Vec<u8>,
     },
     #[serde(rename = "ready", rename_all = "camelCase")]
-    Ready { device_id: String, tiers: Vec<Tier> },
+    Ready {
+        device_id: String,
+        tiers: Vec<Tier>,
+        /// The device holds [`Tier::Approvals`]. Its own field, because an
+        /// iShell from before it refuses a tier it doesn't know.
+        #[serde(default, skip_serializing_if = "is_false")]
+        approvals: bool,
+    },
     #[serde(rename = "pair", rename_all = "camelCase")]
     Pair {
         token: String,
@@ -291,6 +352,24 @@ pub enum Body {
     SessionCreated { session_id: String },
     #[serde(rename = "session.close", rename_all = "camelCase")]
     SessionClose { session_id: String },
+    #[serde(rename = "approval")]
+    Approval(Approval),
+    #[serde(rename = "approval.allow", rename_all = "camelCase")]
+    ApprovalAllow {
+        approval_id: String,
+        counter: u64,
+        #[serde(with = "b64")]
+        signature: Vec<u8>,
+    },
+    #[serde(rename = "approval.deny", rename_all = "camelCase")]
+    ApprovalDeny {
+        approval_id: String,
+        counter: u64,
+        #[serde(with = "b64")]
+        signature: Vec<u8>,
+    },
+    #[serde(rename = "approval.closed", rename_all = "camelCase")]
+    ApprovalClosed { approval_id: String },
     #[serde(rename = "ping")]
     Ping {},
     #[serde(rename = "pong")]
@@ -300,7 +379,7 @@ pub enum Body {
 }
 
 /// The `type` of every body, to tell an unknown type from a damaged message.
-const TYPES: [&str; 30] = [
+const TYPES: [&str; 34] = [
     "hello",
     "challenge",
     "auth",
@@ -328,6 +407,10 @@ const TYPES: [&str; 30] = [
     "session.create",
     "session.created",
     "session.close",
+    "approval",
+    "approval.allow",
+    "approval.deny",
+    "approval.closed",
     "ping",
     "pong",
     "error",
@@ -422,9 +505,9 @@ impl Body {
                 device_id,
                 signature,
             } => device_id_bytes(device_id).is_some() && signature.len() == 64,
-            Body::Ready { device_id, tiers } => {
-                device_id_bytes(device_id).is_some() && tiers.len() <= 4
-            }
+            Body::Ready {
+                device_id, tiers, ..
+            } => device_id_bytes(device_id).is_some() && tiers.len() <= 8,
             Body::Pair {
                 token,
                 public_key,
@@ -539,6 +622,18 @@ impl Body {
             Body::SessionCreated { session_id } | Body::SessionClose { session_id } => {
                 ident(session_id)
             }
+            Body::Approval(approval) => approval.within_limits(),
+            Body::ApprovalAllow {
+                approval_id,
+                counter,
+                signature,
+            }
+            | Body::ApprovalDeny {
+                approval_id,
+                counter,
+                signature,
+            } => ident(approval_id) && signed(*counter, signature),
+            Body::ApprovalClosed { approval_id } => ident(approval_id),
             Body::Ping {} | Body::Pong {} => true,
             Body::Error { message, .. } => text_ok(message, 200),
         }
@@ -620,6 +715,8 @@ pub mod transcript {
         LogsRead = 4,
         InputOpen = 5,
         SessionCreate = 6,
+        ApprovalAllow = 7,
+        ApprovalDeny = 8,
     }
 
     fn field(out: &mut Vec<u8>, bytes: &[u8]) -> Option<()> {

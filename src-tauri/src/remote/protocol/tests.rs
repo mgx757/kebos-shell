@@ -130,6 +130,8 @@ fn action_of(name: &str) -> transcript::Action {
         "logs.read" => transcript::Action::LogsRead,
         "input.open" => transcript::Action::InputOpen,
         "session.create" => transcript::Action::SessionCreate,
+        "approval.allow" => transcript::Action::ApprovalAllow,
+        "approval.deny" => transcript::Action::ApprovalDeny,
         other => panic!("unknown action {other}"),
     }
 }

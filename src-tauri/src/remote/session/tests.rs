@@ -50,6 +50,9 @@ struct Fake {
     log_list: Vec<LogInfo>,
     log_bytes: Vec<u8>,
     alerts: Vec<(u64, Event)>,
+    /// The agent's request that waits, and the answers a phone gave.
+    approval: Option<Approval>,
+    answers: Vec<(String, bool)>,
 }
 
 impl Fake {
@@ -75,6 +78,8 @@ impl Fake {
             log_list: vec![],
             log_bytes: vec![],
             alerts: vec![],
+            approval: None,
+            answers: vec![],
         }
     }
 
@@ -232,6 +237,26 @@ impl Host for Fake {
             end == self.log_bytes.len(),
         ))
     }
+    fn approval(&self) -> Option<Approval> {
+        self.approval.clone()
+    }
+    fn answer_approval(
+        &mut self,
+        device_id: &str,
+        approval_id: &str,
+        allow: bool,
+    ) -> Result<(), WireCode> {
+        assert_eq!(device_id, ID);
+        if self
+            .approval
+            .take_if(|a| a.approval_id == approval_id)
+            .is_none()
+        {
+            return Err(WireCode::NotFound);
+        }
+        self.answers.push((approval_id.into(), allow));
+        Ok(())
+    }
     fn snapshot(&self) -> Body {
         Body::Snapshot {
             projects: vec![ProjectInfo {
@@ -331,7 +356,8 @@ fn a_known_device_with_a_good_signature_gets_ready_then_the_snapshot() {
             2,
             Body::Ready {
                 device_id: ID.into(),
-                tiers: vec![Tier::Read]
+                tiers: vec![Tier::Read],
+                approvals: false,
             }
         )
     );
@@ -516,7 +542,8 @@ fn every_tier_a_record_holds_is_granted_and_a_message_still_needs_its_signature(
                 Tier::Actions,
                 Tier::Terminal,
                 Tier::TerminalWrite
-            ]
+            ],
+            approvals: false,
         }
     );
     // The tier lets the message in; the signature is still checked.
@@ -1800,4 +1827,237 @@ fn an_alert_does_not_reach_a_connection_that_has_not_authenticated() {
     c.on_parsed(T0, hello(), &mut host);
     host.alert("secret project");
     assert_eq!(c.tick(T0 + 1, &mut host), Step::default());
+}
+
+fn asks(id: &str, command: &str) -> Approval {
+    Approval {
+        approval_id: id.into(),
+        tab: Some("agent".into()),
+        tool: "run_command".into(),
+        target: "main".into(),
+        folder: Some("C:\\code\\web".into()),
+        detail: command.into(),
+        seconds: 60,
+    }
+}
+
+/// An answer signed over `seen`, for the request `id`.
+fn answer_to(id: &str, seen: &Approval, allow: bool, counter: u64, key: &SigningKey) -> Parsed {
+    let action = if allow {
+        Action::ApprovalAllow
+    } else {
+        Action::ApprovalDeny
+    };
+    let signature = action_signed(counter, action, &seen.parameters(), LABEL, key);
+    let approval_id = id.to_owned();
+    message(
+        70 + counter,
+        if allow {
+            Body::ApprovalAllow {
+                approval_id,
+                counter,
+                signature,
+            }
+        } else {
+            Body::ApprovalDeny {
+                approval_id,
+                counter,
+                signature,
+            }
+        },
+    )
+}
+
+fn answer(seen: &Approval, allow: bool, counter: u64) -> Parsed {
+    answer_to(&seen.approval_id, seen, allow, counter, &signing_key(5))
+}
+
+fn closed(id: u64, approval_id: &str) -> Message {
+    Message::new(
+        id,
+        Body::ApprovalClosed {
+            approval_id: approval_id.into(),
+        },
+    )
+}
+
+#[test]
+fn a_request_reaches_the_phone_once_and_its_signed_answer_counts() {
+    for allow in [true, false] {
+        let mut host = Fake::with_device(&[Tier::Read, Tier::Approvals]);
+        // Already open when the phone connects.
+        let first = asks("1", "npm test");
+        host.approval = Some(first.clone());
+        let mut c = ready(&mut host);
+        let step = c.tick(T0 + 2, &mut host);
+        assert_eq!(step.send, [Message::new(0, Body::Approval(first.clone()))]);
+        // Fewer seconds left isn't a new request.
+        host.approval = Some(Approval {
+            seconds: 12,
+            ..first.clone()
+        });
+        assert_eq!(c.tick(T0 + 3, &mut host), Step::default());
+        let step = c.on_parsed(T0 + 4, answer(&first, allow, 1), &mut host);
+        assert_eq!(step.send, [closed(71, "1")]);
+        assert_eq!(host.answers, [("1".to_owned(), allow)]);
+        assert_eq!(c.tick(T0 + 5, &mut host), Step::default());
+    }
+}
+
+#[test]
+fn a_request_that_closes_is_taken_off_the_phone_and_can_no_longer_be_answered() {
+    let mut host = Fake::with_device(&[Tier::Read, Tier::Approvals]);
+    let mut c = ready(&mut host);
+    let (first, second) = (asks("1", "dir"), asks("2", "del /s /q ."));
+    host.approval = Some(first.clone());
+    c.tick(T0 + 2, &mut host);
+    // Answered on the PC, and the next one is open before the phone hears of it.
+    host.approval = Some(second.clone());
+    let step = c.on_parsed(T0 + 3, answer(&first, true, 1), &mut host);
+    assert_eq!(codes(&step), [WireCode::NotFound]);
+    // Not even by naming the new one, which this phone was not shown.
+    let step = c.on_parsed(T0 + 4, answer(&second, true, 2), &mut host);
+    assert_eq!(codes(&step), [WireCode::NotFound]);
+    assert!(host.answers.is_empty());
+    let step = c.tick(T0 + 5, &mut host);
+    assert_eq!(
+        step.send,
+        [closed(0, "1"), Message::new(0, Body::Approval(second))]
+    );
+    host.approval = None;
+    assert_eq!(c.tick(T0 + 6, &mut host).send, [closed(0, "2")]);
+}
+
+#[test]
+fn an_answer_is_worth_something_only_for_the_text_the_phone_was_shown() {
+    let real = asks("1", "del /s /q .");
+    let changes: [fn(&mut Approval); 6] = [
+        |a| a.approval_id = "2".into(),
+        |a| a.tab = None,
+        |a| a.tool = "free_port".into(),
+        |a| a.target = "other".into(),
+        |a| a.folder = None,
+        |a| a.detail = "dir".into(),
+    ];
+    for change in changes {
+        let mut host = Fake::with_device(&[Tier::Approvals]);
+        let mut c = ready(&mut host);
+        host.approval = Some(real.clone());
+        c.tick(T0 + 2, &mut host);
+        let mut seen = real.clone();
+        change(&mut seen);
+        let signed = answer_to("1", &seen, true, 1, &signing_key(5));
+        let step = c.on_parsed(T0 + 3, signed, &mut host);
+        assert_eq!(codes(&step), [WireCode::AuthFailed], "{seen:?}");
+        assert!(host.answers.is_empty());
+    }
+}
+
+#[test]
+fn a_denial_is_no_approval_and_a_used_or_foreign_signature_answers_nothing() {
+    let mut host = Fake::with_device(&[Tier::Approvals]);
+    let mut c = ready(&mut host);
+    let request = asks("1", "dir");
+    host.approval = Some(request.clone());
+    c.tick(T0 + 2, &mut host);
+    // The signature of a denial, sent as an approval.
+    let signature = action_signed(
+        1,
+        Action::ApprovalDeny,
+        &request.parameters(),
+        LABEL,
+        &signing_key(5),
+    );
+    let turned = message(
+        9,
+        Body::ApprovalAllow {
+            approval_id: "1".into(),
+            counter: 1,
+            signature,
+        },
+    );
+    let step = c.on_parsed(T0 + 3, turned, &mut host);
+    assert_eq!(codes(&step), [WireCode::AuthFailed]);
+    let other_phone = answer_to("1", &request, true, 1, &signing_key(6));
+    let step = c.on_parsed(T0 + 4, other_phone, &mut host);
+    assert_eq!(codes(&step), [WireCode::AuthFailed]);
+    // The third bad one in a row ends the connection.
+    let step = c.on_parsed(T0 + 5, answer(&request, true, 0), &mut host);
+    assert!(step.close && step.failure);
+    assert!(host.answers.is_empty());
+}
+
+#[test]
+fn a_replayed_approval_is_refused() {
+    let mut host = Fake::with_device(&[Tier::Approvals]);
+    let mut c = ready(&mut host);
+    let request = asks("1", "dir");
+    host.approval = Some(request.clone());
+    c.tick(T0 + 2, &mut host);
+    c.on_parsed(T0 + 3, answer(&request, true, 1), &mut host);
+    // Even if the very same request were open again.
+    host.approval = Some(request.clone());
+    c.tick(T0 + 4, &mut host);
+    let step = c.on_parsed(T0 + 5, answer(&request, true, 1), &mut host);
+    assert_eq!(codes(&step), [WireCode::AuthFailed]);
+    assert_eq!(host.answers.len(), 1);
+}
+
+#[test]
+fn a_device_without_the_approvals_tier_sees_and_answers_no_request() {
+    let every_other = [
+        Tier::Read,
+        Tier::Actions,
+        Tier::Terminal,
+        Tier::TerminalWrite,
+        Tier::TerminalCreate,
+    ];
+    let mut host = Fake::with_device(&every_other);
+    let mut c = ready(&mut host);
+    let request = asks("1", "dir");
+    host.approval = Some(request.clone());
+    assert_eq!(c.tick(T0 + 2, &mut host), Step::default());
+    let step = c.on_parsed(T0 + 3, answer(&request, true, 1), &mut host);
+    assert_eq!(codes(&step), [WireCode::PermissionDenied]);
+    assert!(host.answers.is_empty());
+}
+
+#[test]
+fn taking_the_approvals_tier_away_closes_the_request_on_the_phone_at_once() {
+    let mut host = Fake::with_device(&[Tier::Read, Tier::Approvals]);
+    let mut c = ready(&mut host);
+    let request = asks("1", "dir");
+    host.approval = Some(request.clone());
+    c.tick(T0 + 2, &mut host);
+    assert!(host.devices.set_tiers(ID, &[Tier::Read]));
+    let step = c.on_parsed(T0 + 3, answer(&request, true, 1), &mut host);
+    assert_eq!(codes(&step), [WireCode::PermissionDenied]);
+    assert_eq!(c.tick(T0 + 4, &mut host).send, [closed(0, "1")]);
+    assert!(host.answers.is_empty());
+}
+
+#[test]
+fn a_request_does_not_reach_a_connection_that_has_not_authenticated() {
+    let mut host = Fake::with_device(&[Tier::Read, Tier::Approvals]);
+    host.approval = Some(asks("1", "secret command"));
+    let mut c = connection();
+    c.on_parsed(T0, hello(), &mut host);
+    assert_eq!(c.tick(T0 + 1, &mut host), Step::default());
+}
+
+#[test]
+fn ready_names_the_approvals_tier_only_in_its_own_field() {
+    // An iShell from before the tier refuses a tier name it doesn't know.
+    let mut host = Fake::with_device(&[Tier::Read, Tier::Approvals]);
+    let mut c = connection();
+    c.on_parsed(T0, hello(), &mut host);
+    let step = c.on_parsed(T0 + 1, auth_with(&signing_key(5), LABEL), &mut host);
+    assert_eq!(
+        step.send[0].body,
+        Body::Ready {
+            device_id: ID.into(),
+            tiers: vec![Tier::Read],
+            approvals: true,
+        }
+    );
 }

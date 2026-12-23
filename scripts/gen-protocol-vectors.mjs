@@ -152,6 +152,28 @@ const valid = [
   msg(31, 'session.create', { counter: 6, signature: sig }),
   msg(32, 'session.created', { sessionId: 'session-2' }),
   msg(33, 'session.close', { sessionId: 'session-2' }),
+  msg(34, 'ready', { deviceId: dev, tiers: ['read'], approvals: true }),
+  msg(35, 'approval', {
+    approvalId: '12',
+    tab: 'وكيل',
+    tool: 'run_command',
+    target: 'main',
+    folder: 'C:\\code\\web',
+    detail: 'npm test -- --run "a b"',
+    seconds: 58,
+  }),
+  msg(36, 'approval', {
+    approvalId: '13',
+    tab: null,
+    tool: 'free_port',
+    target: 'Port 3000',
+    folder: null,
+    detail: 'Stop node.exe (PID 4242)\nStop bun.exe (PID 4243)',
+    seconds: 60,
+  }),
+  msg(37, 'approval.allow', { approvalId: '12', counter: 7, signature: sig }),
+  msg(38, 'approval.deny', { approvalId: '13', counter: 8, signature: sig }),
+  msg(39, 'approval.closed', { approvalId: '12' }),
   msg(28, 'ping'),
   msg(29, 'pong'),
   msg(30, 'error', {
@@ -164,6 +186,15 @@ const valid = [
   frameHex: hex(frame(message)),
 }));
 
+const approval = {
+  approvalId: '12',
+  tab: null,
+  tool: 'run_command',
+  target: 'main',
+  folder: null,
+  detail: 'dir',
+  seconds: 60,
+};
 const raw = (name, payload, outcome, limit = MAX_FRAME, extra = {}) => ({
   name,
   limit,
@@ -336,6 +367,21 @@ const refused = [
     }),
     'invalid',
   ),
+  raw(
+    'an approval whose detail has a control character other than a line end',
+    msg(1, 'approval', { ...approval, detail: 'dir\u001b[8m' }),
+    'invalid',
+  ),
+  raw(
+    'an approval with a detail of 8,193 characters',
+    msg(1, 'approval', { ...approval, detail: 'a'.repeat(8193) }),
+    'invalid',
+  ),
+  raw(
+    'an answer to an approval without a signature',
+    msg(1, 'approval.deny', { approvalId: '12', counter: 1 }),
+    'invalid',
+  ),
 ];
 writeFileSync(
   join(out, 'frames.json'),
@@ -408,6 +454,33 @@ const actions = [
   ['logs.read', 4, 4, ['web-api', 'log-7']],
   ['input.open', 5, 5, ['session-1']],
   ['session.create', 6, 6, []],
+  // approvalId, tab, tool, target, folder, detail; '' where there is none.
+  [
+    'approval.allow',
+    7,
+    7,
+    [
+      '12',
+      'وكيل',
+      'run_command',
+      'main',
+      'C:\\code\\web',
+      'npm test -- --run "a b"',
+    ],
+  ],
+  [
+    'approval.deny',
+    8,
+    8,
+    [
+      '13',
+      '',
+      'free_port',
+      'Port 3000',
+      '',
+      'Stop node.exe (PID 4242)\nStop bun.exe (PID 4243)',
+    ],
+  ],
   ['project.start', 1, 9007199254740991, ['docs']],
 ];
 const vectors = [

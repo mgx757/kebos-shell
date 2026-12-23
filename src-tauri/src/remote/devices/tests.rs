@@ -46,8 +46,8 @@ fn what_is_written_is_read_back_the_same() {
 
 #[test]
 fn a_newer_file_is_refused_so_the_caller_keeps_it() {
-    let newer = V1_FILE.replace("\"schemaVersion\": 1", "\"schemaVersion\": 2");
-    assert_eq!(parse(newer.as_bytes()), Err(LoadError::Newer(2)));
+    let newer = V1_FILE.replace("\"schemaVersion\": 1", "\"schemaVersion\": 3");
+    assert_eq!(parse(newer.as_bytes()), Err(LoadError::Newer(3)));
 }
 
 #[test]
@@ -153,4 +153,20 @@ fn hex_round_trips_and_refuses_capitals_and_odd_lengths() {
     assert_eq!(hex_decode("AB"), None);
     assert_eq!(hex_decode("abc"), None);
     assert_eq!(hex_decode("é1"), None);
+}
+
+#[test]
+fn the_file_is_version_two_only_while_a_phone_may_answer_agents() {
+    // An app from before the tier can still read the file until it is used.
+    let version = |devices: &Devices| {
+        let file: serde_json::Value = serde_json::from_slice(&devices.to_bytes()).unwrap();
+        file["schemaVersion"].as_u64().unwrap()
+    };
+    let mut devices = parse(V1_FILE.as_bytes()).unwrap();
+    assert_eq!(version(&devices), 1);
+    assert!(devices.set_tiers(ID, &[Tier::Read, Tier::Approvals]));
+    assert_eq!(version(&devices), 2);
+    assert_eq!(parse(&devices.to_bytes()).unwrap(), devices);
+    assert!(devices.set_tiers(ID, &[Tier::Read]));
+    assert_eq!(version(&devices), 1);
 }

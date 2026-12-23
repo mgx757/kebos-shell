@@ -251,6 +251,8 @@ export const api = {
     call<boolean>('phone_set_terminal_write', { id, allowed }),
   phoneSetTerminalCreate: (id: string, allowed: boolean) =>
     call<boolean>('phone_set_terminal_create', { id, allowed }),
+  phoneSetApprovals: (id: string, allowed: boolean) =>
+    call<boolean>('phone_set_approvals', { id, allowed }),
   phoneSetActions: (id: string, allowed: boolean) =>
     call<boolean>('phone_set_actions', { id, allowed }),
   disconnectMcpAgents: () => call<void>('disconnect_mcp_agents'),

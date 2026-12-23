@@ -4,7 +4,7 @@ use crate::remote::{
     devices::{Device, Devices},
     pairing::{Outcome, Pairing, Refused},
     protocol::{
-        transcript, Body, Event, Health, LogInfo, Message, ProjectState, Tier, WireCode,
+        transcript, Approval, Body, Event, Health, LogInfo, Message, ProjectState, Tier, WireCode,
         PRE_AUTH_MAX,
     },
     session::{PairOutcome, ProjectAction},
@@ -126,6 +126,12 @@ impl Host for App {
     ) -> Result<(Vec<u8>, bool), WireCode> {
         Err(WireCode::NotFound)
     }
+    fn approval(&self) -> Option<Approval> {
+        None
+    }
+    fn answer_approval(&mut self, _: &str, _: &str, _: bool) -> Result<(), WireCode> {
+        Err(WireCode::NotFound)
+    }
     fn snapshot(&self) -> Body {
         Body::Snapshot {
             projects: vec![],
@@ -207,7 +213,7 @@ async fn a_known_phone_reaches_ready_over_tls_13_with_the_pinned_certificate() {
     );
     let replies = log_in(&mut stream, running.pin, &key()).await;
     assert!(
-        matches!(&replies[0].body, Body::Ready { device_id, tiers } if device_id == ID && tiers == &vec![Tier::Read])
+        matches!(&replies[0].body, Body::Ready { device_id, tiers, .. } if device_id == ID && tiers == &vec![Tier::Read])
     );
     assert!(matches!(replies[1].body, Body::Snapshot { .. }));
 }

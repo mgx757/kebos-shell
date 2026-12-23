@@ -350,7 +350,7 @@ async fn the_invite_carries_what_the_phone_needs_and_a_qr_code() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_devices_file_from_a_newer_app_is_kept_and_blocks_pairing() {
     let dir = folder();
-    let newer = r#"{"schemaVersion":2,"devices":[]}"#;
+    let newer = r#"{"schemaVersion":3,"devices":[]}"#;
     std::fs::write(dir.join(DEVICES_FILE), newer).unwrap();
     let phone = phone_in(&dir);
     phone.set_enabled(true, free_port()).unwrap();
@@ -573,4 +573,30 @@ async fn the_qr_code_holds_the_address_of_a_vpn() {
     let addresses = payload["addresses"].as_array().unwrap();
     assert!(addresses.contains(&"100.101.102.103".into()));
     assert!(!addresses.contains(&"127.0.0.1".into()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn answering_agents_is_a_switch_of_its_own_and_starts_off() {
+    let dir = folder();
+    let phone = phone_in(&dir);
+    let port = free_port();
+    phone.set_enabled(true, port).unwrap();
+    pair_over_the_network(&phone, port, "Mine", &key()).await;
+    let id = phone.status().devices[0].id.clone();
+    let tiers = || phone.status().devices[0].tiers.clone();
+    assert_eq!(tiers(), [Tier::Read]);
+    // Every other switch leaves it off.
+    phone.set_actions(&id, true).unwrap();
+    phone.set_terminal_view(&id, true).unwrap();
+    phone.set_terminal_write(&id, true).unwrap();
+    phone.set_terminal_create(&id, true).unwrap();
+    assert!(!tiers().contains(&Tier::Approvals));
+    assert_eq!(phone.set_approvals(&id, true), Ok(true));
+    // Turning the terminal or the projects off doesn't touch it.
+    phone.set_terminal_view(&id, false).unwrap();
+    phone.set_actions(&id, false).unwrap();
+    assert_eq!(tiers(), [Tier::Read, Tier::Approvals]);
+    assert_eq!(phone.set_approvals(&id, false), Ok(true));
+    assert_eq!(tiers(), [Tier::Read]);
+    assert_eq!(phone.set_approvals("nobody", true), Ok(false));
 }
