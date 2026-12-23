@@ -28,6 +28,7 @@ export const en = {
     terminal: 'Terminal',
     sessions: 'Sessions',
     projects: 'Projects',
+    agents: 'Agents',
     hosts: 'Hosts',
     about: 'About',
     aboutLabel: 'About & Updates',
@@ -150,6 +151,9 @@ export const en = {
     attentionSound: 'Sound for attention requests',
     attentionSoundNote:
       'A chime when a program in a tab asks for your approval. The tab shows a red !.',
+    maxAgents: 'Agents at once',
+    maxAgentsNote:
+      'How many agents from the Agents page can work at the same time. Each uses your plan’s allowance.',
     doneSound: 'Sound when a program finishes',
     doneSoundNote:
       'A chime when a program in a tab says it is done or waiting for you.',
@@ -210,6 +214,94 @@ export const en = {
       renamed: 'Renamed',
       untracked: 'New',
       conflicted: 'Conflict',
+    },
+  },
+  board: {
+    title: 'Agents',
+    intro:
+      'Each agent works in a separate copy of the code. Your branch changes only when you merge.',
+    newTask: 'New task',
+    empty: 'No tasks yet',
+    emptyNote:
+      'Give Claude or Codex a task. You review what it changed, then merge it or discard it.',
+    columns: {
+      needs: 'Needs you',
+      working: 'Working',
+      ready: 'Ready to review',
+    },
+    columnEmpty: 'None',
+    stopped: 'Stopped',
+    asks: 'Asks: {text}',
+    asksPlain: 'Waiting for your answer',
+    sameTask: 'Another agent has the same task',
+    noChanges: 'No changes yet',
+    openTab: 'Open tab',
+    resume: 'Continue',
+    review: 'Review',
+    from: 'From {branch}',
+    signals:
+      'To see here when an agent needs you, turn on agent notifications in Settings.',
+    openSettings: 'Open Settings',
+    ended: 'Ended lately',
+    merged: 'Merged',
+    discarded: 'Discarded',
+    restore: 'Restore',
+    restored: 'The task is back on the board.',
+    daysLeft: {
+      one: 'Can be restored for one more day',
+      other: 'Can be restored for {count} more days',
+    },
+    form: {
+      title: 'New task',
+      project: 'Project folder',
+      choose: 'Choose a folder',
+      prompt: 'What should the agent do?',
+      promptHint: 'Fix the login error on small screens and add a test.',
+      agents: 'Agent',
+      both: 'With both, each works on the task separately and you compare.',
+      start: 'Start',
+      starting: 'Starting…',
+      startsFrom: 'Starts from the last commit on {branch}.',
+      uncommitted: {
+        one: 'One file has changes in no commit. The agent won’t see them.',
+        other:
+          '{count} files have changes in no commit. The agent won’t see them.',
+      },
+      env: 'Copy {files} to the agent’s copy?',
+      envNote:
+        'The project may need it to run. It can hold secrets, and the agent can read it. Your answer is kept for this project.',
+      envYes: 'Copy',
+      envNo: 'Don’t copy',
+    },
+    reviewPanel: {
+      close: 'Close the review',
+      loading: 'Reading the changes…',
+      refresh: 'Read again',
+      clean: 'Merges into {branch} with no conflict, as one commit.',
+      nothing: 'There is nothing to merge yet.',
+      otherBranch:
+        'This task merges into {branch}, and the project is on another branch now. Switch to {branch}, then read again.',
+      conflicts: 'Conflicts with newer work on {branch}:',
+      askAgent: 'Ask the agent to settle it',
+      conflictPrompt:
+        'The branch {branch} has newer commits that conflict with your work. Merge {branch} into your current branch, settle the conflicts and keep both sides’ intent. Do not change the branch {branch} itself.',
+      working: 'The agent is still working, so this can change.',
+      message: 'Commit message',
+      merge: 'Merge into {branch}',
+      merged: 'Merged into {branch}.',
+      change: 'Ask for a change',
+      changeLabel: 'What should change?',
+      send: 'Send to the agent',
+      sent: 'Sent to {agent}.',
+      copied:
+        'The agent isn’t waiting for input, so the text was copied. Paste it in its tab.',
+      discard: 'Discard',
+      discardConfirm:
+        'Stop the agent and discard its work? You can restore it for 7 days.',
+      discarded: 'Discarded. You can restore it for 7 days.',
+      cancel: 'Cancel',
+      outdated:
+        'The agent changed files after you opened this review. These are the new changes.',
     },
   },
   agentTabs: {
@@ -1312,6 +1404,15 @@ export const en = {
         'Restart OLUZA Shell normally to install the update.',
       unsupported_platform:
         'This is not available on this operating system yet.',
+      agent_limit: 'The limit of agents at once is reached.',
+      review_outdated: 'The agent changed files after you opened this review.',
+      merge_blocked:
+        'Nothing was merged: files of yours with changes in no commit are in the way.',
+      git_identity: 'Set your name and email in Git, then try again.',
+      git_too_old: 'Merging needs Git 2.38 or newer.',
+      no_repository: 'This folder is not in a Git repository.',
+      no_commit: 'This repository has no commit yet.',
+      no_branch: 'No branch is checked out in this repository.',
     },
   },
 } as const;

@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
+  BotMessageSquare,
   AlertCircle,
   CheckCircle2,
   ChevronDown,
@@ -46,6 +47,7 @@ import ChangesPanel, {
   useRepoChanges,
 } from './components/ChangesPanel';
 import AgentsMenu from './components/AgentsMenu';
+import AgentsPage from './components/AgentsPage';
 import HostKeyDialog from './components/HostKeyDialog';
 import McpApproval from './components/McpApproval';
 import TerminalView from './components/TerminalView';
@@ -244,6 +246,7 @@ export default function App() {
     { page: 'sessions', label: t('rail.sessions'), icon: Rows3 },
     { page: 'hosts', label: t('rail.hosts'), icon: Server },
     { page: 'projects', label: t('rail.projects'), icon: FolderKanban },
+    { page: 'agents', label: t('rail.agents'), icon: BotMessageSquare },
   ];
   return (
     <div className="application">
@@ -583,6 +586,7 @@ export default function App() {
               ) : null}
               {state.page === 'projects' ? <ProjectsPage /> : null}
               {state.page === 'hosts' ? <HostsPage /> : null}
+              {state.page === 'agents' ? <AgentsPage /> : null}
               {state.page === 'health' ? <HealthPage /> : null}
               {state.page === 'settings' ? <SettingsPage /> : null}
               {state.page === 'about' ? <AboutPage /> : null}
