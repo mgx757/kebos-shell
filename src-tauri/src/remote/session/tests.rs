@@ -49,6 +49,7 @@ struct Fake {
     /// The logs a project has, and the bytes of the one the fake holds.
     log_list: Vec<LogInfo>,
     log_bytes: Vec<u8>,
+    alerts: Vec<(u64, Event)>,
 }
 
 impl Fake {
@@ -73,7 +74,16 @@ impl Fake {
             action_answer: None,
             log_list: vec![],
             log_bytes: vec![],
+            alerts: vec![],
         }
+    }
+
+    fn alert(&mut self, message: &str) {
+        let event = Event::Alert {
+            project_id: Some("web".into()),
+            message: message.into(),
+        };
+        self.alerts.push((self.alerts.len() as u64 + 1, event));
     }
 
     fn output(&mut self, session: &str, bytes: &[u8]) {
@@ -122,6 +132,16 @@ impl Host for Fake {
     }
     fn snapshot_version(&self) -> u64 {
         0
+    }
+    fn last_alert(&self) -> u64 {
+        self.alerts.last().map_or(0, |a| a.0)
+    }
+    fn alerts_since(&self, after: u64) -> Vec<(u64, Event)> {
+        self.alerts
+            .iter()
+            .filter(|a| a.0 > after)
+            .cloned()
+            .collect()
     }
     fn output_start(&self, session_id: &str, backlog: usize) -> Option<u64> {
         let chunks = &self.terminals.iter().find(|(id, _)| id == session_id)?.1;
@@ -1729,4 +1749,55 @@ fn the_list_of_logs_needs_no_signature_and_the_text_of_one_does() {
         codes(&c.on_parsed(T0 + 6, parsed, &mut host)),
         vec![WireCode::AuthFailed]
     );
+}
+
+/// The texts of the alerts in a step, each checked to be a message nobody asked for.
+fn alert_texts(step: Step) -> Vec<String> {
+    assert!(!step.close && !step.failure);
+    step.send
+        .into_iter()
+        .map(|m| match (m.id, m.body) {
+            (
+                0,
+                Body::Event {
+                    event: Event::Alert { message, .. },
+                },
+            ) => message,
+            other => panic!("not an alert: {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn a_connected_phone_gets_each_new_alert_once_and_none_from_before() {
+    let mut host = Fake::with_device(&[Tier::Read]);
+    host.alert("before");
+    let mut c = ready(&mut host);
+    assert!(alert_texts(c.tick(T0 + 2, &mut host)).is_empty());
+    host.alert("one");
+    host.alert("two");
+    assert_eq!(alert_texts(c.tick(T0 + 3, &mut host)), ["one", "two"]);
+    assert!(alert_texts(c.tick(T0 + 4, &mut host)).is_empty());
+}
+
+#[test]
+fn a_device_without_the_read_tier_gets_no_alert_even_after_getting_it_back() {
+    let mut host = Fake::with_device(&[Tier::Read]);
+    let mut c = ready(&mut host);
+    assert!(host.devices.set_tiers(ID, &[]));
+    host.alert("while it may not read");
+    assert!(alert_texts(c.tick(T0 + 2, &mut host)).is_empty());
+    assert!(host.devices.set_tiers(ID, &[Tier::Read]));
+    assert!(alert_texts(c.tick(T0 + 3, &mut host)).is_empty());
+    host.alert("now");
+    assert_eq!(alert_texts(c.tick(T0 + 4, &mut host)), ["now"]);
+}
+
+#[test]
+fn an_alert_does_not_reach_a_connection_that_has_not_authenticated() {
+    let mut host = Fake::with_device(&[Tier::Read]);
+    let mut c = connection();
+    c.on_parsed(T0, hello(), &mut host);
+    host.alert("secret project");
+    assert_eq!(c.tick(T0 + 1, &mut host), Step::default());
 }

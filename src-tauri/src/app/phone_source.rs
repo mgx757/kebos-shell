@@ -23,6 +23,7 @@ use parking_lot::Mutex;
 use std::{
     collections::HashMap,
     io,
+    net::Ipv4Addr,
     sync::Weak,
     time::{Duration, Instant},
 };
@@ -111,6 +112,11 @@ impl Snapshots for PhoneSource {
 
     fn version(&self) -> u64 {
         self.refresh().1
+    }
+
+    fn addresses(&self) -> Vec<Ipv4Addr> {
+        // Without the list, the QR code still holds the main address.
+        platform::own_addresses().unwrap_or_default()
     }
 
     fn announce(&self, device_name: &str, activity: Activity) {

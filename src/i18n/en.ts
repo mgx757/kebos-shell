@@ -824,7 +824,7 @@ export const en = {
       title: 'Phone',
       enabled: 'Allow a paired phone to connect',
       enabledNote:
-        'Off by default. When on, OLUZA Shell listens on your local network or VPN only, and a phone sees projects, ports, sessions and health, read-only. Administrator and SSH sessions are never shown, and no secrets are sent. Windows may ask you to allow the connection the first time.',
+        'Off by default. When on, OLUZA Shell listens on your local network or VPN only, and a phone sees projects, ports, sessions, health and alerts, read-only. Administrator and SSH sessions are never shown, and no secrets are sent. Windows may ask you to allow the connection the first time.',
       port: 'Port',
       portNote:
         'A number from 1024 to 65535. A phone paired earlier keeps working after a change only if you pair it again.',

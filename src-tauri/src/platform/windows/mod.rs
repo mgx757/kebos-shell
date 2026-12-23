@@ -1,5 +1,6 @@
 //! The Windows implementation of every platform trait. Only this folder may use
 //! the `windows` and `windows-sys` crates.
+mod addresses;
 pub mod command_line;
 mod dpapi;
 pub mod elevation;
@@ -42,6 +43,7 @@ use windows_sys::Win32::{
     },
 };
 
+pub use addresses::own_addresses;
 pub use pty::{wait_exit_or_wake, WakeEvent};
 pub type ExitHandle = std::os::windows::io::OwnedHandle;
 

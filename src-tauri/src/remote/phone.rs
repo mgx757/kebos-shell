@@ -8,15 +8,15 @@ use super::{
     identity::Identity,
     listener::{serve, Limits},
     pairing::{Outcome, Pairing, Refused, Request},
-    protocol::{Body, LogInfo, ProjectState, Tier, WireCode},
+    protocol::{Body, Event, LogInfo, ProjectState, Tier, WireCode},
     session::{Host, PairOutcome, ProjectAction},
 };
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     io,
-    net::{IpAddr, TcpListener as StdListener, UdpSocket},
+    net::{IpAddr, Ipv4Addr, TcpListener as StdListener, UdpSocket},
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -41,12 +41,21 @@ pub enum Activity<'a> {
 /// announced again: iOS closes the connection each time the app is left.
 const ANNOUNCE_AGAIN: u64 = 10 * 60;
 
+/// Alerts kept for the connected phones. Each is read within a second.
+const MAX_ALERTS: usize = 32;
+/// The longest text of an alert, in characters (the protocol's limit).
+const ALERT_CHARS: usize = 200;
+
 /// What the app knows that a phone may be shown.
 pub trait Snapshots: Send + Sync {
     /// The `snapshot` message body.
     fn snapshot(&self) -> Body;
     /// A number that changes whenever the snapshot does.
     fn version(&self) -> u64;
+    /// This machine's IPv4 addresses, in any order.
+    fn addresses(&self) -> Vec<Ipv4Addr> {
+        Vec::new()
+    }
     /// Tells the user what the phone called `device_name` did.
     fn announce(&self, _device_name: &str, _activity: Activity) {}
     /// See [`super::session::Host::output_start`].
@@ -120,6 +129,8 @@ struct State {
     snapshots: Arc<dyn Snapshots>,
     /// When each phone's connection was last announced, in Unix seconds.
     announced: Mutex<HashMap<String, u64>>,
+    /// The newest alerts, oldest first, numbered from 1.
+    alerts: Mutex<VecDeque<(u64, Event)>>,
 }
 
 impl State {
@@ -207,6 +218,19 @@ impl Host for Link {
 
     fn snapshot_version(&self) -> u64 {
         self.0.snapshots.version()
+    }
+
+    fn last_alert(&self) -> u64 {
+        self.0.alerts.lock().back().map_or(0, |(number, _)| *number)
+    }
+
+    fn alerts_since(&self, after: u64) -> Vec<(u64, Event)> {
+        let alerts = self.0.alerts.lock();
+        alerts
+            .iter()
+            .filter(|(number, _)| *number > after)
+            .cloned()
+            .collect()
     }
 
     fn output_start(&self, session_id: &str, backlog: usize) -> Option<u64> {
@@ -347,13 +371,34 @@ fn views(devices: &Devices) -> Vec<DeviceView> {
         .collect()
 }
 
-/// The addresses a phone may reach this PC at: the one the system would use to
-/// go out, found without sending anything.
-fn own_address() -> Option<IpAddr> {
+/// The address the system would use to go out, found without sending anything.
+fn main_address() -> Option<Ipv4Addr> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("192.0.2.1:9").ok()?;
-    let ip = socket.local_addr().ok()?.ip();
-    (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(ip) => Some(ip),
+        IpAddr::V6(_) => None,
+    }
+}
+
+/// Most addresses in a QR code: more would only make it harder to scan.
+const MAX_ADDRESSES: usize = 6;
+
+/// The addresses a phone may reach this PC at, the likeliest first: the main one,
+/// then VPNs in the shared range (Tailscale's), then the other private ones,
+/// where a VPN and a virtual machine's switch can't be told apart.
+fn reachable(main: Option<Ipv4Addr>, all: &[Ipv4Addr]) -> Vec<Ipv4Addr> {
+    let shared = |ip: &Ipv4Addr| ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64;
+    let vpns = all.iter().copied().filter(shared);
+    let others = all.iter().copied().filter(Ipv4Addr::is_private);
+    let mut out: Vec<Ipv4Addr> = Vec::new();
+    for ip in main.into_iter().chain(vpns).chain(others) {
+        let usable = !ip.is_unspecified() && !ip.is_loopback() && !ip.is_link_local();
+        if usable && !out.contains(&ip) && out.len() < MAX_ADDRESSES {
+            out.push(ip);
+        }
+    }
+    out
 }
 
 fn computer_name() -> String {
@@ -388,6 +433,7 @@ impl Phone {
                 pairing: Mutex::new(Pairing::default()),
                 snapshots,
                 announced: Mutex::new(HashMap::new()),
+                alerts: Mutex::new(VecDeque::new()),
             }),
             seal,
             handle,
@@ -515,7 +561,7 @@ impl Phone {
         let token = uuid::Uuid::new_v4().simple().to_string();
         let at = now();
         self.state.pairing.lock().open(at, token.clone());
-        let addresses: Vec<String> = own_address().map(|ip| ip.to_string()).into_iter().collect();
+        let addresses = reachable(main_address(), &self.state.snapshots.addresses());
         let payload = serde_json::json!({
             "v": 1,
             "host": computer_name(),
@@ -663,6 +709,25 @@ impl Phone {
             .save_devices()
             .map_err(|_| "The phone list could not be saved.".to_string())?;
         Ok(true)
+    }
+
+    /// Sends an alert about a project to the phones that are connected now.
+    pub fn alert(&self, project_id: &str, text: &str) {
+        let message = text
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(ALERT_CHARS)
+            .collect();
+        let mut alerts = self.state.alerts.lock();
+        let number = alerts.back().map_or(1, |(last, _)| last + 1);
+        if alerts.len() >= MAX_ALERTS {
+            alerts.pop_front();
+        }
+        let event = Event::Alert {
+            project_id: Some(project_id.to_owned()),
+            message,
+        };
+        alerts.push_back((number, event));
     }
 
     /// Forgets a phone; its connection ends within a second. Whether it was there.
