@@ -177,6 +177,12 @@ fn now_millis() -> u128 {
         .unwrap_or(0)
 }
 
+/// The time in a checkpoint's id, in seconds. Always taken from the id: the
+/// commit has a time of its own, which can be a second earlier.
+fn seconds_of(id: &str) -> Option<u64> {
+    u64::try_from(id.parse::<u128>().ok()? / 1000).ok()
+}
+
 /// Commits every file git would track, and returns the commit's hash. `raw`
 /// keeps each file's bytes as they are; without it the user's line-ending
 /// settings apply, as in a commit of their own. `without` names files at the
@@ -236,14 +242,14 @@ fn snapshot(root: &Path, label: &str) -> AppResult<Checkpoint> {
     run(update, QUICK, "update-ref")?;
     prune(root)?;
     Ok(Checkpoint {
+        at: seconds_of(&id).unwrap_or(0),
         id,
         commit: hash,
-        at: u64::try_from(millis / 1000).unwrap_or(0),
         label,
     })
 }
 
-/// Parses `git for-each-ref` lines of `refname NUL hash NUL time NUL subject`,
+/// Parses `git for-each-ref` lines of `refname NUL hash NUL subject`,
 /// keeping the refs right under `refs`.
 pub fn parse_refs(output: &[u8], refs: &str) -> Vec<Checkpoint> {
     String::from_utf8_lossy(output)
@@ -252,9 +258,9 @@ pub fn parse_refs(output: &[u8], refs: &str) -> Vec<Checkpoint> {
             let mut parts = line.split('\0');
             let id = parts.next()?.strip_prefix(refs)?.to_owned();
             let commit = parts.next()?.to_owned();
-            let at = parts.next()?.parse().ok()?;
             let label = parts.next().unwrap_or("").to_owned();
-            valid_id(&id).then_some(Checkpoint {
+            let at = valid_id(&id).then(|| seconds_of(&id))??;
+            Some(Checkpoint {
                 id,
                 commit,
                 at,
@@ -271,7 +277,7 @@ fn list_in(root: &Path) -> AppResult<Vec<Checkpoint>> {
     command.args([
         "for-each-ref",
         "--sort=-refname",
-        "--format=%(refname)%00%(objectname)%00%(committerdate:unix)%00%(contents:subject)",
+        "--format=%(refname)%00%(objectname)%00%(contents:subject)",
         &refs,
     ]);
     let mut list = parse_refs(&run(command, QUICK, "for-each-ref")?, &refs);
@@ -399,7 +405,7 @@ mod tests {
 
     #[test]
     fn refs_parse_and_foreign_ones_are_skipped() {
-        let out = b"refs/oluza/checkpoints/1700000000000\0abc\x001700000000\0before claude\nrefs/oluza/checkpoints/x\0def\x001\0bad id\nrefs/heads/main\0ghi\x001\0no\n";
+        let out = b"refs/oluza/checkpoints/1700000000000\0abc\0before claude\nrefs/oluza/checkpoints/x\0def\0bad id\nrefs/heads/main\0ghi\0no\n";
         let list = parse_refs(out, REFS);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].id, "1700000000000");
@@ -548,6 +554,12 @@ mod tests {
         assert_eq!(list_in(&one).unwrap(), std::slice::from_ref(&in_one));
         assert_eq!(list_in(&two).unwrap()[0].label, "two");
         assert_eq!(list_in(&two).unwrap().len(), 1);
+
+        // Git stamps the commit a moment before the checkpoint gets its id, so
+        // the two can fall in different seconds. The id's time is the one used.
+        let early = format!("{}5000", refs_of(&two));
+        assert!(git_ok(&two, &["update-ref", &early, &in_one.commit]));
+        assert_eq!(list_in(&two).unwrap()[1].at, 5);
 
         assert!(git_ok(&main, &["gc", "-q", "--prune=now"]));
         let file = format!("{}:only-one.txt", in_one.commit);
