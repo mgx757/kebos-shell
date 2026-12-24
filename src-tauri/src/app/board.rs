@@ -12,6 +12,9 @@ use std::time::{Duration, Instant};
 /// line that a shell reads.
 const TASK_VARIABLE: &str = "OLUZA_TASK";
 /// How long a new shell may take to reach its prompt.
+/// Holds what makes the agent pass its own questions to the app: the settings
+/// file's path for Claude Code, a setting for Codex.
+const HOOKS_VARIABLE: &str = "OLUZA_HOOKS";
 const PROMPT_WAIT: Duration = Duration::from_secs(60);
 
 /// The tabs of the tasks' agents, by task id. Sessions end with the app.
@@ -64,12 +67,17 @@ fn task_argument(prompt: &str) -> String {
 }
 
 /// The line typed in the agent's tab.
-fn start_line(agent: Agent, resume: bool) -> String {
+fn start_line(agent: Agent, resume: bool, hooks: bool) -> String {
+    let hooks = match (agent, hooks) {
+        (Agent::Claude, true) => format!("--settings $env:{HOOKS_VARIABLE} "),
+        (Agent::Codex, true) => format!("-c $env:{HOOKS_VARIABLE} "),
+        (_, false) => String::new(),
+    };
     match (agent, resume) {
-        (Agent::Claude, false) => format!("claude $env:{TASK_VARIABLE}"),
-        (Agent::Codex, false) => format!("codex $env:{TASK_VARIABLE}"),
-        (Agent::Claude, true) => "claude --continue".into(),
-        (Agent::Codex, true) => "codex resume --last".into(),
+        (Agent::Claude, false) => format!("claude {hooks}$env:{TASK_VARIABLE}"),
+        (Agent::Codex, false) => format!("codex {hooks}$env:{TASK_VARIABLE}"),
+        (Agent::Claude, true) => format!("claude {hooks}--continue"),
+        (Agent::Codex, true) => format!("codex {hooks}resume --last"),
     }
 }
 
@@ -149,6 +157,14 @@ impl AppState {
         options
             .env
             .push((TASK_VARIABLE.into(), task_argument(&task.prompt)));
+        let hooks = settings
+            .agent_questions
+            .then(|| self.hooks(task.agent))
+            .flatten();
+        let line = start_line(task.agent, resume, hooks.is_some());
+        if let Some(hooks) = hooks {
+            options.env.push((HOOKS_VARIABLE.into(), hooks));
+        }
         let name: String = task.title.chars().take(60).collect();
         let session = self.engine.spawn_with(
             // Always this shell: `task_argument` is written for how it quotes.
@@ -164,7 +180,7 @@ impl AppState {
             .lock()
             .insert(task.id.clone(), session.id.clone());
         let engine = Arc::downgrade(&self.engine);
-        let (id, line) = (session.id.clone(), start_line(task.agent, resume));
+        let id = session.id.clone();
         std::thread::spawn(move || {
             let until = Instant::now() + PROMPT_WAIT;
             while Instant::now() < until {
@@ -184,6 +200,58 @@ impl AppState {
             tracing::warn!(session = id, "the agent's shell never reached its prompt");
         });
         Ok(session)
+    }
+
+    /// What the agent is started with so that its questions come here too, or
+    /// `None` when that can't be set up: it then asks in its tab only.
+    #[cfg(windows)]
+    fn hooks(&self, agent: Agent) -> Option<String> {
+        use crate::mcp::question;
+        let exe = std::env::current_exe().ok()?;
+        let hooks = match agent {
+            Agent::Claude => {
+                let settings = question::claude_settings(exe.to_str()?);
+                std::fs::create_dir_all(self.agent_hooks.parent()?).ok()?;
+                crate::storage::write_atomic(&self.agent_hooks, settings.as_bytes()).ok()?;
+                self.agent_hooks.to_str().map(str::to_owned)
+            }
+            Agent::Codex => exe
+                .to_str()
+                .and_then(question::codex_setting)
+                .or_else(|| question::codex_setting(&crate::platform::short_path(&exe)?)),
+        };
+        if hooks.is_none() {
+            tracing::warn!("the agent's questions stay in its tab");
+        }
+        hooks
+    }
+
+    #[cfg(not(windows))]
+    fn hooks(&self, _agent: Agent) -> Option<String> {
+        let _ = &self.agent_hooks;
+        None
+    }
+
+    /// The tab of the board's agent whose processes include `pid`, with the
+    /// name its questions carry.
+    #[cfg(windows)]
+    pub(super) fn board_tab(&self, pid: u32) -> Option<(String, String)> {
+        let tabs: Vec<(String, String)> = {
+            let tabs = self.board_tabs.0.lock();
+            tabs.iter().map(|(t, s)| (t.clone(), s.clone())).collect()
+        };
+        let (task, session) = tabs.into_iter().find(|(_, session)| {
+            self.engine
+                .tree_usage(session)
+                .is_some_and(|tree| tree.pids.contains(&pid))
+        })?;
+        let task = self.board.task(&task).ok()?;
+        let agent = match task.agent {
+            Agent::Claude => "Claude Code",
+            Agent::Codex => "Codex",
+        };
+        let title: String = task.title.chars().take(100).collect();
+        Some((session, format!("{agent}: {title}")))
     }
 
     /// The task's tab; its agent carries on in a new one when there is none.
@@ -308,8 +376,11 @@ mod tests {
     fn the_typed_line_never_holds_the_task() {
         for agent in [Agent::Claude, Agent::Codex] {
             for resume in [false, true] {
-                let line = start_line(agent, resume);
-                assert!(line.is_ascii() && !line.contains(['\r', '\n', ';', '"']));
+                for hooks in [false, true] {
+                    let line = start_line(agent, resume, hooks);
+                    assert!(line.is_ascii() && !line.contains(['\r', '\n', ';', '"']));
+                    assert_eq!(line.contains(HOOKS_VARIABLE), hooks);
+                }
             }
         }
     }

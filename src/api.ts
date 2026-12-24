@@ -241,6 +241,9 @@ export const api = {
     call<BoardTask>('agent_task_discard', { id }),
   agentTaskRestore: (id: string) =>
     call<BoardTask>('agent_task_restore', { id }),
+  /** Leaves an agent's own question to its tab. */
+  agentQuestionToTab: (id: number) =>
+    call<boolean>('agent_question_to_tab', { id }),
   mcpPendingApproval: () => call<McpPrompt | null>('mcp_pending_approval'),
   answerMcpApproval: (
     id: number,

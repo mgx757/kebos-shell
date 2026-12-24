@@ -249,6 +249,26 @@ What is **not** stopped: with the tier on and Face ID given, the phone has a she
 | A project's files name a task that is more than a name | Script and target names go into a command line only if they are letters, digits, `-`, `_`, `:` or `.`, and don't start like an option. What a script holds is shown beside it. Listing runs nothing; running a task runs the project's own code, as typing it would |
 | A secret is saved in a command | The form says the file is plain text. The app can't recognise one |
 
+### 3g. The agents' own questions (1.13)
+
+**Who's on the other side:** Claude Code or Codex in a tab of the agents board, which may have been told what to do by something it read; and any program of the user that starts `oluza-shell.exe --agent-ask`.
+
+Both agents run a `PermissionRequest` hook before they ask the user. When the setting is on, the board starts them with one that runs this executable. It reads the question, sends it over the pipe of 3b and prints the answer. The question then takes the way of 3b (dialog) and 3f (phone). Off by default; while this and MCP are both off, there is no pipe.
+
+| Threat | Mitigation |
+| --- | --- |
+| Silence or a fault becomes a yes | Only the words allow or deny print anything. No answer in time, a full queue, a setting turned off, a closed app, another version or unreadable input print nothing, and the agent asks in its tab (`only_a_clear_answer_reaches_the_agent`, `the_hook_prints_a_clear_answer_and_otherwise_nothing`). Tried with Claude Code 2.1.357: a hook that fails, is missing or runs out of time leaves the prompt open |
+| The user approves less than what runs | The question is shown whole or not at all: hidden and control characters, or more than 8,192 characters, leave it to the tab. Every option of a command and every unknown field of an edit is shown (`a_command_is_shown_as_it_is_with_what_changes_how_it_runs`, `a_changed_file_is_shown_whole`, `what_cannot_be_shown_in_full_is_left_to_the_tab`). The agent's own description of the command is left out, because it is only a claim |
+| One yes opens the door for good | Allow once only. No changed input and no permission rule is ever returned, and the approvals ignore "10 minutes" and "always" for a question (`a_question_is_allowed_once_whatever_the_answer_asks_for`) |
+| Another program asks in an agent's name | The pipe's checks of 3b (account and executable) hold, and the process must run inside the tab of a board task; otherwise nobody is asked (`only_an_agent_of_the_board_is_answered_and_only_yes_or_no`). The answer goes only to the process that asked, so a forged question gains nothing by itself. An agent can't send one through `--mcp` |
+| The pipe, open for questions, lets agents read | The tools need the MCP setting on every call (`a_pipe_open_for_questions_alone_serves_no_tool`) |
+| The hook reaches other uses of the agents | It is passed on the command line of the board's own tabs. The user's Claude Code and Codex files are not edited. Codex runs it only after the user trusts it in Codex's own prompt, and the app never passes the flag that skips that |
+| A shell reads the path as something else | Claude Code starts the program without a shell. Codex uses one, so the path is given only when it needs no quotes, if necessary in its 8.3 form; otherwise Codex's questions stay in its tab (`each_agent_gets_the_hook_without_quotes_a_shell_could_break`) |
+| An old question is answered later | Typing in the tab, closing it or interrupting the agent closes the question here (`typing_in_a_tab_ends_its_questions_and_no_others`) |
+| Questions crowd out other requests | They wait in places of their own (`questions_and_requests_wait_in_places_of_their_own`) |
+
+**Residual risk.** As in 3b and 3f, the user can allow something harmful that looks routine. An edit's text is shown without the file around it. `agent-hooks.json`, which holds the hook's command, is in the user's local profile, where a program of the user could change it, as it could Claude Code's own settings. If Claude Code's prompt is answered by other means than typing in the tab, the question stays open here until it runs out, and an answer to it then changes nothing.
+
 ### 4. Credential Manager
 
 **Who's on the other side:** Windows, which protects the values with the user's logon.

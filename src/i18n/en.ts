@@ -155,6 +155,9 @@ export const en = {
     maxAgents: 'Agents at once',
     maxAgentsNote:
       'How many agents from the Agents page can work at the same time. Each uses your plan’s allowance.',
+    questions: 'Answer agents’ questions outside their tab',
+    questionsNote:
+      'When Claude Code or Codex asks for permission in a tab of the Agents page, the question also opens in a dialog here, and on a phone you let answer agents. Allow it once, deny it, or answer in the tab. Applies to tasks you start or continue from now on. Codex asks you once to trust OLUZA Shell’s hook. Off by default.',
     doneSound: 'Sound when a program finishes',
     doneSoundNote:
       'A chime when a program in a tab says it is done or waiting for you.',
@@ -950,7 +953,7 @@ export const en = {
         'Lets this phone start, stop and restart your projects and read their run logs. Each one needs a fresh Face ID on the phone. It cannot add, edit or remove a project, and it cannot run a command. A log can hold anything a program printed.',
       approvals: 'Let {name} answer AI agents',
       approvalsNote:
-        'Shows this phone what an agent asks to do through MCP, with the exact command and its folder, and lets it allow the request once or deny it. Each answer needs a fresh Face ID. An allowed command runs as you. Allowing for 10 minutes or always stays on this PC, and so does a request that holds a secret value the app knows.',
+        'Shows this phone what an agent asks to do through MCP, and what agents on the Agents page ask by themselves if you turned that on in Agent notifications, with the exact command and its folder, and lets it allow the request once or deny it. Each answer needs a fresh Face ID. An allowed command runs as you. Allowing for 10 minutes or always stays on this PC, and so does a request that holds a secret value the app knows.',
       viewTerminal: 'Show terminals on {name}',
       viewTerminalNote:
         'Lets this phone watch the output of your own sessions, read-only. Administrator and SSH sessions are never shown. Terminal output can hold secrets.',
@@ -1465,6 +1468,15 @@ export const en = {
       stop_project: 'Stop a project',
       free_port: 'Free a port',
       create_checkpoint: 'Save a checkpoint',
+      agent_command: 'Run a command (the agent’s own)',
+      agent_edit: 'Change a file',
+      agent_tool: 'Use another tool',
+    },
+    question: {
+      title: 'An agent is asking for permission',
+      inTab: 'Answer in its tab',
+      countdown: 'Left to the agent’s tab in {seconds} s.',
+      expired: 'That question is no longer open here. Look in the agent’s tab.',
     },
     approval: {
       title: 'An AI agent asks for approval',

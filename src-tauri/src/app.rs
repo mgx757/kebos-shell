@@ -60,6 +60,9 @@ pub struct AppState {
     /// The agents board, and the tabs its agents run in.
     board: crate::agent_tasks::Board,
     board_tabs: board::Tabs,
+    /// The settings Claude Code is started with, when its questions are
+    /// answered here too.
+    agent_hooks: PathBuf,
     /// What each stack is doing.
     stack_runs: stacks::Runs,
     /// This state, for the threads that run stacks.
@@ -160,6 +163,7 @@ impl AppState {
                 board::copies_folder(data),
             ),
             board_tabs: board::Tabs::default(),
+            agent_hooks: board::copies_folder(data).with_file_name("agent-hooks.json"),
             stack_runs: stacks::Runs::default(),
             this: weak.clone(),
             home,
@@ -187,7 +191,9 @@ impl AppState {
             )),
         });
         #[cfg(windows)]
-        state.mcp.set_enabled(state.get_settings().mcp_enabled);
+        state
+            .mcp
+            .set_enabled(mcp_source::pipe_wanted(&state.get_settings()));
         state.apply_phone(&state.get_settings());
         #[cfg(windows)]
         state
@@ -267,11 +273,18 @@ impl AppState {
         #[cfg(windows)]
         {
             // Turning actions off denies what waits for the user now.
-            if before.mcp_actions && !saved.mcp_actions {
+            if (before.mcp_actions && !saved.mcp_actions)
+                || (before.agent_questions && !saved.agent_questions)
+            {
                 self.mcp_approvals.cancel_all();
                 self.mcp_approvals.reopen();
             }
-            self.mcp.set_enabled(saved.mcp_enabled);
+            if before.mcp_enabled && !saved.mcp_enabled {
+                // Ends the agents' connections, also when the pipe stays for
+                // their questions.
+                self.mcp.set_enabled(false);
+            }
+            self.mcp.set_enabled(mcp_source::pipe_wanted(&saved));
             // Rules removed in Settings stop allowing at once.
             self.mcp_approvals.set_rules(saved.mcp_rules.clone());
         }
@@ -895,7 +908,19 @@ impl AppState {
     }
 
     pub fn write_terminal(&self, id: &str, data: &str) -> AppResult<()> {
-        self.engine.write(id, data)
+        self.engine.write(id, data)?;
+        self.typed_in(id, data);
+        Ok(())
+    }
+
+    /// An agent that is answered in its tab needs no answer elsewhere.
+    fn typed_in(&self, id: &str, data: &str) {
+        #[cfg(windows)]
+        if crate::mcp::question::typed(data) {
+            self.mcp_approvals.answered_in_tab(id);
+        }
+        #[cfg(not(windows))]
+        let _ = (id, data);
     }
 
     pub fn set_focused_session(&self, id: Option<&str>) {

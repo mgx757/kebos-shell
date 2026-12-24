@@ -13,7 +13,8 @@ import {
 
 /** An AI agent asks to take an action. Deny is the default and has focus;
  * Enter never approves; no answer in 60 seconds denies (the back end decides
- * that, this only counts down). */
+ * that, this only counts down). What Claude Code or Codex asks by itself can
+ * be left to its tab: closing the dialog does that, and so does no answer. */
 export default function McpApproval() {
   const [prompt, setPrompt] = useState<McpPrompt | null>(null);
   useEffect(() => {
@@ -44,6 +45,7 @@ function ApprovalDialog({
 }) {
   const [now, setNow] = useState(Date.now());
   const [armed, setArmed] = useState(false);
+  const question = prompt.session !== null;
   const deny = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     // After the dialog's own focus pass, which picks its first button.
@@ -60,16 +62,27 @@ function ApprovalDialog({
     done();
     api.answerMcpApproval(prompt.id, allow, remember).then(
       (taken) => {
-        if (!taken) workspace.notify(t('mcp.approval.expired'), true);
+        if (!taken)
+          workspace.notify(
+            t(question ? 'mcp.question.expired' : 'mcp.approval.expired'),
+            true,
+          );
       },
       (error) => workspace.notify(errorMessage(error), true),
     );
   }
+  function toTab(open: boolean) {
+    done();
+    api
+      .agentQuestionToTab(prompt.id)
+      .catch((error) => workspace.notify(errorMessage(error), true));
+    if (open && prompt.session) workspace.selectSession(prompt.session);
+  }
   return (
     <Modal
-      title={t('mcp.approval.title')}
+      title={t(question ? 'mcp.question.title' : 'mcp.approval.title')}
       subtitle={t('mcp.approval.subtitle')}
-      onClose={() => answer(false)}
+      onClose={() => (question ? toTab(false) : answer(false))}
     >
       <div
         className="confirm-body mcp-approval"
@@ -105,7 +118,7 @@ function ApprovalDialog({
         </pre>
         <p className="mcp-warning">{t('mcp.approval.warning')}</p>
         <p className="mcp-countdown" aria-live="off">
-          {t('mcp.approval.countdown', {
+          {t(question ? 'mcp.question.countdown' : 'mcp.approval.countdown', {
             seconds: secondsLeft(prompt.deadline, now),
           })}
         </p>
@@ -118,19 +131,29 @@ function ApprovalDialog({
           >
             {t('mcp.approval.deny')}
           </button>
-          <button
-            type="button"
-            data-allow="true"
-            className="button button-secondary"
-            aria-disabled={!armed}
-            title={t('mcp.approval.allowTenMinutesNote')}
-            onClick={() => {
-              if (armed) answer(true, 'tenMinutes');
-            }}
-          >
-            {t('mcp.approval.allowTenMinutes')}
-          </button>
-          {prompt.folder ? (
+          {question ? (
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => toTab(true)}
+            >
+              {t('mcp.question.inTab')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-allow="true"
+              className="button button-secondary"
+              aria-disabled={!armed}
+              title={t('mcp.approval.allowTenMinutesNote')}
+              onClick={() => {
+                if (armed) answer(true, 'tenMinutes');
+              }}
+            >
+              {t('mcp.approval.allowTenMinutes')}
+            </button>
+          )}
+          {prompt.folder && !question ? (
             <button
               type="button"
               data-allow="true"
