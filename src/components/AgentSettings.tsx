@@ -3,7 +3,7 @@ import { Bell, CheckCircle2, LoaderCircle } from 'lucide-react';
 import { api, desktop, errorMessage } from '../api';
 import type { AgentStatus, Settings } from '../types';
 import { useWorkspace, workspace } from '../workspace';
-import { Badge, Modal, Switch } from './ui';
+import { Badge, Modal, NumberSetting, Switch } from './ui';
 import { t } from '../i18n';
 
 /** What the Claude Code button runs; shown before it runs, and when it fails. */
@@ -146,6 +146,22 @@ export default function AgentSettings() {
             label={t('agents.doneSound')}
             checked={settings.doneSound}
             onChange={(doneSound) => save({ doneSound })}
+          />
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>
+              <label htmlFor="max-agents">{t('agents.maxAgents')}</label>
+            </h3>
+            <p>{t('agents.maxAgentsNote')}</p>
+          </div>
+          <NumberSetting
+            id="max-agents"
+            value={settings.maxAgents}
+            min={1}
+            max={8}
+            step={1}
+            onSave={(maxAgents) => save({ maxAgents })}
           />
         </div>
         <div className="settings-row settings-stacked">

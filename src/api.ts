@@ -49,6 +49,10 @@ import type {
   PhoneInvite,
   PhoneStatus,
   McpPrompt,
+  BoardTask,
+  NewAgentTask,
+  TaskPreparation,
+  TaskReview,
 } from './types';
 import { errorMessage as plainMessage, toAppError } from './errors';
 import { currentLanguage, t, type Language } from './i18n';
@@ -203,6 +207,26 @@ export const api = {
     call<Checkpoint>('git_checkpoint_create', { directory, label }),
   gitCheckpointRestore: (directory: string, id: string, beforeLabel: string) =>
     call<Restored>('git_checkpoint_restore', { directory, id, beforeLabel }),
+  agentTasks: () => call<BoardTask[]>('agent_tasks'),
+  agentTaskPrepare: (directory: string) =>
+    call<TaskPreparation>('agent_task_prepare', { directory }),
+  agentTaskCreate: (task: NewAgentTask) =>
+    call<BoardTask[]>('agent_task_create', { task }),
+  agentTaskResume: (id: string) => call<BoardTask>('agent_task_resume', { id }),
+  agentTaskReview: (id: string) =>
+    call<TaskReview>('agent_task_review', { id }),
+  agentTaskDiff: (
+    id: string,
+    result: string,
+    path: string,
+    from: string | null,
+  ) => call<FileDiff>('agent_task_diff', { id, result, path, from }),
+  agentTaskMerge: (id: string, result: string, message: string) =>
+    call<BoardTask>('agent_task_merge', { id, result, message }),
+  agentTaskDiscard: (id: string) =>
+    call<BoardTask>('agent_task_discard', { id }),
+  agentTaskRestore: (id: string) =>
+    call<BoardTask>('agent_task_restore', { id }),
   mcpPendingApproval: () => call<McpPrompt | null>('mcp_pending_approval'),
   answerMcpApproval: (
     id: number,

@@ -10,6 +10,7 @@ use crate::error::{AppError, AppResult};
 use std::{
     ffi::{OsStr, OsString},
     io,
+    net::Ipv4Addr,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -248,6 +249,10 @@ pub fn background_command(program: impl AsRef<OsStr>) -> Command {
 
 pub fn low_priority_command(program: impl AsRef<OsStr>) -> Command {
     Command::new(program)
+}
+
+pub fn own_addresses() -> io::Result<Vec<Ipv4Addr>> {
+    Err(unsupported())
 }
 
 pub fn process_probe(_pid: u32) -> super::ProcessProbe {

@@ -171,7 +171,7 @@ A tier a device doesn't hold is refused with `permission_denied`, and the connec
 
 | Threat | Mitigation |
 | --- | --- |
-| Anything on the network connects and probes | Before authentication a connection gets 4 KiB frames, a 5-second handshake, 4 such connections at once, and is dropped after 3 failures, with the source blocked for 10 minutes. After authentication the limit is 1 MiB, as in `mcp/frame.rs` (`before_authentication_frames_are_capped_at_4_kib`, `a_handshake_that_takes_over_five_seconds_ends`) |
+| Anything on the network connects and probes | Before authentication a connection gets 4 KiB frames, a 5-second handshake, 4 such connections at once, and is dropped after 3 failures, with the source blocked for 10 minutes. A peer that only goes away during the TLS handshake isn't a failure, and a login clears the count, so a phone that tries several addresses doesn't block itself (`attempts_dropped_before_tls_finishes_do_not_block_a_phone`, `a_login_clears_the_failures_before_it`). After authentication the limit is 1 MiB, as in `mcp/frame.rs` (`before_authentication_frames_are_capped_at_4_kib`, `a_handshake_that_takes_over_five_seconds_ends`) |
 | Someone photographs the pairing QR code | It is valid for 2 minutes and once; and the PC asks the user to allow the device by name and short code (`a_pairing_needs_allow_on_the_pc`, `a_pairing_token_works_once`, `a_pairing_token_expires`) |
 | A man in the middle | The phone pins the certificate's SHA-256 from the QR code and the challenge signs it (`a_different_certificate_fails_the_phones_check`) |
 | A stolen phone | Face ID is needed for every action and to open a write window. The user can revoke the device on the PC, which ends its connection at once (`revoking_a_device_ends_its_connection`) |
@@ -189,6 +189,7 @@ A tier a device doesn't hold is refused with `permission_denied`, and the connec
 | An administrator or SSH session is reached | They are not in any snapshot, event or output stream, and naming one gets the same answer as a session that doesn't exist (`administrator_and_ssh_sessions_are_not_visible_to_a_phone`) Output streams are checked per session against the same rule (`a_session_the_phone_may_not_see_is_not_found`, `a_device_without_the_terminal_tier_may_not_watch`, `taking_the_tier_away_ends_the_stream_at_once`) |
 | A secret is sent to the phone | Snapshots carry no environment values (`snapshots_hold_no_secret`). **Live terminal output is not masked:** it is the raw byte stream, the same as the desktop's terminal, and a secret a program prints appears on the phone. That is why the `terminal` tier is off until the user turns it on for a device on the PC, and why the settings page says so. The run log's masking applies to logs only (3b) |
 | The phone's terminal view runs something on the phone | The app must not obey escape sequences that write the clipboard (OSC 52), open links without a tap, or answer queries with data; the protocol sends output as bytes and the phone's terminal turns these off. Checked by hand on the phone and written into the iShell tests |
+| An alert carries private text | It is the PC's own notification: the project's name and the exit code or limit, never output, a command or a folder. Only an authenticated device with the `read` tier gets it (`an_alert_does_not_reach_a_connection_that_has_not_authenticated`, `a_device_without_the_read_tier_gets_no_alert_even_after_getting_it_back`), and nothing is sent about the runs of an administrator app |
 | The audit leaks a command | As in 3b, it holds time, device id, message type and verdict only. Typed input is never logged |
 | A device is added by editing `devices.json` | The file holds public keys only, so a planted entry lets in only whoever owns the matching private key, and that is the attacker's own phone. Writing the file takes the user's own account, which is out of scope (see the start of this file). The window has no file system access to it |
 
@@ -217,6 +218,23 @@ A tier a device doesn't hold is refused with `permission_denied`, and the connec
 | Turning typing off leaves creation on | `normalized` drops `terminalCreate` whenever `terminalWrite` or `terminal` is missing, so it goes with them. |
 
 What is **not** stopped: with the tier on and Face ID given, the phone has a shell as the user. That is the point of the tier, and the reason the note beside the switch says so. The connection test the phone has for a server does not apply here: the PC's certificate is pinned in the phone at pairing, as for every other message.
+
+### 3e. The agents board (1.11)
+
+**Who's on the other side:** Claude Code or Codex, started by the app in a tab with a task the user wrote, working in a Git worktree of the user's repository. What it reads there can carry prompt injection.
+
+**A worktree separates work; it is not a sandbox.** The agent runs with the user's own token and can reach anything the user can, as it can when the user starts it by hand. Its own permission prompts are the gate, and the app passes no flag that loosens them.
+
+| Threat | Mitigation |
+| --- | --- |
+| Unreviewed work reaches the user's branch | A merge names the exact commit the review showed. If the copy changed since, it is refused with `review_outdated` and the review is read again |
+| An agent merges or discards its own work | Neither is an MCP tool; both are commands of the main window only |
+| A merge damages the user's own changes | The merge is worked out without touching a file (`git merge-tree`), then applied with `merge --ff-only`, which refuses when a file with changes in no commit is in the way |
+| Task text runs as a command | The text is held in an environment variable of the tab, and the typed line is fixed. A text that starts like an option gets a space first |
+| A repository's hooks or config run code | Every git call of the app sets `core.hooksPath` to nothing and uses the same safe arguments as the changes panel |
+| Secrets reach an agent | Files Git ignores are not in a copy. `.env` files are copied only after the user says so for that project, are left out of the merged commit, and a project's secret variables are never passed |
+| Deleting a copy deletes something else | Only a folder inside the app's own `agents` folder is removed |
+| An elevated app runs git in a user's folder | The board is off while the app runs as administrator |
 
 ### 4. Credential Manager
 
@@ -363,6 +381,7 @@ All five are locked for Tauri's Linux targets; `cargo tree --target x86_64-pc-wi
 | With MCP on, any program of this user can read what the agent tools return | The peer check proves the same executable and account, which any program of the user can satisfy by starting the bridge itself. The setting is the gate (see 3b) |
 | An agent may see a secret the masking misses, and output may carry prompt injection | See the limits of masking in 3b |
 | An approved agent action can still do harm | Prompt injection can make a harmful command look routine. Every action needs the user's approval in the app, with the exact text shown (see 3b) |
+| An agent on the board can still change files outside its copy | A worktree is not a sandbox (see 3e). The agent's own permission prompts decide what it may do |
 
 ## `unsafe` blocks
 

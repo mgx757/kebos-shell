@@ -73,7 +73,22 @@ fn gitdir_target(root: &Path, target: &str) -> Option<PathBuf> {
     }
 }
 
-fn is_hash(text: &str) -> bool {
+/// The name git gave the linked worktree at `root` (the last part of
+/// `.git/worktrees/<name>`), or `None` for a main working tree or a submodule.
+pub fn linked_worktree(root: &Path) -> Option<String> {
+    let dot_git = root.join(".git");
+    if !fs::metadata(&dot_git).ok()?.is_file() {
+        return None;
+    }
+    // Read as text: the path it names is never looked at.
+    let text = read_small(&dot_git)?;
+    let target = text.lines().next()?.strip_prefix("gitdir:")?.trim();
+    let mut parts = target.rsplit(['/', '\\']);
+    let name = parts.next().filter(|name| !name.is_empty())?;
+    (parts.next() == Some("worktrees")).then(|| name.to_owned())
+}
+
+pub(crate) fn is_hash(text: &str) -> bool {
     matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -260,6 +275,7 @@ mod tests {
         fs::create_dir_all(&tree).unwrap();
         fs::write(tree.join(".git"), format!("gitdir: {}\n", real.display())).unwrap();
         assert_eq!(find(&tree).unwrap().name, "wt-branch");
+        assert_eq!(linked_worktree(&tree).as_deref(), Some("w"));
         // A relative gitdir is relative to the worktree.
         fs::write(tree.join(".git"), "gitdir: ../main/.git/worktrees/w\n").unwrap();
         assert_eq!(find(&tree).unwrap().name, "wt-branch");

@@ -15,7 +15,15 @@ export type ErrorCode =
   | 'ssh_not_installed'
   | 'pinned_sessions_running'
   | 'update_while_elevated'
-  | 'unsupported_platform';
+  | 'unsupported_platform'
+  | 'agent_limit'
+  | 'review_outdated'
+  | 'merge_blocked'
+  | 'git_identity'
+  | 'git_too_old'
+  | 'no_repository'
+  | 'no_commit'
+  | 'no_branch';
 
 /** A rejected command, carrying the back end's error code. */
 export class AppError extends Error {

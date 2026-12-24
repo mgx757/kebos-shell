@@ -409,6 +409,9 @@ impl Snapshots for Told {
     fn version(&self) -> u64 {
         1
     }
+    fn addresses(&self) -> Vec<Ipv4Addr> {
+        vec![Ipv4Addr::LOCALHOST, Ipv4Addr::new(100, 101, 102, 103)]
+    }
     fn announce(&self, device_name: &str, activity: Activity) {
         self.0.lock().push(format!("{device_name}: {activity:?}"));
     }
@@ -482,4 +485,92 @@ async fn a_connection_is_announced_again_after_ten_minutes() {
     assert!(phone.state.connection_due(ID, 1000));
     assert!(!phone.state.connection_due(ID, 1000 + ANNOUNCE_AGAIN - 1));
     assert!(phone.state.connection_due(ID, 1000 + ANNOUNCE_AGAIN));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_alert_reaches_a_connected_phone() {
+    let phone = phone_in(&folder());
+    let port = free_port();
+    phone
+        .state
+        .devices
+        .lock()
+        .add(ID, "iPhone", &public(&key()), 1)
+        .unwrap();
+    phone.alert("p1", "from before it connected");
+    phone.set_enabled(true, port).unwrap();
+    let pin = pin_of(&phone);
+    let mut stream = connect(address(port), pin).await.unwrap();
+    log_in(&mut stream, pin, &key()).await;
+    phone.alert("p1", "api stopped unexpectedly");
+    assert_eq!(
+        receive(&mut stream).await.unwrap().body,
+        Body::Event {
+            event: Event::Alert {
+                project_id: Some("p1".into()),
+                message: "api stopped unexpectedly".into(),
+            }
+        }
+    );
+}
+
+#[tokio::test]
+async fn only_the_newest_alerts_are_kept_and_each_fits_the_protocol() {
+    let phone = phone_in(&folder());
+    let link = Link(phone.state.clone());
+    assert_eq!(link.last_alert(), 0);
+    for _ in 0..MAX_ALERTS + 5 {
+        phone.alert("p1", &format!("line\n{}", "x".repeat(300)));
+    }
+    let newest = MAX_ALERTS as u64 + 5;
+    assert_eq!(link.last_alert(), newest);
+    let kept = link.alerts_since(0);
+    assert_eq!(kept.len(), MAX_ALERTS);
+    assert_eq!(kept[0].0, 6);
+    assert!(link.alerts_since(newest).is_empty());
+    let Event::Alert { message, .. } = &kept[0].1 else {
+        panic!("not an alert");
+    };
+    assert_eq!(message.chars().count(), ALERT_CHARS);
+    assert!(message.starts_with("linexxx"));
+}
+
+#[test]
+fn a_qr_code_lists_the_main_address_then_vpns_then_other_private_ones() {
+    let ip = |text: &str| text.parse::<Ipv4Addr>().unwrap();
+    let main = ip("192.168.1.20");
+    let all = [
+        "127.0.0.1",
+        "172.20.0.1",
+        "169.254.7.7",
+        "192.168.1.20",
+        "100.101.102.103",
+        "8.8.8.8",
+        "100.128.0.1",
+        "10.8.0.2",
+    ]
+    .map(ip);
+    let wanted = ["192.168.1.20", "100.101.102.103", "172.20.0.1", "10.8.0.2"].map(ip);
+    assert_eq!(reachable(Some(main), &all), wanted);
+    // Without a network there is nothing to list.
+    assert!(reachable(None, &[Ipv4Addr::LOCALHOST]).is_empty());
+    let many: Vec<_> = (1..=20).map(|n| Ipv4Addr::new(10, 0, 0, n)).collect();
+    assert_eq!(reachable(Some(main), &many).len(), MAX_ADDRESSES);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_qr_code_holds_the_address_of_a_vpn() {
+    let phone = Phone::open(
+        &folder(),
+        Arc::new(Flip),
+        Arc::new(Told::default()),
+        Handle::current(),
+        "1.9.0",
+    );
+    phone.set_enabled(true, free_port()).unwrap();
+    let invite = phone.open_pairing().unwrap();
+    let payload: serde_json::Value = serde_json::from_str(&invite.payload).unwrap();
+    let addresses = payload["addresses"].as_array().unwrap();
+    assert!(addresses.contains(&"100.101.102.103".into()));
+    assert!(!addresses.contains(&"127.0.0.1".into()));
 }

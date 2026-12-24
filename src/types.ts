@@ -22,6 +22,7 @@ export type Page =
   | 'sessions'
   | 'hosts'
   | 'projects'
+  | 'agents'
   | 'health'
   | 'settings'
   | 'about';
@@ -279,6 +280,60 @@ export interface FileDiff {
   truncated: boolean;
 }
 
+export type AgentKind = 'claude' | 'codex';
+
+/** A task on the agents board (`agent_tasks.rs`), with its agent's tab. */
+export interface BoardTask {
+  id: string;
+  /** Shared by the agents given the same task together. */
+  group: string;
+  title: string;
+  prompt: string;
+  agent: AgentKind;
+  repository: string;
+  /** The branch it started from and merges into. */
+  branch: string;
+  base: string;
+  copyBranch: string;
+  folder: string;
+  envFiles: string[];
+  state: 'open' | 'merged' | 'discarded';
+  /** Seconds since the Unix epoch. */
+  createdAt: number;
+  endedAt: number | null;
+  sessionId: string | null;
+}
+
+export interface TaskPreparation {
+  repository: string;
+  branch: string;
+  uncommitted: number;
+  envFiles: string[];
+  copyEnv: boolean | null;
+}
+
+export interface NewAgentTask {
+  directory: string;
+  title: string;
+  prompt: string;
+  agents: AgentKind[];
+  copyEnv: boolean | null;
+}
+
+export type MergeCheck =
+  | { kind: 'clean' }
+  | { kind: 'conflicts'; files: string[] }
+  | { kind: 'otherBranch'; current: string | null }
+  | { kind: 'nothing' };
+
+export interface TaskReview {
+  /** The commit this review read; a merge names it. */
+  result: string;
+  files: ChangedFile[];
+  more: number;
+  merge: MergeCheck;
+}
+
 export type PortRefusal = 'system' | 'service' | 'access_denied' | 'this_app';
 
 /** One listening TCP port, from `list_ports`. */
@@ -373,6 +428,8 @@ export interface Settings {
   /** The app listens for paired phones on the local network. */
   phoneAccess: boolean;
   phonePort: number;
+  /** How many agents of the agents board run at once (1 to 8). */
+  maxAgents: number;
 }
 /** An agent's action waiting for the user, from `mcp-approval`. */
 /** A file or folder on an SSH host (`sftp.rs`). */
@@ -482,6 +539,7 @@ export const defaultSettings: Settings = {
   mcpRules: [],
   phoneAccess: false,
   phonePort: 47821,
+  maxAgents: 4,
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */
