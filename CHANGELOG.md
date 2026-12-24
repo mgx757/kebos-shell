@@ -2,6 +2,88 @@
 
 Built from the verification records in `docs/`. Newest first.
 
+## 1.16.0
+
+Read the JSON, tokens and times your terminal prints, without pasting them into a website.
+
+- **Quick text tools.** Select a text in the terminal and right-click it. The menu offers the tool that fits: **Format JSON**, **Read JWT**, **Decode Base64** or **Convert Unix time**. You can also open the tools from the command palette and paste a text.
+- **JSON** keeps long numbers and repeated keys exactly as they were.
+- **JWT** shows the header, the contents and when the token expires. The signature is not checked.
+- **Unix time** is read in seconds, milliseconds, microseconds or nanoseconds, and a date gives you its Unix time.
+- **Offline.** The text stays on your PC. Nothing is sent.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.16.0
+
+اقرأ ما تطبعه الطرفية من JSON ورموز وأوقات، دون لصقها في موقع.
+
+- **أدوات نصية سريعة.** حدّد نصًا في الطرفية وانقر عليه بالزر الأيمن، فتعرض القائمة الأداة المناسبة: **تنسيق JSON** أو **قراءة JWT** أو **فك Base64** أو **تحويل وقت Unix**. ويمكنك أيضًا فتح الأدوات من لوحة الأوامر ولصق النص.
+- **JSON** تبقى فيه الأرقام الطويلة والمفاتيح المكررة كما هي.
+- **JWT** تظهر ترويسته ومحتواه ووقت انتهائه. ولا يُتحقق من التوقيع.
+- **وقت Unix** يُقرأ بالثواني أو المللي ثانية أو الميكروثانية أو النانوثانية، ويعطيك التاريخ وقت Unix المقابل له.
+- **دون إنترنت.** يبقى النص على جهازك، ولا يُرسل شيء.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
+## 1.15.0
+
+Run a project's tests, build or any other script with one press.
+
+- **Project tasks.** The tasks button on a project's card lists every script in its `package.json`, Cargo's commands and the targets of its Makefile. Press one to run it in a tab in the project's folder, with the project's shell and variables.
+- **From the command palette.** The tasks of all your projects are there too: type `test`, choose the project and press Enter.
+- **The same tab again.** A task runs in the tab it used before when that one is free, so tabs don't pile up.
+- **Secret variables are not passed** to a task's tab, so a task that needs one may fail.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.15.0
+
+شغّل اختبارات المشروع أو بناءه أو أي سكربت فيه بضغطة واحدة.
+
+- **مهام المشروع.** يعرض زر المهام في بطاقة المشروع كل سكربتات `package.json` وأوامر Cargo وأهداف Makefile. اضغط على أي منها ليعمل في تبويب داخل مجلد المشروع، بصدفته ومتغيراته.
+- **من لوحة الأوامر.** تجد فيها أيضًا مهام كل مشاريعك: اكتب `test` واختر المشروع ثم اضغط Enter.
+- **التبويب نفسه مرة أخرى.** تعمل المهمة في التبويب الذي استخدمته من قبل إن كان فارغًا، فلا تتراكم التبويبات.
+- **لا تُمرَّر المتغيرات السرية** إلى تبويب المهمة، فقد تفشل مهمة تحتاج إلى أحدها.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
+## 1.14.0
+
+Save the commands you type every day, and run them by name.
+
+- **Saved commands.** A new **Commands** item in the side rail keeps commands with a name. Run one there, or type its name in the command palette. **Save this command…**, beside a command you have just run, saves it too.
+- **Values to fill in.** Write `{port}` in a command and the app asks for it each time; `{port=3000}` suggests a value. You see the full line before it runs. `{{port}}` keeps plain braces.
+- **For one project, or for any folder.** A project's command runs in a tab in its folder, with its shell and variables, and uses the same tab again when that one is free. Secret variables are not passed. Any other command runs in the tab in view, or in a new tab when that one is busy.
+- **SSH tabs.** The command is typed and you press Enter yourself, because the app can't see whether the server is ready for it.
+- **Storage.** Commands are saved as plain text on your PC in `commands.json`, so keep passwords out of them. When you remove a project, its commands stay under **Any folder**.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.14.0
+
+احفظ الأوامر التي تكتبها كل يوم، وشغّلها بأسمائها.
+
+- **الأوامر المحفوظة.** عنصر جديد باسم **الأوامر** في الشريط الجانبي يحفظ الأوامر بأسماء. شغّل الأمر من هناك، أو اكتب اسمه في لوحة الأوامر. ويحفظ زر **حفظ هذا الأمر…** بجانب أي أمر شغّلته للتو ذلك الأمر أيضًا.
+- **قيم تملؤها.** اكتب `{port}` في الأمر فيسألك التطبيق عن قيمته كل مرة، واكتب `{port=3000}` لاقتراح قيمة. وترى السطر كاملًا قبل تنفيذه. أما `{{port}}` فيبقي الأقواس العادية.
+- **لمشروع واحد أو لأي مجلد.** يعمل أمر المشروع في تبويب داخل مجلده وبصدفته ومتغيراته، ويستخدم التبويب نفسه مرة أخرى إن كان فارغًا. ولا تُمرَّر المتغيرات السرية. ويعمل أي أمر آخر في التبويب المعروض، أو في تبويب جديد إن كان مشغولًا.
+- **تبويبات SSH.** يُكتب الأمر وتضغط Enter بنفسك، لأن التطبيق لا يرى هل الخادم جاهز له.
+- **الحفظ.** تُحفظ الأوامر نصًا عاديًا على جهازك في `commands.json`، فلا تضع فيها كلمات مرور. وعند إزالة مشروع تبقى أوامره تحت **أي مجلد**.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
 ## 1.11.0
 
 An Agents page: give Claude Code or Codex several tasks at once, each in its own copy of the code, and merge only what you have reviewed.

@@ -3,6 +3,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import {
+  Bookmark,
   Check,
   Copy,
   Eraser,
@@ -47,6 +48,8 @@ import { linkProvider } from '../smartLinks';
 import { BLOCK_ACTIONS, isAppShortcut, matchesAction } from '../keybindings';
 import type { ActionId } from '../keybindings';
 import { BlockView, blockViewOf, registerBlockView } from '../blockView';
+import { suggestTool } from '../quickTools';
+import { suggestName } from '../savedCommands';
 import { agentOf, blockMarkdown, fixPrompt, pickAgentTab } from '../askAgent';
 import { RtlLayer } from '../rtl';
 import type { BlockToolbar } from '../blockView';
@@ -626,6 +629,10 @@ export default function TerminalView({
                           );
                       },
                     },
+                    {
+                      label: toolLabel(menu.selection),
+                      run: () => workspace.openTools(menu.selection),
+                    },
                   ]
                 : []),
               ...(readOnly
@@ -657,6 +664,13 @@ export default function TerminalView({
                 terminalRef.current?.focus();
             }}
             onSelect={() => blocksRef.current?.selectBlock(toolbar.id)}
+            onSaveCommand={() => {
+              const command = blocksRef.current?.command(toolbar.id) ?? '';
+              if (command.includes('\n'))
+                workspace.notify(t('commands.oneLine'), true);
+              else if (command)
+                workspace.editCommand({ command, name: suggestName(command) });
+            }}
             onMarkdown={() => {
               const view = blocksRef.current;
               if (!view) return;
@@ -836,6 +850,12 @@ export default function TerminalView({
   );
 }
 
+/** Names the tool that fits the selected text, or all of them. */
+function toolLabel(selection: string) {
+  const tool = suggestTool(selection);
+  return tool ? t(`tools.menu.${tool}`) : t('tools.menu.any');
+}
+
 function runBlockAction(blocks: BlockView, action: ActionId) {
   if (action === 'previousPrompt') blocks.previousPrompt();
   else if (action === 'nextPrompt') blocks.nextPrompt();
@@ -855,6 +875,7 @@ function BlockBar({
   onSave,
   onRerun,
   onSelect,
+  onSaveCommand,
   onMarkdown,
   onAskAgent,
 }: {
@@ -864,6 +885,7 @@ function BlockBar({
   onSave: () => void;
   onRerun: () => void;
   onSelect: () => void;
+  onSaveCommand: () => void;
   onMarkdown: () => void;
   onAskAgent: () => void;
 }) {
@@ -924,6 +946,9 @@ function BlockBar({
         disabled={toolbar.status === 'running'}
       >
         <FileCode size={14} />
+      </IconButton>
+      <IconButton label={t('blocks.saveCommand')} onClick={onSaveCommand}>
+        <Bookmark size={14} />
       </IconButton>
       <IconButton label={t('blocks.select')} onClick={onSelect}>
         <TextSelect size={14} />

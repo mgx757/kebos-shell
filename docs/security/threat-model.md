@@ -236,6 +236,19 @@ What is **not** stopped: with the tier on and Face ID given, the phone has a she
 | Deleting a copy deletes something else | Only a folder inside the app's own `agents` folder is removed |
 | An elevated app runs git in a user's folder | The board is off while the app runs as administrator |
 
+### 3f. Saved commands and project tasks (1.14, 1.15)
+
+**Who's on the other side:** nobody new. The user writes the commands, and the window asks the back end to type one.
+
+| Threat | Mitigation |
+| --- | --- |
+| A saved line runs more than it shows | It is one line without control characters, checked when it is saved, when `commands.json` is read and before it is typed. With placeholders, the filled line is shown before it runs |
+| It lands in a program instead of a shell | It runs in an open tab only while the shell's marks say it waits at an empty prompt; otherwise a new tab opens. In an SSH tab it is typed without Enter. In a new tab the line is left alone if the user has started typing |
+| A project's secrets leak into a tab | Only the project's plain variables are passed. A tab's output is not masked |
+| An agent or a phone runs saved commands | They are not in MCP or in the phone protocol |
+| A project's files name a task that is more than a name | Script and target names go into a command line only if they are letters, digits, `-`, `_`, `:` or `.`, and don't start like an option. What a script holds is shown beside it. Listing runs nothing; running a task runs the project's own code, as typing it would |
+| A secret is saved in a command | The form says the file is plain text. The app can't recognise one |
+
 ### 4. Credential Manager
 
 **Who's on the other side:** Windows, which protects the values with the user's logon.
