@@ -8,7 +8,7 @@ use super::{
     identity::Identity,
     listener::{serve, Limits},
     pairing::{Outcome, Pairing, Refused, Request},
-    protocol::{Body, Event, LogInfo, ProjectState, Tier, WireCode},
+    protocol::{Approval, Body, Event, LogInfo, ProjectState, Tier, WireCode},
     session::{Host, PairOutcome, ProjectAction},
 };
 use parking_lot::Mutex;
@@ -33,8 +33,15 @@ const IDENTITY_FILE: &str = "phone-identity.bin";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Activity<'a> {
     Connected,
-    Project { id: &'a str, action: ProjectAction },
+    Project {
+        id: &'a str,
+        action: ProjectAction,
+    },
     TerminalOpened,
+    /// It allowed (or denied) an agent's request.
+    Answered {
+        allow: bool,
+    },
 }
 
 /// A phone that connects again within this many seconds of the last notice isn't
@@ -97,6 +104,19 @@ pub trait Snapshots: Send + Sync {
         _offset: u64,
         _length: usize,
     ) -> Result<(Vec<u8>, bool), WireCode> {
+        Err(WireCode::NotFound)
+    }
+    /// See [`super::session::Host::approval`].
+    fn approval(&self) -> Option<Approval> {
+        None
+    }
+    /// See [`super::session::Host::answer_approval`].
+    fn answer_approval(
+        &self,
+        _device_id: &str,
+        _approval_id: &str,
+        _allow: bool,
+    ) -> Result<(), WireCode> {
         Err(WireCode::NotFound)
     }
 }
@@ -291,6 +311,23 @@ impl Host for Link {
         self.0
             .snapshots
             .read_log(project_id, log_id, offset, length)
+    }
+
+    fn approval(&self) -> Option<Approval> {
+        self.0.snapshots.approval()
+    }
+
+    fn answer_approval(
+        &mut self,
+        device_id: &str,
+        approval_id: &str,
+        allow: bool,
+    ) -> Result<(), WireCode> {
+        self.0
+            .snapshots
+            .answer_approval(device_id, approval_id, allow)?;
+        self.0.announce(device_id, Activity::Answered { allow });
+        Ok(())
     }
 }
 
@@ -622,10 +659,12 @@ impl Phone {
         let Some(held) = devices.find(id).map(|d| d.tiers.clone()) else {
             return Ok(false);
         };
-        // The terminal tiers all go (or the first comes); `actions` is its own.
+        // The terminal tiers all go (or the first comes); the others stay.
         let mut tiers = vec![Tier::Read];
-        if held.contains(&Tier::Actions) {
-            tiers.push(Tier::Actions);
+        for own in [Tier::Actions, Tier::Approvals] {
+            if held.contains(&own) {
+                tiers.push(own);
+            }
         }
         if allowed {
             tiers.push(Tier::Terminal);
@@ -643,13 +682,25 @@ impl Phone {
     /// signature, so this only decides whether the phone may ask. Whether the
     /// phone was there.
     pub fn set_actions(&self, id: &str, allowed: bool) -> Result<bool, String> {
+        self.set_alone(id, Tier::Actions, allowed)
+    }
+
+    /// Lets a phone see agents' requests and allow (once) or deny each with its
+    /// own signature (its tier `approvals`), or takes that away. Whether the
+    /// phone was there.
+    pub fn set_approvals(&self, id: &str, allowed: bool) -> Result<bool, String> {
+        self.set_alone(id, Tier::Approvals, allowed)
+    }
+
+    /// Gives or takes a tier that needs no other.
+    fn set_alone(&self, id: &str, tier: Tier, allowed: bool) -> Result<bool, String> {
         let mut devices = self.state.devices.lock();
         let Some(held) = devices.find(id).map(|d| d.tiers.clone()) else {
             return Ok(false);
         };
-        let mut tiers: Vec<Tier> = held.into_iter().filter(|t| *t != Tier::Actions).collect();
+        let mut tiers: Vec<Tier> = held.into_iter().filter(|t| *t != tier).collect();
         if allowed {
-            tiers.push(Tier::Actions);
+            tiers.push(tier);
         }
         devices.set_tiers(id, &tiers);
         drop(devices);

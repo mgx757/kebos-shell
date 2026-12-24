@@ -200,6 +200,18 @@ async fn phone_set_actions(
 }
 
 #[tauri::command]
+async fn phone_set_approvals(
+    state: AppHandleState<'_>,
+    id: String,
+    allowed: bool,
+) -> AppResult<bool> {
+    blocking("phone_set_approvals", state, move |s| {
+        s.phone.set_approvals(&id, allowed).map_err(AppError::io)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn phone_set_terminal_create(
     state: AppHandleState<'_>,
     id: String,
@@ -217,6 +229,21 @@ async fn phone_set_terminal_create(
 async fn phone_revoke(state: AppHandleState<'_>, id: String) -> AppResult<bool> {
     blocking("phone_revoke", state, move |s| {
         s.phone.revoke(&id).map_err(AppError::io)
+    })
+    .await
+}
+
+/// Leaves an agent's own question to its tab.
+#[tauri::command]
+async fn agent_question_to_tab(state: AppHandleState<'_>, id: u64) -> AppResult<bool> {
+    blocking("agent_question_to_tab", state, move |s| {
+        #[cfg(windows)]
+        return Ok(s.agent_question_to_tab(id));
+        #[cfg(not(windows))]
+        {
+            let _ = (s, id);
+            Ok(false)
+        }
     })
     .await
 }
@@ -1404,6 +1431,7 @@ pub fn run() {
             stop_port_process,
             mcp_pending_approval,
             answer_mcp_approval,
+            agent_question_to_tab,
             mcp_recent_calls,
             phone_status,
             phone_open_pairing,
@@ -1414,6 +1442,7 @@ pub fn run() {
             phone_set_terminal_view,
             phone_set_terminal_write,
             phone_set_terminal_create,
+            phone_set_approvals,
             phone_set_actions,
             disconnect_mcp_agents,
             mcp_bridge_path,

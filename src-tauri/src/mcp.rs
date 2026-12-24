@@ -3,7 +3,9 @@
 //! the running app over a private named pipe (`server`) that exists only while
 //! the "AI agents" setting is on. The read-only tools (`tools`) show only what
 //! the window shows; the actions also need "Allow actions" and the user's
-//! approval each time (`approval`). See section 3b of the threat model.
+//! approval each time (`approval`). See section 3b of the threat model. The
+//! questions Claude Code and Codex ask by themselves take the same way
+//! (`question`, 3g).
 //!
 //! The JSON-RPC subset MCP needs over stdio (`initialize`, `ping`, `tools/list`,
 //! `tools/call`) is written by hand rather than with the `rmcp` crate: it would
@@ -16,6 +18,7 @@ pub mod audit;
 pub mod bridge;
 pub mod frame;
 pub mod protocol;
+pub mod question;
 #[cfg(windows)]
 pub mod server;
 pub mod text;

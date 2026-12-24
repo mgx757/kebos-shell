@@ -34,7 +34,7 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::{FILETIME, SYSTEMTIME},
-    Storage::FileSystem::{SetFileAttributesW, FILE_ATTRIBUTE_NORMAL},
+    Storage::FileSystem::{GetShortPathNameW, SetFileAttributesW, FILE_ATTRIBUTE_NORMAL},
     System::{
         SystemInformation::{
             GetSystemDirectoryW, GetSystemWindowsDirectoryW, GlobalMemoryStatusEx, MEMORYSTATUSEX,
@@ -234,6 +234,19 @@ fn api_folder(get: unsafe extern "system" fn(*mut u16, u32) -> u32) -> Option<Pa
     None
 }
 
+/// The 8.3 form of an existing path (`C:\PROGRA~1\…`), which has no spaces.
+/// `None` when the volume keeps no such names and `path` stays as it is.
+pub fn short_path(path: &Path) -> Option<String> {
+    let long = elevation::wide(path);
+    let mut buffer = vec![0u16; 32768];
+    // SAFETY: `long` is NUL-terminated and `buffer` is writable for its length.
+    let written =
+        unsafe { GetShortPathNameW(long.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32) };
+    let written = usize::try_from(written).ok()?;
+    let short = buffer.get(..written).filter(|s| !s.is_empty())?;
+    String::from_utf16(short).ok()
+}
+
 /// `C:\Windows\System32`, from Windows itself. Never from `%SystemRoot%`: the
 /// elevated broker inherits that from the user, who can set it in
 /// `HKCU\Environment` and so choose what runs as administrator.
@@ -365,5 +378,19 @@ mod tests {
         assert!(system_program("cmd.exe").is_file());
         assert!(windows_program("explorer.exe").is_file());
         assert_eq!(system_folder().parent(), Some(windows_folder().as_path()));
+    }
+
+    #[test]
+    fn a_short_path_leads_to_the_same_file() {
+        let folder = std::env::temp_dir().join(format!("a b {}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&folder).unwrap();
+        let short = short_path(&folder).unwrap();
+        // A volume without 8.3 names gives the path back as it was.
+        assert_eq!(
+            std::fs::canonicalize(&short).unwrap(),
+            std::fs::canonicalize(&folder).unwrap()
+        );
+        std::fs::remove_dir(&folder).unwrap();
+        assert_eq!(short_path(&folder), None);
     }
 }

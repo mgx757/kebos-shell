@@ -101,3 +101,51 @@ fn tools_list_and_list_sessions_travel_the_whole_way() {
     assert_eq!(ids, ["user"]);
     mcp.set_enabled(false);
 }
+
+#[test]
+fn the_hook_prints_a_clear_answer_and_otherwise_nothing() {
+    struct Answering(&'static str, u32);
+    impl Link for Answering {
+        fn call(&mut self, tool: &str, args: Value) -> Outcome {
+            assert_eq!(tool, question::CALL);
+            assert_eq!(args["input"]["command"], "npm test");
+            self.1 += 1;
+            Outcome::Done {
+                text: self.0.into(),
+            }
+        }
+    }
+    let input = r#"{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"npm test"},"cwd":"C:\\w"}"#;
+    let printed = |input: &str, link: &mut dyn Link| {
+        let mut output = Vec::new();
+        ask(input.as_bytes(), &mut output, link).unwrap();
+        String::from_utf8(output).unwrap()
+    };
+    let mut link = Answering("allow", 0);
+    let answer: Value = serde_json::from_str(&printed(input, &mut link)).unwrap();
+    assert_eq!(
+        answer["hookSpecificOutput"]["decision"]["behavior"],
+        "allow"
+    );
+    assert_eq!(printed(input, &mut Answering("", 0)), "");
+    assert_eq!(printed("not json", &mut link), "");
+    let long = format!("{input}{}", " ".repeat(600 * 1024));
+    assert_eq!(printed(&long, &mut link), "");
+    assert_eq!(link.1, 1, "nothing else reached the app");
+    // The app is not running.
+    let tag = format!("{:016x}", uuid::Uuid::new_v4().as_u128() as u64);
+    assert_eq!(printed(input, &mut PipeLink::new(&tag).unwrap()), "");
+}
+
+#[test]
+fn an_agent_cannot_ask_in_place_of_its_hook() {
+    struct Never;
+    impl Link for Never {
+        fn call(&mut self, _tool: &str, _args: Value) -> Outcome {
+            panic!("reached the app");
+        }
+    }
+    let call = r#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"agent_question","arguments":{}}}"#;
+    let answers = exchange(&format!("{call}\n"), &mut Never);
+    assert_eq!(answers[0]["error"]["code"], -32602);
+}

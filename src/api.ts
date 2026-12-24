@@ -227,6 +227,9 @@ export const api = {
     call<BoardTask>('agent_task_discard', { id }),
   agentTaskRestore: (id: string) =>
     call<BoardTask>('agent_task_restore', { id }),
+  /** Leaves an agent's own question to its tab. */
+  agentQuestionToTab: (id: number) =>
+    call<boolean>('agent_question_to_tab', { id }),
   mcpPendingApproval: () => call<McpPrompt | null>('mcp_pending_approval'),
   answerMcpApproval: (
     id: number,
@@ -251,6 +254,8 @@ export const api = {
     call<boolean>('phone_set_terminal_write', { id, allowed }),
   phoneSetTerminalCreate: (id: string, allowed: boolean) =>
     call<boolean>('phone_set_terminal_create', { id, allowed }),
+  phoneSetApprovals: (id: string, allowed: boolean) =>
+    call<boolean>('phone_set_approvals', { id, allowed }),
   phoneSetActions: (id: string, allowed: boolean) =>
     call<boolean>('phone_set_actions', { id, allowed }),
   disconnectMcpAgents: () => call<void>('disconnect_mcp_agents'),

@@ -7,8 +7,8 @@ use super::{
     pairing::Refused,
     protocol::transcript::Action,
     protocol::{
-        transcript, verify, Body, Event, LogInfo, Message, Parsed, ProjectState, Tier, WireCode,
-        MAX_FRAME, PRE_AUTH_MAX, VERSION,
+        transcript, verify, Approval, Body, Event, LogInfo, Message, Parsed, ProjectState, Tier,
+        WireCode, MAX_FRAME, PRE_AUTH_MAX, VERSION,
     },
 };
 
@@ -99,6 +99,25 @@ pub trait Host {
         offset: u64,
         length: usize,
     ) -> Result<(Vec<u8>, bool), WireCode>;
+    /// The agent's request that waits for an answer now, if a phone may see it.
+    /// An id always means the same request, whose text never changes.
+    fn approval(&self) -> Option<Approval>;
+    /// Allows that request once, or denies it. `NotFound` when it is no longer
+    /// the one waiting.
+    fn answer_approval(
+        &mut self,
+        device_id: &str,
+        approval_id: &str,
+        allow: bool,
+    ) -> Result<(), WireCode>;
+}
+
+/// An answer to an agent's request, as it arrived.
+struct Answer {
+    approval_id: String,
+    allow: bool,
+    counter: u64,
+    signature: Vec<u8>,
 }
 
 /// Which piece of which log a phone asked for.
@@ -177,6 +196,8 @@ pub struct Connection {
     bad_signatures: u8,
     /// The newest alert this phone was sent, or that came before it connected.
     alerted: u64,
+    /// The agent's request this phone was sent and not yet told is closed.
+    approval: Option<String>,
 }
 
 fn say(id: u64, code: WireCode) -> Message {
@@ -221,6 +242,7 @@ impl Connection {
             counter: 0,
             bad_signatures: 0,
             alerted: 0,
+            approval: None,
         }
     }
 
@@ -279,6 +301,12 @@ impl Connection {
             .into_iter()
             .filter(|t| SUPPORTED_TIERS.contains(t))
             .collect()
+    }
+
+    fn may_approve(&self, host: &dyn Host) -> bool {
+        self.device_id()
+            .and_then(|id| host.device(id))
+            .is_some_and(|d| d.tiers.contains(&Tier::Approvals))
     }
 
     /// A frame arrived at `now`.
@@ -404,6 +432,7 @@ impl Connection {
             Body::Ready {
                 device_id,
                 tiers: tiers.clone(),
+                approvals: self.may_approve(host),
             },
         )];
         if tiers.contains(&Tier::Read) {
@@ -572,6 +601,32 @@ impl Connection {
             } => self.open_input(now, id, session_id, counter, &signature, host),
             Body::SessionCreate { counter, signature } => {
                 self.create_terminal(id, counter, &signature, host)
+            }
+            Body::ApprovalAllow {
+                approval_id,
+                counter,
+                signature,
+            } => {
+                let answer = Answer {
+                    approval_id,
+                    allow: true,
+                    counter,
+                    signature,
+                };
+                self.answer_approval(id, answer, host)
+            }
+            Body::ApprovalDeny {
+                approval_id,
+                counter,
+                signature,
+            } => {
+                let answer = Answer {
+                    approval_id,
+                    allow: false,
+                    counter,
+                    signature,
+                };
+                self.answer_approval(id, answer, host)
             }
             Body::SessionClose { session_id } => self.close_terminal(id, session_id, host),
             Body::InputWrite { session_id, data } => {
@@ -879,6 +934,78 @@ impl Connection {
         }
     }
 
+    /// `approval.allow` and `approval.deny`: a signature over the whole request
+    /// this phone was sent, checked against the request that would run.
+    fn answer_approval(&mut self, id: u64, answer: Answer, host: &mut dyn Host) -> Step {
+        let reply = |code| Step {
+            send: vec![say(id, code)],
+            ..Step::default()
+        };
+        if !self.may_approve(host) {
+            return reply(WireCode::PermissionDenied);
+        }
+        let Some(device_id) = self.device_id().map(str::to_owned) else {
+            return reply(WireCode::InvalidInput);
+        };
+        // Only what was shown on this connection can be answered on it.
+        if self.approval.as_ref() != Some(&answer.approval_id) {
+            return reply(WireCode::NotFound);
+        }
+        let open = host
+            .approval()
+            .filter(|a| a.approval_id == answer.approval_id);
+        let Some(open) = open else {
+            return reply(WireCode::NotFound);
+        };
+        let action = if answer.allow {
+            Action::ApprovalAllow
+        } else {
+            Action::ApprovalDeny
+        };
+        if let Err(step) = self.prove(
+            id,
+            answer.counter,
+            action,
+            &open.parameters(),
+            &answer.signature,
+            host,
+        ) {
+            return step;
+        }
+        match host.answer_approval(&device_id, &answer.approval_id, answer.allow) {
+            Ok(()) => {
+                self.approval = None;
+                let approval_id = answer.approval_id;
+                Step {
+                    send: vec![Message::new(id, Body::ApprovalClosed { approval_id })],
+                    ..Step::default()
+                }
+            }
+            Err(code) => reply(code),
+        }
+    }
+
+    /// Tells the phone that the request it shows is closed, and of the one that
+    /// waits now. A device without the tier is only told to close what it has.
+    fn approval_changes(&mut self, host: &dyn Host) -> Vec<Message> {
+        let open = if self.may_approve(host) {
+            host.approval()
+        } else {
+            None
+        };
+        let now = open.as_ref().map(|a| a.approval_id.clone());
+        if now == self.approval {
+            return Vec::new();
+        }
+        let closed = std::mem::replace(&mut self.approval, now)
+            .map(|approval_id| Body::ApprovalClosed { approval_id });
+        closed
+            .into_iter()
+            .chain(open.map(Body::Approval))
+            .map(|body| Message::new(0, body))
+            .collect()
+    }
+
     /// Whether any terminal is being watched, so the listener knows to call
     /// [`Connection::pump`] often.
     pub fn is_watching(&self) -> bool {
@@ -995,7 +1122,9 @@ impl Connection {
                 } else if now.saturating_sub(self.last_traffic) >= IDLE_MS {
                     self.end(false)
                 } else {
-                    self.new_alerts(host)
+                    let mut step = self.new_alerts(host);
+                    step.send.extend(self.approval_changes(host));
+                    step
                 }
             }
         }

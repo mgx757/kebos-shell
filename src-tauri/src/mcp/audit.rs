@@ -33,7 +33,8 @@ pub const DISCONNECTED: &str = "disconnected";
 
 /// Tool names are fixed by us; anything else an agent sends is logged as one word.
 fn known(tool: &str) -> &str {
-    if super::tools::NAMES.contains(&tool) || tool == DISCONNECTED {
+    if super::tools::NAMES.contains(&tool) || [DISCONNECTED, super::question::CALL].contains(&tool)
+    {
         tool
     } else {
         "unknown"
