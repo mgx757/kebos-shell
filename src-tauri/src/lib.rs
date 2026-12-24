@@ -233,6 +233,21 @@ async fn phone_revoke(state: AppHandleState<'_>, id: String) -> AppResult<bool> 
     .await
 }
 
+/// Leaves an agent's own question to its tab.
+#[tauri::command]
+async fn agent_question_to_tab(state: AppHandleState<'_>, id: u64) -> AppResult<bool> {
+    blocking("agent_question_to_tab", state, move |s| {
+        #[cfg(windows)]
+        return Ok(s.agent_question_to_tab(id));
+        #[cfg(not(windows))]
+        {
+            let _ = (s, id);
+            Ok(false)
+        }
+    })
+    .await
+}
+
 #[tauri::command]
 fn mcp_recent_calls(state: AppHandleState<'_>) -> Vec<mcp::audit::Entry> {
     #[cfg(windows)]
@@ -1416,6 +1431,7 @@ pub fn run() {
             stop_port_process,
             mcp_pending_approval,
             answer_mcp_approval,
+            agent_question_to_tab,
             mcp_recent_calls,
             phone_status,
             phone_open_pairing,

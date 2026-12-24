@@ -12,6 +12,7 @@ use crate::{
     },
     models::Permission,
     platform, secrets,
+    settings::Settings,
 };
 use std::{collections::BTreeSet, sync::Weak};
 
@@ -54,6 +55,11 @@ impl AppState {
         open
     }
 
+    /// Leaves an agent's own question to its tab. False when it is no longer open.
+    pub fn agent_question_to_tab(&self, id: u64) -> bool {
+        self.mcp_approvals.hand_back(id)
+    }
+
     /// The last calls, newest first.
     pub fn mcp_recent(&self) -> Vec<Entry> {
         self.mcp_audit.recent()
@@ -61,9 +67,14 @@ impl AppState {
 
     /// Ends every agent's connection and denies what they wait for.
     pub fn mcp_disconnect(&self) {
-        self.mcp.disconnect(self.get_settings().mcp_enabled);
+        self.mcp.disconnect(pipe_wanted(&self.get_settings()));
         tracing::info!("agents disconnected");
     }
+}
+
+/// The pipe exists for the MCP tools, for the agents' own questions, or both.
+pub(super) fn pipe_wanted(settings: &Settings) -> bool {
+    settings.mcp_enabled || settings.agent_questions
 }
 
 pub(super) struct McpSource(pub Weak<AppState>);
@@ -177,6 +188,23 @@ impl Source for McpSource {
             let settings = app.get_settings();
             settings.mcp_enabled && settings.mcp_actions
         })
+    }
+
+    fn tools_allowed(&self) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|app| app.get_settings().mcp_enabled)
+    }
+
+    fn questions_allowed(&self) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|app| app.get_settings().agent_questions)
+            && !self.elevated()
+    }
+
+    fn board_tab(&self, pid: u32) -> Option<(String, String)> {
+        self.0.upgrade()?.board_tab(pid)
     }
 
     fn tab_of(&self, pid: u32) -> Option<String> {

@@ -6,6 +6,7 @@
 use super::{
     approval::{Decision, Request},
     protocol::Outcome,
+    question,
     text::{keep_tail, last_lines, mask, plain},
 };
 use crate::{
@@ -114,6 +115,20 @@ pub trait Source: Send + Sync {
     fn actions_allowed(&self) -> bool {
         false
     }
+    /// The read-only tools may be used. The pipe may be open for the agents'
+    /// own questions alone.
+    fn tools_allowed(&self) -> bool {
+        true
+    }
+    /// The "Answer agents' own questions" setting.
+    fn questions_allowed(&self) -> bool {
+        false
+    }
+    /// The tab of the agents board whose processes include `pid`, and what to
+    /// call it: the agent and its task.
+    fn board_tab(&self, _pid: u32) -> Option<(String, String)> {
+        None
+    }
     /// The name of the tab whose processes include `pid`, the agent's bridge.
     fn tab_of(&self, _pid: u32) -> Option<String> {
         None
@@ -161,6 +176,7 @@ pub struct Holder {
     pub refusal: Option<String>,
 }
 
+const TOOLS_OFF: &str = "AI agents are not allowed to connect. The user can turn on Settings > AI agents (MCP) in OLUZA Shell.";
 const NO_ACTIONS: &str = "Actions are not available.";
 
 /// Who may be seen: sessions of the user's own token only (an app that was
@@ -211,6 +227,12 @@ pub(super) fn done(text: String, session: Option<String>) -> (Outcome, Verdict) 
 
 /// Answers one call from the bridge running as process `agent`.
 pub fn call(source: &dyn Source, agent: u32, tool: &str, args: &Value) -> (Outcome, Verdict) {
+    if tool == question::CALL {
+        return question::call(source, agent, args);
+    }
+    if !source.tools_allowed() {
+        return refused(TOOLS_OFF, None);
+    }
     match tool {
         "list_sessions" => no_arguments(args).map_or_else(
             || refused("This tool takes no arguments.", None),
@@ -805,7 +827,6 @@ pub fn definitions() -> Value {
 }
 
 mod actions;
-#[cfg(any(windows, test))]
 pub use actions::disguising;
 pub use actions::programs_inside;
 

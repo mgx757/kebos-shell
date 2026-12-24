@@ -164,6 +164,17 @@ export default function AgentSettings() {
             onSave={(maxAgents) => save({ maxAgents })}
           />
         </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>{t('agents.questions')}</h3>
+            <p>{t('agents.questionsNote')}</p>
+          </div>
+          <Switch
+            label={t('agents.questions')}
+            checked={settings.agentQuestions}
+            onChange={(agentQuestions) => save({ agentQuestions })}
+          />
+        </div>
         <div className="settings-row settings-stacked">
           <div>
             <h3>{t('agents.cardTitle')}</h3>

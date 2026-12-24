@@ -169,7 +169,7 @@ impl Snapshots for PhoneSource {
         // A keyboard sends text; bytes that are not text are not typing.
         let text = std::str::from_utf8(data).map_err(|_| WireCode::InvalidInput)?;
         // The same path as typing on the PC, so what the session records is the same.
-        app.engine.write(session_id, text).map_err(wire)
+        app.write_terminal(session_id, text).map_err(wire)
     }
 
     fn resize(&self, session_id: &str, cols: u16, rows: u16) -> Result<(), WireCode> {
@@ -296,7 +296,7 @@ impl Snapshots for PhoneSource {
         let app = self.app.upgrade()?;
         refuse_as_administrator(security::is_elevated()).ok()?;
         let prompt = app.mcp_pending()?;
-        let seconds = seconds_left(prompt.deadline, unix_millis())?;
+        let seconds = seconds_left(&prompt, unix_millis())?;
         let mut looked = self.looked.lock();
         // The secrets are read once for each request, not at every look.
         if looked.as_ref().is_none_or(|(id, _)| *id != prompt.id) {
@@ -347,11 +347,15 @@ fn unix_millis() -> u64 {
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
-/// Whole seconds until `deadline`, at least 1. `None` once it has passed.
+/// Whole seconds until the deadline, at least 1. `None` once it has passed.
 #[cfg(any(windows, test))]
-fn seconds_left(deadline: u64, now: u64) -> Option<u32> {
-    let left = deadline.checked_sub(now).filter(|left| *left > 0)?;
-    let most = crate::mcp::approval::ANSWER_WAIT.as_secs();
+fn seconds_left(prompt: &crate::mcp::approval::Prompt, now: u64) -> Option<u32> {
+    use crate::mcp::approval::{ANSWER_WAIT, QUESTION_WAIT};
+    let left = prompt.deadline.checked_sub(now).filter(|left| *left > 0)?;
+    let most = match prompt.session {
+        Some(_) => QUESTION_WAIT.as_secs(),
+        None => ANSWER_WAIT.as_secs(),
+    };
     u32::try_from(left.div_ceil(1000).min(most)).ok()
 }
 
@@ -639,6 +643,7 @@ mod tests {
             detail: detail.into(),
             deadline: 60_000,
             folder: Some("C:\\code\\web".into()),
+            session: None,
         }
     }
 
@@ -674,11 +679,21 @@ mod tests {
 
     #[test]
     fn the_seconds_left_are_rounded_up_and_none_are_left_at_the_deadline() {
-        assert_eq!(seconds_left(60_000, 0), Some(60));
-        assert_eq!(seconds_left(60_000, 59_001), Some(1));
-        assert_eq!(seconds_left(60_000, 60_000), None);
-        assert_eq!(seconds_left(60_000, 61_000), None);
+        let left = |deadline, now, session: Option<&str>| {
+            let prompt = crate::mcp::approval::Prompt {
+                deadline,
+                session: session.map(str::to_owned),
+                ..prompt("dir")
+            };
+            seconds_left(&prompt, now)
+        };
+        assert_eq!(left(60_000, 0, None), Some(60));
+        assert_eq!(left(60_000, 59_001, None), Some(1));
+        assert_eq!(left(60_000, 60_000, None), None);
+        assert_eq!(left(60_000, 61_000, None), None);
         // A clock that was set back can't promise more than there is.
-        assert_eq!(seconds_left(9_000_000, 0), Some(60));
+        assert_eq!(left(9_000_000, 0, None), Some(60));
+        // An agent's own question has the protocol's ten minutes.
+        assert_eq!(left(9_000_000, 0, Some("tab")), Some(600));
     }
 }

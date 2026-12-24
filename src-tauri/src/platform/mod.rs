@@ -86,6 +86,9 @@ pub fn ssh() -> &'static dyn SshLocator {
     imp::ssh()
 }
 
+#[cfg(windows)]
+pub(crate) use imp::short_path;
+
 /// A program that ships with the operating system, by its path under the system
 /// folder (`cmd.exe`, `WindowsPowerShell\v1.0\powershell.exe`).
 /// The folder comes from the operating system, never from an environment

@@ -56,7 +56,8 @@ use std::{
 /// default. Older files load with it off and the default port.
 /// Version 27 added `maxAgents`: how many agents of the board run at once.
 /// Older files load with 4.
-pub const SCHEMA_VERSION: u32 = 27;
+/// Version 28 added `agentQuestions`; older files load with it off.
+pub const SCHEMA_VERSION: u32 = 28;
 
 /// Most changed shortcuts a file may hold, and the longest id or key text.
 const MAX_KEYBINDINGS: usize = 64;
@@ -232,6 +233,10 @@ pub struct Settings {
     /// How many agents started from the agents board run at once.
     #[serde(default = "default_max_agents")]
     pub max_agents: u32,
+    /// What Claude Code or Codex asks in a tab of the agents board is also
+    /// shown in a dialog and on a phone that may answer agents. Off by default.
+    #[serde(default)]
+    pub agent_questions: bool,
 }
 
 fn default_max_agents() -> u32 {
@@ -299,6 +304,7 @@ impl Default for Settings {
             phone_access: false,
             phone_port: default_phone_port(),
             max_agents: default_max_agents(),
+            agent_questions: false,
         }
     }
 }
@@ -587,7 +593,8 @@ mod tests {
                 "mcpRules": [],
                 "phoneAccess": false,
                 "phonePort": 47821,
-                "maxAgents": 4
+                "maxAgents": 4,
+                "agentQuestions": false
             })
         );
         assert!(!file.exists());
@@ -639,6 +646,7 @@ mod tests {
                 phone_access: true,
                 phone_port: 50000,
                 max_agents: 4,
+                agent_questions: true,
             })
             .unwrap();
         assert_eq!(saved.default_directory, root.to_string_lossy());
@@ -908,6 +916,22 @@ mod tests {
             })
             .unwrap();
         assert!(SettingsStore::open(path).settings.phone_access);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_version_27_file_loads_with_agents_own_questions_off_and_keeps_them_on() {
+        let root = folder();
+        let path = root.join("settings.json");
+        let old = r#"{"schemaVersion":27,"settings":{"fontSize":15,"scrollback":5000,"defaultShell":"cmd","defaultDirectory":"","loadPowershellProfile":false,"restoreSessions":true,"mcpEnabled":true,"maxAgents":6}}"#;
+        fs::write(&path, old).unwrap();
+        let mut store = SettingsStore::open(path.clone());
+        assert!(store.load_error.is_none());
+        let mut s = store.settings.clone();
+        assert!(!s.agent_questions && s.mcp_enabled && s.max_agents == 6);
+        s.agent_questions = true;
+        store.save(s).unwrap();
+        assert!(SettingsStore::open(path).settings.agent_questions);
         fs::remove_dir_all(root).unwrap();
     }
 

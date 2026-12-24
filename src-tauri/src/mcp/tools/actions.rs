@@ -128,6 +128,7 @@ fn approve(
         detail,
         scope: scope.key,
         folder: scope.folder,
+        session: None,
     };
     let message = match source.ask(request) {
         // Actions turned off while the dialog was open win over the answer.

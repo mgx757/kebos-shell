@@ -430,6 +430,8 @@ export interface Settings {
   phonePort: number;
   /** How many agents of the agents board run at once (1 to 8). */
   maxAgents: number;
+  /** What a board agent asks in its tab is shown in a dialog and on a phone. */
+  agentQuestions: boolean;
 }
 /** An agent's action waiting for the user, from `mcp-approval`. */
 /** A file or folder on an SSH host (`sftp.rs`). */
@@ -477,11 +479,19 @@ export interface McpPrompt {
     | 'start_project'
     | 'stop_project'
     | 'free_port'
-    | 'create_checkpoint';
-  /** The tab, project or port the action works on. */
+    | 'create_checkpoint'
+    | 'agent_command'
+    | 'agent_edit'
+    | 'agent_tool';
+  /** The tab, project or port the action works on; a file or the agent's own
+   * tool for its own question. */
   target: string;
-  /** The folder a command would run in, when "Always allow" is offered. */
+  /** The folder a command would run in, when "Always allow" is offered; the
+   * agent's folder for its own question. */
   folder: string | null;
+  /** The agent's tab, when Claude Code or Codex asks this by itself: it can
+   * be answered there too, and is allowed once only. */
+  session: string | null;
   /** The exact command, or what the action does. */
   detail: string;
   /** Unix milliseconds by which it is denied. */
@@ -540,6 +550,7 @@ export const defaultSettings: Settings = {
   phoneAccess: false,
   phonePort: 47821,
   maxAgents: 4,
+  agentQuestions: false,
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */

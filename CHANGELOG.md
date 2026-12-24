@@ -2,6 +2,34 @@
 
 Built from the verification records in `docs/`. Newest first.
 
+## 1.13.0
+
+Answer what Claude Code and Codex ask by themselves, without going to their tab.
+
+- **Agents' own questions, on the PC and the phone.** When an agent you started from the **Agents** page asks for permission to run a command or change a file, the question also opens in a dialog in the app, and on a phone that may answer agents. Allow it once or deny it. **Answer in its tab** takes you there, with the agent's own choices.
+- **The whole question.** You see the full command with the options that change how it runs, or every line an edit adds and removes. A question that is too long or has hidden characters stays in the tab, and one that holds a secret value the app knows isn't sent to the phone.
+- **More time.** These questions wait 10 minutes. After that, or when you type in the tab, the agent simply asks in its tab as before. No answer is never a yes.
+- **Off until you turn it on**, in **Settings → Agent notifications → Answer agents' questions outside their tab**. It applies to tasks you start or continue afterwards. Your Claude Code and Codex settings are not edited by the app; Codex asks you once whether to trust OLUZA Shell's hook, and remembers your answer itself.
+- **Limits.** While a question is open here, Codex shows it in its tab only after you choose **Answer in its tab**, type there, or the time runs out; Claude Code shows it in both places. When Claude Code runs in auto mode it decides most things itself and asks less. iShell must be open to show a question.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.13.0
+
+أجب عمّا يسأله Claude Code وCodex بأنفسهما دون الذهاب إلى تبويبهما.
+
+- **أسئلة الوكلاء نفسها على الكمبيوتر والهاتف.** عندما يطلب وكيل بدأته من صفحة **الوكلاء** إذنًا لتشغيل أمر أو تغيير ملف، يظهر السؤال أيضًا في نافذة داخل التطبيق، وعلى الهاتف المسموح له بالرد على الوكلاء. اسمح به مرة واحدة أو ارفضه. ويأخذك زر **الإجابة في تبويبه** إلى خيارات الوكيل نفسه.
+- **السؤال كاملًا.** ترى الأمر كله مع الخيارات التي تغيّر طريقة تشغيله، أو كل سطر يضيفه التعديل أو يحذفه. ويبقى السؤال في التبويب إذا كان طويلًا جدًا أو فيه أحرف مخفية، ولا يُرسل إلى الهاتف إذا احتوى على قيمة سرّية يعرفها التطبيق.
+- **وقت أطول.** تنتظر هذه الأسئلة 10 دقائق. بعدها، أو عندما تكتب في التبويب، يسألك الوكيل في تبويبه كالمعتاد. وعدم الرد لا يُعد موافقة أبدًا.
+- **متوقف حتى تفعّله** من **الإعدادات ← إشعارات الوكلاء ← الرد على أسئلة الوكلاء خارج تبويباتهم**. ويسري على المهام التي تبدؤها أو تتابعها بعد ذلك. لا يعدّل التطبيق إعدادات Claude Code أو Codex، ويسألك Codex مرة واحدة هل تثق بأداة OLUZA Shell ثم يحفظ جوابك بنفسه.
+- **الحدود.** ما دام السؤال مفتوحًا هنا، لا يعرضه Codex في تبويبه إلا إذا اخترت **الإجابة في تبويبه** أو كتبت فيه أو انتهى الوقت، أما Claude Code فيعرضه في المكانين. وعندما يعمل Claude Code في الوضع التلقائي فإنه يقرر معظم الأمور بنفسه ويسأل أقل. ويجب أن يكون iShell مفتوحًا ليعرض السؤال.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
 ## 1.12.0
 
 Answer an agent's request from your phone.

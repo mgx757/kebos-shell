@@ -17,11 +17,18 @@ use std::{
 
 /// How long the user has to answer once the request is shown.
 pub const ANSWER_WAIT: Duration = Duration::from_secs(60);
+/// How long an agent's own question ([`Request::session`]) may be answered
+/// here, and how long it may wait for its turn before that. It costs nothing
+/// to let it stand: the agent waits in its tab either way.
+pub const QUESTION_WAIT: Duration = Duration::from_secs(600);
 /// How long a request may wait behind others before it gives up.
 pub const QUEUE_WAIT: Duration = Duration::from_secs(300);
 /// Requests that may wait behind the one on screen. More are refused at once,
 /// so many bridges can't hold the queue and bury the user in dialogs.
 pub const MAX_WAITING: usize = 3;
+/// The same for agents' own questions, counted apart: neither kind can fill
+/// the other's places. One agent of the board may have several at once.
+pub const MAX_QUESTIONS: usize = 8;
 /// How long an agent's actions are refused after its first, second, and third
 /// or later denial or timeout in a row. An allowed request starts it over.
 pub const PAUSES: [Duration; 3] = [
@@ -91,8 +98,12 @@ pub struct Prompt {
     pub detail: String,
     /// Unix milliseconds by which the request is denied.
     pub deadline: u64,
-    /// The folder a command would run in, when "Always allow" is offered.
+    /// The folder a command would run in, when "Always allow" is offered, or
+    /// the one an agent's own question is about.
     pub folder: Option<String>,
+    /// The agent's tab, when this is its own question: it can be answered
+    /// there too, and only once, never for a while or for good.
+    pub session: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,6 +138,9 @@ pub struct Request {
     pub scope: String,
     /// The local folder a command runs in; "Always allow" needs one.
     pub folder: Option<String>,
+    /// Set for what Claude Code or Codex asks by itself: the tab it would
+    /// otherwise ask in. Without an answer here it asks there.
+    pub session: Option<String>,
 }
 
 #[derive(Default)]
@@ -167,6 +181,7 @@ pub struct Approvals {
     show: Mutex<Option<Show>>,
     answer_wait: Duration,
     queue_wait: Duration,
+    question_wait: Duration,
     pauses: [Duration; 3],
 }
 
@@ -191,6 +206,7 @@ impl Approvals {
             show: Mutex::new(None),
             answer_wait,
             queue_wait,
+            question_wait: QUESTION_WAIT,
             pauses: PAUSES,
         }
     }
@@ -252,7 +268,13 @@ impl Approvals {
             }
         }
         // `waiting` holds the requests not yet shown.
-        if state.waiting.len() >= MAX_WAITING {
+        let question = request.session.is_some();
+        let alike = state
+            .waiting
+            .values()
+            .filter(|w| w.session.is_some() == question)
+            .count();
+        if alike >= if question { MAX_QUESTIONS } else { MAX_WAITING } {
             return Decision::QueueFull;
         }
         state.next += 1;
@@ -260,9 +282,11 @@ impl Approvals {
         state.queue.push_back(id);
         state.waiting.insert(id, request);
         state.owners.insert(id, agent);
-        let decision = self.wait(&mut state, id);
+        let decision = self.wait(&mut state, id, question);
         state.owners.remove(&id);
         match decision {
+            // Each question comes from a process of its own that then ends.
+            _ if question => {}
             Decision::Allowed => {
                 state.strikes.remove(&agent);
             }
@@ -285,8 +309,13 @@ impl Approvals {
 
     /// Waits for request `id`: shows it when its turn comes, then waits for
     /// the answer, the deadline or a cancel.
-    fn wait(&self, state: &mut MutexGuard<'_, State>, id: u64) -> Decision {
+    fn wait(&self, state: &mut MutexGuard<'_, State>, id: u64, question: bool) -> Decision {
         let asked = Instant::now();
+        let (answer_wait, queue_wait) = if question {
+            (self.question_wait, self.question_wait)
+        } else {
+            (self.answer_wait, self.queue_wait)
+        };
         loop {
             if let Some(decision) = state.answers.remove(&id) {
                 return decision;
@@ -301,8 +330,13 @@ impl Approvals {
                         tool: waiting.tool.clone(),
                         target: waiting.target.clone(),
                         detail: waiting.detail.clone(),
-                        deadline: unix_millis_after(self.answer_wait),
-                        folder: if always { waiting.folder.clone() } else { None },
+                        deadline: unix_millis_after(answer_wait),
+                        folder: if always || question {
+                            waiting.folder.clone()
+                        } else {
+                            None
+                        },
+                        session: waiting.session.clone(),
                     };
                     state.shown = Some(waiting);
                     self.tell(Some(&prompt));
@@ -311,8 +345,8 @@ impl Approvals {
                 continue;
             }
             let deadline = match &state.open {
-                Some((p, opened)) if p.id == id => *opened + self.answer_wait,
-                _ => asked + self.queue_wait,
+                Some((p, opened)) if p.id == id => *opened + answer_wait,
+                _ => asked + queue_wait,
             };
             if Instant::now() >= deadline {
                 state.queue.retain(|q| *q != id);
@@ -375,6 +409,47 @@ impl Approvals {
         state.answers.insert(id, Decision::Cancelled);
     }
 
+    /// Leaves the question on screen, if it is `id`, to the agent's own tab.
+    pub fn hand_back(&self, id: u64) -> bool {
+        let mut state = self.state.lock();
+        let open = state
+            .open
+            .as_ref()
+            .is_some_and(|(p, _)| p.id == id && p.session.is_some());
+        if open {
+            self.cancel(&mut state, id);
+            self.changed.notify_all();
+        }
+        open
+    }
+
+    /// The user typed in the tab `session`: they answer its agent there, so
+    /// its questions, shown or waiting, are over here.
+    pub fn answered_in_tab(&self, session: &str) {
+        let mut state = self.state.lock();
+        let asks = |s: &Option<String>| s.as_deref() == Some(session);
+        let mut ids: Vec<u64> = state
+            .waiting
+            .iter()
+            .filter(|(_, request)| asks(&request.session))
+            .map(|(id, _)| *id)
+            .collect();
+        ids.extend(
+            state
+                .open
+                .as_ref()
+                .filter(|(p, _)| asks(&p.session))
+                .map(|(p, _)| p.id),
+        );
+        if ids.is_empty() {
+            return;
+        }
+        for id in ids {
+            self.cancel(&mut state, id);
+        }
+        self.changed.notify_all();
+    }
+
     /// Whether the agent's last request was allowed without a dialog; true
     /// once, for the audit.
     pub fn take_granted(&self, agent: u32) -> bool {
@@ -402,6 +477,8 @@ impl Approvals {
         let mut rule = None;
         if let (true, Some(request)) = (allow, state.shown.take()) {
             match remember {
+                // Its own question is allowed once, whatever was asked for.
+                _ if request.session.is_some() => {}
                 Remember::Once => {}
                 Remember::TenMinutes => state.grants.push(Grant {
                     agent: request.agent,
@@ -876,5 +953,86 @@ mod tests {
         let (_, rule) = approvals.answer_remembering(id, true, Remember::Always);
         assert_eq!(rule, None);
         assert_eq!(waiting.join().unwrap(), Decision::Allowed);
+    }
+
+    /// What the agent of `tab` asks by itself.
+    fn question(tab: &str) -> Request {
+        Request {
+            session: Some(tab.into()),
+            folder: Some("C:\\code".into()),
+            ..request("agent_command", "npm test")
+        }
+    }
+
+    fn asked(approvals: &Arc<Approvals>, request: Request) -> std::thread::JoinHandle<Decision> {
+        let approvals = approvals.clone();
+        std::thread::spawn(move || approvals.ask(request))
+    }
+
+    #[test]
+    fn a_question_is_allowed_once_whatever_the_answer_asks_for() {
+        for remember in [Remember::TenMinutes, Remember::Always] {
+            let (approvals, _) = approvals(20);
+            let first = question("a");
+            let ask = asked(&approvals, first.clone());
+            let id = wait_for_prompt(&approvals);
+            // It outlives an ordinary request's time and names its folder.
+            std::thread::sleep(Duration::from_millis(60));
+            let shown = approvals.current().unwrap();
+            assert_eq!((shown.id, shown.folder), (id, first.folder.clone()));
+            assert_eq!(
+                approvals.answer_remembering(id, true, remember),
+                (true, None)
+            );
+            assert_eq!(ask.join().unwrap(), Decision::Allowed);
+            let again = asked(&approvals, first);
+            assert!(approvals.answer(wait_for_prompt(&approvals), false));
+            assert_eq!(again.join().unwrap(), Decision::Denied);
+        }
+    }
+
+    #[test]
+    fn typing_in_a_tab_ends_its_questions_and_no_others() {
+        let (approvals, shown) = approvals(10_000);
+        let shown_one = asked(&approvals, question("a"));
+        wait_for_prompt(&approvals);
+        let waiting = asked(&approvals, question("a"));
+        wait_for(|| approvals.state.lock().waiting.len() == 1);
+        let other = asked(&approvals, question("b"));
+        wait_for(|| approvals.state.lock().waiting.len() == 2);
+        approvals.answered_in_tab("c");
+        assert_eq!(approvals.state.lock().waiting.len(), 2);
+        approvals.answered_in_tab("a");
+        assert_eq!(shown_one.join().unwrap(), Decision::Cancelled);
+        assert_eq!(waiting.join().unwrap(), Decision::Cancelled);
+        let id = wait_for_prompt(&approvals);
+        assert_eq!(approvals.current().unwrap().session.as_deref(), Some("b"));
+        assert!(!approvals.hand_back(id + 1));
+        assert!(approvals.hand_back(id));
+        assert_eq!(other.join().unwrap(), Decision::Cancelled);
+        assert_eq!(shown.lock().last(), Some(&None));
+        // An agent's request over MCP has no tab to go back to.
+        let action = asked(&approvals, request("run_command", "dir"));
+        assert!(!approvals.hand_back(wait_for_prompt(&approvals)));
+        approvals.cancel_all();
+        assert_eq!(action.join().unwrap(), Decision::Cancelled);
+    }
+
+    #[test]
+    fn questions_and_requests_wait_in_places_of_their_own() {
+        let (approvals, _) = approvals(10_000);
+        let mut asks = vec![asked(&approvals, question("a"))];
+        wait_for_prompt(&approvals);
+        for _ in 0..MAX_QUESTIONS {
+            asks.push(asked(&approvals, question("a")));
+        }
+        wait_for(|| approvals.state.lock().waiting.len() == MAX_QUESTIONS);
+        assert_eq!(approvals.ask(question("a")), Decision::QueueFull);
+        asks.push(asked(&approvals, request("run_command", "dir")));
+        wait_for(|| approvals.state.lock().waiting.len() == MAX_QUESTIONS + 1);
+        approvals.cancel_all();
+        for ask in asks {
+            assert_eq!(ask.join().unwrap(), Decision::Cancelled);
+        }
     }
 }
