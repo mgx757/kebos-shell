@@ -187,6 +187,45 @@ fn the_script_runs_in_sh() {
     assert_eq!(found["three"].text.trim(), "end");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_live_view_leaves_no_command_behind() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = std::env::temp_dir().join(new_mark());
+    std::fs::create_dir(&folder).unwrap();
+    // The first command of the overview hangs.
+    let (stuck, note) = (folder.join("uname"), folder.join("pid"));
+    let text = format!("#!/bin/sh\necho $$ >'{}'\nexec sleep 60\n", note.display());
+    std::fs::write(&stuck, text).unwrap();
+    std::fs::set_permissions(&stuck, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", folder.display(), std::env::var("PATH").unwrap());
+    let mut child = Command::new("sh")
+        .env("PATH", path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let script = watch::live_script("@@m", &Live::Overview).unwrap();
+    input.write_all(script.as_bytes()).unwrap();
+    let wait = |done: &dyn Fn() -> bool| {
+        (0..50).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            done()
+        })
+    };
+    let pid = || std::fs::read_to_string(&note).unwrap_or_default();
+    assert!(wait(&|| pid().ends_with('\n')));
+    let process = std::path::PathBuf::from(format!("/proc/{}/stat", pid().trim()));
+    assert!(process.exists());
+    drop(input);
+    child.wait().unwrap();
+    // Gone, or a zombie nobody has collected.
+    assert!(wait(
+        &|| std::fs::read_to_string(&process).map_or(true, |stat| stat.contains(") Z "))
+    ));
+}
+
 #[test]
 fn a_failed_connection_says_what_to_do() {
     let code = |text: &str, status| connection_error(text, Some(status)).code;

@@ -446,6 +446,8 @@ export function onFilesDropped(handler: (paths: string[]) => void) {
   return () => void stop.then((unlisten) => unlisten());
 }
 
+let opening: Promise<unknown> = Promise.resolve();
+
 /**
  * Keeps reading a server into `onEvent` until the returned function is
  * called. The back end keeps one view open: a new one ends the one before.
@@ -459,7 +461,12 @@ export async function watchServer(
   const channel = new Channel<ServerEvent>((event) => {
     if (open) onEvent(event);
   });
-  const watch = await call<number>('server_watch', { id, live, channel });
+  // One after another: the back end keeps only the view that opened last.
+  const opened = opening.then(() =>
+    call<number>('server_watch', { id, live, channel }),
+  );
+  opening = opened.catch(() => {});
+  const watch = await opened;
   return () => {
     if (!open) return;
     open = false;

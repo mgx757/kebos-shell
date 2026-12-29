@@ -131,7 +131,10 @@ fn slow() -> Vec<(&'static str, String)> {
     .into()
 }
 
-fn live_script(mark: &str, live: &Live) -> AppResult<String> {
+/// Ends a process and everything under it.
+const STOP: &str = "stop() {\nset -- $1 $(cat /proc/$1/task/*/children 2>/dev/null || pgrep -P $1 2>/dev/null)\nkill $1 2>/dev/null\nshift\nfor c in \"$@\"; do stop $c; done\n}\n";
+
+pub(super) fn live_script(mark: &str, live: &Live) -> AppResult<String> {
     let work = match live {
         Live::Overview => format!(
             // The second reading comes after a second, for the first CPU figure.
@@ -146,13 +149,15 @@ fn live_script(mark: &str, live: &Live) -> AppResult<String> {
                 Some(rest) => format!("docker logs -f {rest}"),
                 None => command.replacen("journalctl ", "journalctl -f ", 1),
             };
-            format!("printf '\\n{mark} logs\\n'\nexec {command}")
+            format!(
+                "printf '\\n{mark} logs\\n'\n{command}\nprintf '\\n{mark} end %s\\n' $?\n"
+            )
         }
     };
-    // `cat` returns when ssh is gone. The watcher in between notices work that
-    // ended by itself, such as the log of a container that stopped.
+    // `cat` returns when ssh is gone. Then the work ends with what it started:
+    // a command that hangs would otherwise stay behind.
     Ok(format!(
-        "{PRELUDE}{{\n({work}) </dev/null &\np=$!\n(while kill -0 $p 2>/dev/null; do sleep 2; done; printf '\\n{mark} end\\n') </dev/null &\nw=$!\ncat >/dev/null\nkill $p $w 2>/dev/null\nexit 0\n}}\n"
+        "{PRELUDE}{STOP}{{\n({work}) </dev/null &\np=$!\ncat >/dev/null\nstop $p\nexit 0\n}}\n"
     ))
 }
 
@@ -268,11 +273,11 @@ enum End {
 }
 
 fn follow(receive: &Receiver<String>, mark: &str, send: &impl Fn(Event) -> bool) -> End {
-    let (start, end) = (format!("{mark} logs"), format!("{mark} end"));
+    let (start, end) = (format!("{mark} logs"), format!("{mark} end "));
     let mut started = false;
     let mut told = false;
-    let mut closed = false;
-    while !closed {
+    let mut status: Option<String> = None;
+    while status.is_none() {
         // Waits for a line, then for the rest of its batch.
         let Ok(first) = receive.recv() else {
             return End::Closed { started };
@@ -282,8 +287,8 @@ fn follow(receive: &Receiver<String>, mark: &str, send: &impl Fn(Event) -> bool)
         for line in std::iter::once(first).chain(receive.try_iter().take(4 * MAX_BATCH)) {
             if line == start {
                 started = true;
-            } else if line == end {
-                closed = true;
+            } else if let Some(code) = line.strip_prefix(&end) {
+                status = Some(code.to_owned());
             } else if started && !line.trim().is_empty() {
                 batch.push(parse::log_line(&line));
             }
@@ -297,7 +302,12 @@ fn follow(receive: &Receiver<String>, mark: &str, send: &impl Fn(Event) -> bool)
             }
         }
     }
-    End::Because(AppError::new(ErrorCode::NotFound, "The log ended."))
+    // The log of a container that stopped ends well; anything else said why.
+    End::Because(if status.as_deref() == Some("0") {
+        AppError::new(ErrorCode::NotFound, "The log ended.")
+    } else {
+        AppError::io("The log could not be followed.")
+    })
 }
 
 fn overviews(receive: &Receiver<String>, mark: &str, send: &impl Fn(Event) -> bool) -> End {
@@ -418,22 +428,20 @@ mod tests {
 
     #[test]
     fn a_log_is_sent_in_batches_until_it_ends() {
-        let lines = [
-            "Welcome!",
-            "@@m logs",
-            "one",
-            "",
-            "\u{1b}[31mtwo",
-            "@@m end",
-        ];
-        let (events, end) = play(&lines, |r, s| follow(r, "@@m", &s));
-        assert_eq!(
-            events,
-            [Event::Lines {
-                lines: vec!["one".into(), "two".into()]
-            }]
-        );
-        assert!(matches!(end, End::Because(_)));
+        for (last, code) in [
+            ("@@m end 0", ErrorCode::NotFound),
+            ("@@m end 127", ErrorCode::Io),
+        ] {
+            let lines = ["Welcome!", "@@m logs", "one", "", "\u{1b}[31mtwo", last];
+            let (events, end) = play(&lines, |r, s| follow(r, "@@m", &s));
+            assert_eq!(
+                events,
+                [Event::Lines {
+                    lines: vec!["one".into(), "two".into()]
+                }]
+            );
+            assert!(matches!(end, End::Because(e) if e.code == code));
+        }
     }
 
     #[test]
@@ -446,11 +454,10 @@ mod tests {
             priority: Priority::Error,
         };
         let script = live_script("@@m", &logs(Kind::Container, "web")).unwrap();
-        assert!(script.contains("exec docker logs -f --timestamps --tail 300 'web' 2>&1"));
+        assert!(script.contains("\ndocker logs -f --timestamps --tail 300 'web' 2>&1"));
         let script = live_script("@@m", &logs(Kind::Service, "a.service")).unwrap();
-        assert!(script.contains(
-            "exec journalctl -f -n 300 --no-pager -o short-iso -p err -u 'a.service' 2>&1"
-        ));
+        assert!(script
+            .contains("\njournalctl -f -n 300 --no-pager -o short-iso -p err -u 'a.service' 2>&1"));
         assert!(live_script("@@m", &logs(Kind::Container, "a;b")).is_err());
         assert!(!live_script("@@m", &Live::Overview)
             .unwrap()

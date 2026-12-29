@@ -100,7 +100,11 @@ export function chartPath(
   return points
     .flatMap((p) => {
       const value = p[key];
-      if (value === null || p.at < start) return [];
+      if (p.at < start) return [];
+      if (value === null) {
+        last = null;
+        return [];
+      }
       const jump = last === null || p.at - last > GAP ? 'M' : 'L';
       last = p.at;
       const x = ((p.at - start) / (end - start)) * width;

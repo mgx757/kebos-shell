@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { PointerEvent, ReactNode } from 'react';
+import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import {
   AlertTriangle,
   Box,
@@ -66,15 +66,44 @@ function Chart({
       ),
     );
   };
+  const onKeyDown = (event: KeyboardEvent) => {
+    const from = points.findIndex((p) => p.at === hover);
+    const now = from < 0 ? points.length : from;
+    const to = {
+      ArrowLeft: now - 1,
+      ArrowRight: now + 1,
+      Home: 0,
+      End: points.length - 1,
+    }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    const next = points[Math.min(Math.max(to, 0), points.length - 1)];
+    if (next) setHover(next.at);
+  };
   const point = hover === null ? undefined : points.find((p) => p.at === hover);
+  const shown = point ?? points[points.length - 1];
   const x = point ? ((point.at - start) / (end - start)) * W : 0;
   return (
     <div className="server-chart" dir="ltr">
       <svg
         viewBox={`0 0 ${W} ${H}`}
         preserveAspectRatio="none"
-        role="img"
+        role="slider"
+        tabIndex={0}
         aria-label={label}
+        aria-valuemin={start}
+        aria-valuemax={end}
+        aria-valuenow={shown?.at ?? end}
+        aria-valuetext={
+          shown
+            ? [
+                new Date(shown.at).toLocaleTimeString(locale()),
+                ...series.map((s) => `${s.name} ${format(shown[s.key])}`),
+              ].join(', ')
+            : undefined
+        }
+        onKeyDown={onKeyDown}
+        onBlur={() => setHover(null)}
         onPointerMove={onMove}
         onPointerLeave={() => setHover(null)}
       >

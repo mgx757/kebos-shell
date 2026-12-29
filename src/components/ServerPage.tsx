@@ -274,7 +274,9 @@ export default function ServerPage({
   const known = tab === 'overview' ? data.overview !== undefined : false;
   // A live view that ended keeps what it showed, with a note; without any,
   // the reason takes its place. A log that ended by itself is no failure.
-  const logEnded = tab === 'logs' && ended?.code === 'not_found';
+  // One whose command failed says why in its own lines.
+  const logFailed = tab === 'logs' && ended?.code === 'io' && lines.length > 0;
+  const logEnded = logFailed || (tab === 'logs' && ended?.code === 'not_found');
   const problem = streams
     ? ended && !known && !lines.length && !logEnded
       ? { code: ended.code as string, text: errorMessage(ended) }
@@ -716,7 +718,9 @@ export default function ServerPage({
             </p>
           )}
           {logEnded ? (
-            <p className="server-note">{t('server.logs.ended')}</p>
+            <p className="server-note">
+              {logFailed ? t('server.logs.failed') : t('server.logs.ended')}
+            </p>
           ) : null}
         </>
       ) : null}

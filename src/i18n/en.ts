@@ -1510,6 +1510,7 @@ export const en = {
       pause: 'Pause',
       resume: 'Resume',
       noMatch: 'No line matches.',
+      failed: 'The log could not be followed. Its last lines say why.',
       ended: 'The log ended: what wrote it has stopped.',
       none: 'No lines. This user may not be allowed to read the log.',
     },

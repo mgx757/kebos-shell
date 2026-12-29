@@ -126,6 +126,11 @@ test('a chart line breaks where readings are missing', () => {
     chartPath(points, 'cpu', 100, 120, 10),
     'M60.0,10.0L63.0,5.0M120.0,0.0',
   );
+  const hole = [at(0, 0), at(3000, null), at(6000, 0), at(120_000, 0)];
+  assert.equal(
+    chartPath(hole, 'cpu', 100, 120, 10),
+    'M0.0,10.0M6.0,10.0M120.0,10.0',
+  );
   assert.equal(chartPath(points, 'sent', 100, 120, 10), '');
   assert.equal(chartPath([], 'cpu', 100, 120, 10), '');
 });
