@@ -2,6 +2,42 @@
 
 Built from the verification records in `docs/`. Newest first.
 
+## 1.18.0
+
+A page for each of your servers.
+
+- **Manage a server.** On the Hosts page, **Manage** opens a server's own page, over the SSH connection you already have. Nothing is installed on the server.
+- **Problems first.** Failed services, unhealthy containers, nearly full disks and memory, and a needed reboot are at the top. Services and containers have a button to their details.
+- **Live numbers.** CPU, memory and network refresh every three seconds, with a chart of the last ten minutes. Disks, uptime, load and last logins are there too.
+- **Details of each service and container**: its state, memory, restarts and last log lines, with start at boot for a service and the restart policy for a container.
+- **Follow a log as it is written**, pause it and search its lines.
+- **Services, Docker, processes, ports and logs**, each in its own tab. Ports show which ones listen beyond the server itself.
+- **Watching only, until you say so.** Turn on control for one server to start, stop and restart its services and containers. Each time, you see the exact command and confirm it.
+- **What it never does.** It never keeps or sends a password. If the server asks for one for `sudo`, the command is copied for you to finish in the terminal. SSH, network, VPN and firewall services are changed from a terminal only, so one press can't lock you out. AI agents and phones can't use this page.
+- **What it needs.** A Linux server and an SSH key; the key button on the host's card makes one. Services and logs need systemd.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.18.0
+
+صفحة لكل خادم من خوادمك.
+
+- **إدارة الخادم.** زر **إدارة** في صفحة الخوادم يفتح صفحة خاصة بالخادم عبر اتصال SSH الموجود عندك، ولا يُثبَّت شيء على الخادم.
+- **المشاكل أولًا.** تظهر في الأعلى الخدمات الفاشلة والحاويات غير السليمة والأقراص والذاكرة شبه الممتلئة والحاجة إلى إعادة التشغيل، ولكل خدمة أو حاوية زر يفتح تفاصيلها.
+- **أرقام مباشرة.** يتحدّث المعالج والذاكرة والشبكة كل ثلاث ثوانٍ مع رسم لآخر عشر دقائق، ومعها الأقراص ومدة التشغيل والحِمل وآخر عمليات الدخول.
+- **تفاصيل كل خدمة وحاوية**: حالتها وذاكرتها ومرات إعادة تشغيلها وآخر أسطر سجلها، مع التشغيل عند الإقلاع للخدمة وسياسة إعادة التشغيل للحاوية.
+- **متابعة السجل لحظة كتابته**، مع إيقافه مؤقتًا والبحث في أسطره.
+- **الخدمات وDocker والعمليات والمنافذ والسجلات.** وتوضّح المنافذ أيها مفتوح من خارج الخادم.
+- **مراقبة فقط حتى تقرر أنت.** فعّل التحكم لخادم بعينه لتشغّل خدماته وحاوياته وتوقفها وتعيد تشغيلها. وفي كل مرة ترى الأمر نفسه وتؤكده.
+- **ما لا تفعله أبدًا.** لا تحفظ كلمة سر ولا ترسلها. وإذا طلبها الخادم لأجل `sudo` يُنسخ الأمر لتكمله في الطرفية. وخدمات SSH والشبكة وVPN والجدار الناري لا تُغيَّر إلا من الطرفية، حتى لا تقفل ضغطةٌ واحدة الخادم عليك. ولا يصل وكلاء الذكاء الاصطناعي ولا الهاتف إلى هذه الصفحة.
+- **ما تحتاجه.** خادم Linux ومفتاح SSH، وزر المفتاح على بطاقة الخادم ينشئه لك. وتحتاج الخدمات والسجلات إلى systemd.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
 ## 1.17.0
 
 Clearer usage meters, and a calmer window.

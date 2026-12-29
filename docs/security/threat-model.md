@@ -290,6 +290,24 @@ Both agents run a `PermissionRequest` hook before they ask the user. When the se
 | A project's files name a task that is more than a name | Script and target names go into a command line only if they are letters, digits, `-`, `_`, `:` or `.`, and don't start like an option. What a script holds is shown beside it. Listing runs nothing; running a task runs the project's own code, as typing it would |
 | A secret is saved in a command | The form says the file is plain text. The app can't recognise one |
 
+### 3i. The server page (1.18)
+
+`server.rs` runs `ssh` with `BatchMode=yes` and gives `sh` on the server a script on standard input. Only the interface's own IPC commands reach it: no MCP tool and no phone message does.
+
+| Threat | Mitigation |
+| --- | --- |
+| A name from the server becomes a command there | The scripts are fixed text. Only a unit or container name goes into one, after `valid_unit` or `valid_container` (ASCII letters, digits and a few signs, no quote or space) and inside quotes (`only_plain_names_reach_a_command`) |
+| The page changes a server nobody meant to change | `control` in `hosts.json` is off by default, is set only by its own switch, and goes off when the host's address, port, user or jump host changes (`control_is_only_set_by_its_switch_and_stays_with_the_server`). `act` refuses without it (`nothing_runs_while_control_is_off`), and each action is confirmed with its command shown |
+| One press locks the owner out | SSH, network, VPN and firewall services are refused in the back end by name (`what_keeps_the_server_reachable_is_never_changed`). A service with an unusual name, or a container that carries the owner's VPN, is not recognised |
+| A password leaks | None is asked for, kept or sent: `ssh` runs in batch mode and `sudo` with `-n`. Without a key, or when `sudo` wants a password, the user goes to a terminal |
+| What a server prints misleads the page | Output is read between marks made up for each run (`sections_need_the_mark_of_their_own_run`), capped at 4 MiB, stripped of control characters, and shown as text. A hostile server can still lie about itself |
+| A live view keeps running after the page | Only one is open at a time in the app. The remote script stops its own work when its standard input closes, which happens when the page, its tab or the app closes, or the window is hidden |
+| A server floods the page | Lines are cut in length, a batch and the page's list have a limit, and a full queue makes the server wait |
+| A container's settings show its secrets | The details ask Docker for named fields only, never for environment variables (`details_are_read_without_secrets`) |
+| A dropped connection hides what happened | An action with no answer is reported as one that may have run, and the page reads again |
+
+A server user who may use Docker has root's power there; the page says so. A command that times out here may go on running on the server.
+
 ### 4. Credential Manager
 
 **Who's on the other side:** Windows, which protects the values with the user's logon.

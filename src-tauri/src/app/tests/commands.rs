@@ -791,6 +791,7 @@ fn hosts_are_added_changed_and_removed_and_bad_ones_are_refused() {
             group_color: input.group_color,
             tmux: input.tmux.clone(),
             forwards: input.forwards.clone(),
+            control: false,
         };
         assert_eq!(
             code(s.update_host(changed)),

@@ -53,6 +53,16 @@ pub enum ErrorCode {
     NoCommit,
     /// The repository has no branch checked out.
     NoBranch,
+    /// An SSH server's key isn't trusted, or it changed.
+    SshHostKey,
+    /// An SSH server took no key, and this can't ask for a password.
+    SshKeyNeeded,
+    /// An SSH server did not answer.
+    ServerUnreachable,
+    /// A server stopped answering; what it was asked may have run.
+    ServerTimeout,
+    /// The server page only knows Linux.
+    ServerUnsupported,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -89,6 +99,11 @@ impl ErrorCode {
             Self::NoRepository => "no_repository",
             Self::NoCommit => "no_commit",
             Self::NoBranch => "no_branch",
+            Self::SshHostKey => "ssh_host_key",
+            Self::SshKeyNeeded => "ssh_key_needed",
+            Self::ServerUnreachable => "server_unreachable",
+            Self::ServerTimeout => "server_timeout",
+            Self::ServerUnsupported => "server_unsupported",
         }
     }
 }

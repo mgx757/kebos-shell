@@ -38,6 +38,17 @@ import type {
   Notice,
   Host,
   HostCheck,
+  ServerActionCommand,
+  ServerActionResult,
+  ServerActivity,
+  ServerContainer,
+  ServerDetail,
+  ServerEvent,
+  ServerLive,
+  ServerPart,
+  ServerService,
+  ServerTarget,
+  ServerVerb,
   SftpListing,
   HostInput,
   ConfigImport,
@@ -115,6 +126,20 @@ export const api = {
   addHost: (host: HostInput) => call<Host[]>('add_host', { host }),
   updateHost: (host: Host) => call<Host[]>('update_host', { host }),
   sshCheckHost: (id: string) => call<HostCheck>('ssh_check_host', { id }),
+  serverDetail: (id: string, target: ServerTarget) =>
+    call<ServerDetail>('server_detail', { id, target }),
+  serverServices: (id: string) =>
+    call<ServerPart<ServerService>>('server_services', { id }),
+  serverContainers: (id: string) =>
+    call<ServerPart<ServerContainer>>('server_containers', { id }),
+  serverActivity: (id: string) =>
+    call<ServerActivity>('server_activity', { id }),
+  serverActionCommand: (id: string, target: ServerTarget, verb: ServerVerb) =>
+    call<ServerActionCommand>('server_action_command', { id, target, verb }),
+  serverAction: (id: string, target: ServerTarget, verb: ServerVerb) =>
+    call<ServerActionResult>('server_action', { id, target, verb }),
+  setHostControl: (id: string, on: boolean) =>
+    call<Host[]>('set_host_control', { id, on }),
   sftpList: (id: string, path: string) =>
     call<SftpListing>('sftp_list', { id, path }),
   sftpDownload: (id: string, remote: string, local: string) =>
@@ -419,4 +444,35 @@ export function onFilesDropped(handler: (paths: string[]) => void) {
     handler(payload.paths ?? []),
   );
   return () => void stop.then((unlisten) => unlisten());
+}
+
+let opening: Promise<unknown> = Promise.resolve();
+
+/**
+ * Keeps reading a server into `onEvent` until the returned function is
+ * called. The back end keeps one view open: a new one ends the one before.
+ * One that is no longer `wanted` when its turn comes never opens.
+ */
+export async function watchServer(
+  id: string,
+  live: ServerLive,
+  onEvent: (event: ServerEvent) => void,
+  wanted: () => boolean,
+): Promise<() => void> {
+  let open = true;
+  const channel = new Channel<ServerEvent>((event) => {
+    if (open) onEvent(event);
+  });
+  // One after another: the back end keeps only the view that opened last.
+  const opened = opening.then(() =>
+    wanted() ? call<number>('server_watch', { id, live, channel }) : null,
+  );
+  opening = opened.catch(() => {});
+  const watch = await opened;
+  if (watch === null) return () => {};
+  return () => {
+    if (!open) return;
+    open = false;
+    void call<void>('server_unwatch', { watch }).catch(() => {});
+  };
 }

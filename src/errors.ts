@@ -23,7 +23,12 @@ export type ErrorCode =
   | 'git_too_old'
   | 'no_repository'
   | 'no_commit'
-  | 'no_branch';
+  | 'no_branch'
+  | 'ssh_host_key'
+  | 'ssh_key_needed'
+  | 'server_unreachable'
+  | 'server_timeout'
+  | 'server_unsupported';
 
 /** A rejected command, carrying the back end's error code. */
 export class AppError extends Error {
@@ -67,6 +72,11 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   'pinned_sessions_running',
   'update_while_elevated',
   'unsupported_platform',
+  'ssh_host_key',
+  'ssh_key_needed',
+  'server_unreachable',
+  'server_timeout',
+  'server_unsupported',
   'io',
 ];
 

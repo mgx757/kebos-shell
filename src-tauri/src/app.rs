@@ -35,6 +35,7 @@ pub struct AppState {
     store: Mutex<ProjectStore>,
     settings: Mutex<SettingsStore>,
     hosts: Mutex<HostStore>,
+    pub server_watches: crate::server::Watches,
     commands: Mutex<CommandStore>,
     /// The tabs that projects' lines ran in.
     line_tabs: run_line::LineTabs,
@@ -147,6 +148,7 @@ impl AppState {
             store: Mutex::new(store),
             settings: Mutex::new(settings),
             hosts: Mutex::new(HostStore::open(data.join("hosts.json"))),
+            server_watches: crate::server::Watches::default(),
             commands: Mutex::new(CommandStore::open(data.join("commands.json"))),
             line_tabs: run_line::LineTabs::default(),
             scrollback: ScrollbackStore::new(data.join("scrollback"), keep_output),
@@ -824,6 +826,10 @@ impl AppState {
 
     pub fn update_host(&self, host: SshHost) -> AppResult<Vec<SshHost>> {
         self.hosts.lock().update(host)
+    }
+
+    pub fn set_host_control(&self, id: &str, on: bool) -> AppResult<Vec<SshHost>> {
+        self.hosts.lock().set_control(id, on)
     }
 
     pub fn remove_host(&self, id: &str) -> AppResult<Vec<SshHost>> {

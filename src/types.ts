@@ -679,6 +679,121 @@ export interface Host {
   tmux?: string;
   /** Local ports forwarded to the host while connected. */
   forwards?: Forward[];
+  /** The server page may start, stop and restart things there. */
+  control?: boolean;
+}
+
+// The server page, mirroring src-tauri/src/server.rs. Sizes are in bytes.
+export interface ServerOverview {
+  hostName: string;
+  os: string;
+  kernel: string;
+  uptimeSeconds: number | null;
+  load: number[];
+  cores: number | null;
+  cpu: number | null;
+  memoryTotal: number | null;
+  memoryUsed: number | null;
+  swapTotal: number | null;
+  swapUsed: number | null;
+  received: number | null;
+  sent: number | null;
+  disks: {
+    device: string;
+    mount: string;
+    total: number;
+    used: number;
+    percent: number;
+  }[];
+  logins: string[];
+  /** Unit names; null without systemd. */
+  failedServices: string[] | null;
+  runningServices: number | null;
+  /** Null where Docker can't be asked. */
+  containers: { running: number; total: number; troubled: string[] } | null;
+  rebootNeeded: boolean;
+}
+export type ServerPart<T> =
+  { status: 'ready'; items: T[] } | { status: 'unavailable'; reason: string };
+export interface ServerService {
+  name: string;
+  active: string;
+  sub: string;
+  description: string;
+  /** Keeps the server reachable: changed only from a terminal. */
+  guarded: boolean;
+}
+export interface ServerContainer {
+  id: string;
+  name: string;
+  image: string;
+  state: string;
+  status: string;
+  ports: string;
+}
+export interface ServerActivity {
+  processes: ServerPart<{
+    pid: number;
+    user: string;
+    cpu: number;
+    memory: number;
+    elapsed: string;
+    command: string;
+  }>;
+  ports: ServerPart<{
+    port: number;
+    addresses: string[];
+    process: string | null;
+    open: boolean;
+  }>;
+}
+export interface ServerTarget {
+  kind: 'service' | 'container';
+  name: string;
+}
+export type ServerVerb = 'start' | 'stop' | 'restart';
+export type LogPriority = 'all' | 'warning' | 'error';
+/** What the page keeps reading over one open connection. */
+export type ServerLive =
+  | { view: 'overview' }
+  | { view: 'logs'; target: ServerTarget | null; priority: LogPriority };
+export type ServerEvent =
+  | { event: 'overview'; overview: ServerOverview }
+  | { event: 'lines'; lines: string[] }
+  | { event: 'ended'; code: string; message: string };
+export type ServerFactKey =
+  | 'state'
+  | 'result'
+  | 'health'
+  | 'exitCode'
+  | 'since'
+  | 'pid'
+  | 'cpu'
+  | 'memory'
+  | 'memoryUse'
+  | 'traffic'
+  | 'tasks'
+  | 'restarts'
+  | 'restartPolicy'
+  | 'boot'
+  | 'image'
+  | 'networks'
+  | 'mounts'
+  | 'created'
+  | 'file';
+export interface ServerDetail {
+  guarded: boolean;
+  facts: ServerPart<{ key: ServerFactKey; value: string }>;
+  logs: ServerPart<string>;
+}
+export interface ServerActionCommand {
+  command: string;
+  terminal: string;
+}
+export interface ServerActionResult {
+  ok: boolean;
+  needsTerminal: boolean;
+  output: string;
 }
 /** `127.0.0.1:localPort` here reaches `remoteHost:remotePort` on the host. */
 export interface Forward {

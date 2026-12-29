@@ -120,7 +120,7 @@ interface WorkspaceState {
   /** `ssh.exe` was not found the last time a connection was tried. */
   sshMissing: boolean;
   /** A host's key waits for the user's trust before the first connection. */
-  hostCheck: { hostId: string; check: HostCheck } | null;
+  hostCheck: { hostId: string; check: HostCheck; connect: boolean } | null;
   /** SSH tabs being reconnected. */
   reconnecting: string[];
   /** The first-time notice that pinned sessions keep running is open. */
@@ -878,14 +878,35 @@ export const workspace = {
       }
     }
     if (check.status === 'unknown' || check.status === 'changed') {
-      update({ hostCheck: { hostId, check } });
+      update({ hostCheck: { hostId, check, connect: true } });
       return;
     }
     await workspace.createSession(`ssh:${hostId}`);
   },
+  /** Shows the host's key to trust, for the server page: no tab opens. One
+   * that can't be checked here goes to a tab, where ssh asks itself. Returns
+   * whether the key turned out to be trusted already. */
+  async checkHostKey(hostId: string): Promise<boolean> {
+    let check: HostCheck = { status: 'skipped' };
+    try {
+      check = await api.sshCheckHost(hostId);
+    } catch {
+      // As for a key that can't be checked.
+    }
+    if (check.status === 'unknown' || check.status === 'changed') {
+      update({ hostCheck: { hostId, check, connect: false } });
+      return false;
+    }
+    if (check.status === 'known') return true;
+    workspace.navigate('terminal');
+    await workspace.createSession(`ssh:${hostId}`);
+    return false;
+  },
   /** The user trusted `key` in HostKeyDialog: it goes to known_hosts, then
-   * the tab opens. */
+   * the tab opens, unless the server page asked. */
   async trustHostAndConnect(hostId: string, keyType: string, key: string) {
+    // Read first: closing the dialog meanwhile must not open a tab.
+    const connect = state.hostCheck?.connect ?? false;
     try {
       await api.sshTrustHost(hostId, keyType, key);
     } catch (error) {
@@ -894,7 +915,7 @@ export const workspace = {
     }
     update({ hostCheck: null });
     workspace.notify(t('hosts.trust.trusted'));
-    await workspace.createSession(`ssh:${hostId}`);
+    if (connect) await workspace.createSession(`ssh:${hostId}`);
   },
   dismissHostCheck() {
     update({ hostCheck: null });
@@ -927,6 +948,9 @@ export const workspace = {
       ? await api.updateHost({ ...host, id })
       : await api.addHost(host);
     update({ hosts });
+  },
+  async setHostControl(id: string, on: boolean) {
+    update({ hosts: await api.setHostControl(id, on) });
   },
   async removeHost(id: string) {
     update({ hosts: await api.removeHost(id) });
