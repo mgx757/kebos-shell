@@ -28,6 +28,8 @@ export const en = {
     terminal: 'Terminal',
     sessions: 'Sessions',
     projects: 'Projects',
+    commands: 'Commands',
+    agents: 'Agents',
     hosts: 'Hosts',
     about: 'About',
     aboutLabel: 'About & Updates',
@@ -150,6 +152,12 @@ export const en = {
     attentionSound: 'Sound for attention requests',
     attentionSoundNote:
       'A chime when a program in a tab asks for your approval. The tab shows a red !.',
+    maxAgents: 'Agents at once',
+    maxAgentsNote:
+      'How many agents from the Agents page can work at the same time. Each uses your plan’s allowance.',
+    questions: 'Answer agents’ questions outside their tab',
+    questionsNote:
+      'When Claude Code or Codex asks for permission in a tab of the Agents page, the question also opens in a dialog here, and on a phone you let answer agents. Allow it once, deny it, or answer in the tab. Applies to tasks you start or continue from now on. Codex asks you once to trust OLUZA Shell’s hook. Off by default.',
     doneSound: 'Sound when a program finishes',
     doneSoundNote:
       'A chime when a program in a tab says it is done or waiting for you.',
@@ -159,7 +167,7 @@ export const en = {
     claude: 'Claude Code',
     codex: 'Codex',
     claudeNote:
-      'Sets its notification channel to iterm2_with_bell, through its own CLI.',
+      'Sets its notification channel to iterm2_with_bell in settings.json.',
     codexNote: 'Turns on notifications under [tui] in config.toml.',
     configured: 'Configured',
     notConfigured: 'Not configured',
@@ -167,12 +175,9 @@ export const en = {
     setUp: 'Set up {name}',
     confirmTitle: 'Set up {name}?',
     confirm: 'Make this change',
-    claudeChange: 'OLUZA Shell will run this command:',
-    codexChange:
+    change:
       'OLUZA Shell will set this in the file below, keeping every other line and comment:',
-    codexBackup: 'A copy of the current file is saved first as {file}.',
-    claudeManual:
-      'Claude Code could not be set up from here. Run this command in a terminal:',
+    backup: 'A copy of the current file is saved first as {file}.',
     done: 'Notifications are set up. Restart the program for them to take effect.',
   },
   rename: {
@@ -210,6 +215,184 @@ export const en = {
       renamed: 'Renamed',
       untracked: 'New',
       conflicted: 'Conflict',
+    },
+  },
+  tools: {
+    title: 'Quick text tools',
+    subtitle: 'The text stays on this PC. Nothing is sent.',
+    choose: 'Tool',
+    text: 'Text',
+    result: 'Result',
+    copy: 'Copy: {name}',
+    names: {
+      json: 'Format JSON',
+      jwt: 'Read JWT',
+      base64: 'Decode Base64',
+      time: 'Unix time',
+    },
+    menu: {
+      json: 'Format JSON…',
+      jwt: 'Read JWT…',
+      base64: 'Decode Base64…',
+      time: 'Convert Unix time…',
+      any: 'Quick text tools…',
+    },
+    problems: {
+      empty: 'Paste or type a text above.',
+      json: 'This is not valid JSON.',
+      jwt: 'This is not a JWT. One has three parts with dots between them.',
+      base64: 'This is not valid Base64.',
+      binary: 'This decodes to {bytes} bytes that are not text.',
+      time: 'Enter a Unix time, such as 1700000000, or a date, such as 2026-01-31 or 2026-01-31T09:00:00Z.',
+    },
+    notVerified:
+      'The signature is not checked, so don’t take these contents as proof of anything.',
+    header: 'Header',
+    payload: 'Payload',
+    claims: {
+      iat: 'Issued',
+      nbf: 'Valid from',
+      exp: 'Expires',
+      expired: 'Expired',
+    },
+    utc: 'UTC',
+    seconds: 'Unix time in seconds',
+    milliseconds: 'Unix time in milliseconds',
+  },
+  commands: {
+    title: 'Commands',
+    intro:
+      'Commands you use often. Run one here, or by name from the command palette ({keys}).',
+    add: 'Save a command',
+    search: 'Search saved commands',
+    general: 'Any folder',
+    run: 'Run',
+    edit: 'Edit {name}',
+    copy: 'Copy {name}',
+    copied: 'Command copied.',
+    remove: 'Delete {name}',
+    removeTitle: 'Delete this command?',
+    removeConfirm: 'Delete command',
+    removed: 'Command deleted.',
+    saved: '{name} saved.',
+    empty: 'No saved commands yet',
+    emptyNote:
+      'Save the ones you type every day. You can also save a command you have just run, from the buttons beside it.',
+    noMatch: 'No saved command matches your search.',
+    typed: 'Typed in the SSH tab. Press Enter there to run it.',
+    sshBusy:
+      'A full-screen program is open in this SSH tab. Close it, then run the command again.',
+    oneLine: 'Only a command of one line can be saved.',
+    form: {
+      addTitle: 'Save a command',
+      editTitle: 'Edit command',
+      name: 'Name',
+      nameHint: 'Run the tests',
+      command: 'Command',
+      help: 'Write {port} for a value to ask for each time, or {port=3000} to suggest one. Write {{port}} for plain braces.',
+      asks: 'Asks for: {names}',
+      project: 'Runs in',
+      anywhere: 'The current tab',
+      anywhereNote:
+        'It runs in the tab in view, or in a new tab if that one is busy.',
+      projectNote:
+        'It runs in a tab in the project’s folder, with the project’s shell and variables. Secret variables are left out.',
+      secrets:
+        'Saved as plain text on this PC. Don’t put passwords or keys in it.',
+      save: 'Save command',
+    },
+    values: {
+      subtitle: 'Fill in the values, then run it.',
+      preview: 'Will run',
+      run: 'Run',
+    },
+  },
+  board: {
+    title: 'Agents',
+    intro:
+      'Each agent works in a separate copy of the code. Your branch changes only when you merge.',
+    newTask: 'New task',
+    empty: 'No tasks yet',
+    emptyNote:
+      'Give Claude or Codex a task. You review what it changed, then merge it or discard it.',
+    columns: {
+      needs: 'Needs you',
+      working: 'Working',
+      ready: 'Ready to review',
+    },
+    columnEmpty: 'None',
+    stopped: 'Stopped',
+    asks: 'Asks: {text}',
+    asksPlain: 'Waiting for your answer',
+    sameTask: 'Another agent has the same task',
+    noChanges: 'No changes yet',
+    openTab: 'Open tab',
+    resume: 'Continue',
+    review: 'Review',
+    from: 'From {branch}',
+    signals:
+      'To see here when an agent needs you, turn on agent notifications in Settings.',
+    openSettings: 'Open Settings',
+    ended: 'Ended lately',
+    merged: 'Merged',
+    discarded: 'Discarded',
+    restore: 'Restore',
+    restored: 'The task is back on the board.',
+    daysLeft: {
+      one: 'Can be restored for one more day',
+      other: 'Can be restored for {count} more days',
+    },
+    form: {
+      title: 'New task',
+      project: 'Project folder',
+      choose: 'Choose a folder',
+      prompt: 'What should the agent do?',
+      promptHint: 'Fix the login error on small screens and add a test.',
+      agents: 'Agent',
+      both: 'With both, each works on the task separately and you compare.',
+      start: 'Start',
+      starting: 'Starting…',
+      startsFrom: 'Starts from the last commit on {branch}.',
+      uncommitted: {
+        one: 'One file has changes in no commit. The agent won’t see them.',
+        other:
+          '{count} files have changes in no commit. The agent won’t see them.',
+      },
+      env: 'Copy {files} to the agent’s copy?',
+      envNote:
+        'The project may need it to run. It can hold secrets, and the agent can read it. Your answer is kept for this project.',
+      envYes: 'Copy',
+      envNo: 'Don’t copy',
+    },
+    reviewPanel: {
+      close: 'Close the review',
+      loading: 'Reading the changes…',
+      refresh: 'Read again',
+      clean: 'Merges into {branch} with no conflict, as one commit.',
+      nothing: 'There is nothing to merge yet.',
+      otherBranch:
+        'This task merges into {branch}, and the project is on another branch now. Switch to {branch}, then read again.',
+      conflicts: 'Conflicts with newer work on {branch}:',
+      askAgent: 'Ask the agent to settle it',
+      conflictPrompt:
+        'The branch {branch} has newer commits that conflict with your work. Merge {branch} into your current branch, settle the conflicts and keep both sides’ intent. Do not change the branch {branch} itself.',
+      working: 'The agent is still working, so this can change.',
+      message: 'Commit message',
+      merge: 'Merge into {branch}',
+      merged: 'Merged into {branch}.',
+      change: 'Ask for a change',
+      changeLabel: 'What should change?',
+      send: 'Send to the agent',
+      sent: 'Sent to {agent}.',
+      copied:
+        'The agent isn’t waiting for input, so the text was copied. Paste it in its tab.',
+      discard: 'Discard',
+      discardConfirm:
+        'Stop the agent and discard its work? You can restore it for 7 days.',
+      discarded: 'Discarded. You can restore it for 7 days.',
+      cancel: 'Cancel',
+      outdated:
+        'The agent changed files after you opened this review. These are the new changes.',
     },
   },
   agentTabs: {
@@ -335,6 +518,8 @@ export const en = {
     newSession: 'New {shell} session',
     connectTo: 'Connect to {host}',
     manageHosts: 'Manage SSH hosts',
+    runTask: 'Run {command}',
+    addCommand: 'Save a command…',
     close: 'Close {name}',
     rename: 'Rename current session',
     pin: 'Pin current session',
@@ -347,6 +532,7 @@ export const en = {
     saveOutput: 'Save output…',
     lastFailed: 'Jump to last failed command',
     freePort: 'Free a port…',
+    tools: 'Quick text tools…',
     settings: 'Open Settings',
     about: 'Open About & Updates',
     project: {
@@ -364,6 +550,7 @@ export const en = {
       layout: 'Layout',
       project: 'Project',
       stack: 'Stack',
+      saved: 'Saved commands',
       terminal: 'Terminal',
       app: 'App',
     },
@@ -404,7 +591,7 @@ export const en = {
       'Start a PowerShell or Command Prompt session. It keeps running while you work in other pages.',
     createFirst: 'Create your first session',
     pinned: 'Pinned',
-    note: 'Closing a session ends its process. Sessions aren’t restored after the app exits.',
+    note: 'Closing a session ends its process. Tabs open again after a restart if you left that on in Settings; administrator tabs don’t.',
   },
   terminal: {
     menuCopy: 'Copy',
@@ -438,6 +625,7 @@ export const en = {
     rerun: 'Rerun',
     rerunBusy: 'Rerun works when the shell is waiting at an empty prompt.',
     select: 'Select block',
+    saveCommand: 'Save this command…',
     commandCopied: 'Command copied.',
     outputCopied: 'Output copied.',
     noOutput: 'This command printed no output.',
@@ -732,7 +920,7 @@ export const en = {
       title: 'Phone',
       enabled: 'Allow a paired phone to connect',
       enabledNote:
-        'Off by default. When on, OLUZA Shell listens on your local network or VPN only, and a phone sees projects, ports, sessions and health, read-only. Administrator and SSH sessions are never shown, and no secrets are sent. Windows may ask you to allow the connection the first time.',
+        'Off by default. When on, OLUZA Shell listens on your local network or VPN only, and a phone sees projects, ports, sessions, health and alerts, read-only. Administrator and SSH sessions are never shown, and no secrets are sent. Windows may ask you to allow the connection the first time.',
       port: 'Port',
       portNote:
         'A number from 1024 to 65535. A phone paired earlier keeps working after a change only if you pair it again.',
@@ -760,6 +948,9 @@ export const en = {
       actions: 'Let {name} start and stop projects',
       actionsNote:
         'Lets this phone start, stop and restart your projects and read their run logs. Each one needs a fresh Face ID on the phone. It cannot add, edit or remove a project, and it cannot run a command. A log can hold anything a program printed.',
+      approvals: 'Let {name} answer AI agents',
+      approvalsNote:
+        'Shows this phone what an agent asks to do through MCP, and what agents on the Agents page ask by themselves if you turned that on in Agent notifications, with the exact command and its folder, and lets it allow the request once or deny it. Each answer needs a fresh Face ID. An allowed command runs as you. Allowing for 10 minutes or always stays on this PC, and so does a request that holds a secret value the app knows.',
       viewTerminal: 'Show terminals on {name}',
       viewTerminalNote:
         'Lets this phone watch the output of your own sessions, read-only. Administrator and SSH sessions are never shown. Terminal output can hold secrets.',
@@ -851,12 +1042,12 @@ export const en = {
       projectsNote: 'Saved on this device, in your Windows app data folder.',
       logs: 'Saved project logs',
       logsNote:
-        'Project runs are saved next to the project definitions, in a logs folder per project: the last 20 runs, up to 20 MiB each and 200 MiB per project. Removing a project deletes its logs. Interactive terminal sessions are never written to disk.',
+        'Project runs are saved next to the project definitions, in a logs folder per project: the last 20 runs, up to 20 MiB each and 200 MiB per project. Removing a project deletes its logs. The last output of ordinary terminal tabs is kept too, encrypted for your Windows account, unless you turn that off in Settings. Administrator, SSH and pinned tabs are never saved.',
       diagnostics: 'Diagnostics log',
       diagnosticsNote:
         'App events and errors, one file per day for the last 7 days, to help find what went wrong. It never contains terminal input or output, project commands or environment variables.',
       openDiagnostics: 'Open diagnostics folder',
-      note: 'Each process also keeps up to 512 KiB of output in memory. Running sessions and terminal output are cleared when the app closes; project definitions and saved project logs are kept.',
+      note: 'Each process also keeps up to 512 KiB of output in memory. Closing the app ends running sessions, except pinned ones, and clears that memory; project definitions, saved project logs and the output kept for restored tabs stay on this device.',
     },
   },
   stacks: {
@@ -953,6 +1144,17 @@ export const en = {
     stop: 'Stop',
     restart: 'Restart {name}',
     logs: 'Logs',
+    tasks: {
+      open: 'Tasks of {name}',
+      title: 'Project tasks',
+      run: 'Run {command}',
+      note: 'Each task runs in a tab in the project’s folder, with its shell and variables.',
+      noteSecrets:
+        'Each task runs in a tab in the project’s folder, with its shell and variables. This project’s secret variables are not passed, so a task that needs one may fail.',
+      empty: 'No tasks found',
+      emptyNote:
+        'Tasks come from package.json, Cargo.toml or a Makefile in the project’s folder.',
+    },
     edit: 'Edit {name}',
     remove: 'Remove {name}',
     copyCommand: 'Copy {name} launch command',
@@ -1044,7 +1246,7 @@ export const en = {
     loading: 'Loading saved log…',
     emptyTitle: 'No output yet',
     emptyBody: 'Start this project and its output appears here live.',
-    note: 'Select text and press Ctrl+Shift+C to copy. Project runs are saved to disk (the last 20 runs, up to 200 MiB per project). Interactive terminals are never saved.',
+    note: 'Select text and press Ctrl+Shift+C to copy. Project runs are saved to disk (the last 20 runs, up to 200 MiB per project). Terminal tabs don’t go into these logs.',
     tail: 'Showing only the last 2 MiB of this log.',
     runInterrupted: '{started} · Interrupted',
     runInProgress: '{started} · In progress',
@@ -1121,7 +1323,14 @@ export const en = {
       note: 'Double-click a folder to open it, or a file to download it. Drop files on the window to upload them here. Needs a key: the server is never sent a password from here.',
       loading: 'Reading the folder…',
       uploading: 'Uploading {name}…',
+      checking: 'Checking the folder…',
       uploaded: 'Upload finished.',
+      uploadFailed: '{name} was not uploaded: {reason}',
+      exists:
+        'This folder already has: {names}. Uploading replaces it on the server, and that can’t be undone.',
+      nameSeparator: ', ',
+      replace: 'Replace',
+      skipExisting: 'Upload the others only',
       downloading: 'Downloading {name}…',
       downloaded: '{name} downloaded.',
       up: 'Up one folder',
@@ -1263,6 +1472,15 @@ export const en = {
       stop_project: 'Stop a project',
       free_port: 'Free a port',
       create_checkpoint: 'Save a checkpoint',
+      agent_command: 'Run a command (the agent’s own)',
+      agent_edit: 'Change a file',
+      agent_tool: 'Use another tool',
+    },
+    question: {
+      title: 'An agent is asking for permission',
+      inTab: 'Answer in its tab',
+      countdown: 'Left to the agent’s tab in {seconds} s.',
+      expired: 'That question is no longer open here. Look in the agent’s tab.',
     },
     approval: {
       title: 'An AI agent asks for approval',
@@ -1279,7 +1497,7 @@ export const en = {
       allowOnce: 'Allow once',
       allowTenMinutes: 'Allow for 10 minutes',
       allowTenMinutesNote:
-        'This agent may do the same kind of action on the same tab, project or port for 10 minutes without asking, until it disconnects or actions are turned off.',
+        'This agent may do the same action on the same tab, project or port for 10 minutes without asking, until it disconnects or actions are turned off. For a command, that means exactly this command.',
       allowAlways: 'Always allow here',
       allowAlwaysNote:
         'Any agent may run exactly this command in this folder without asking. Remove it in Settings > AI agents (MCP).',
@@ -1312,6 +1530,15 @@ export const en = {
         'Restart OLUZA Shell normally to install the update.',
       unsupported_platform:
         'This is not available on this operating system yet.',
+      agent_limit: 'The limit of agents at once is reached.',
+      review_outdated: 'The agent changed files after you opened this review.',
+      merge_blocked:
+        'Nothing was merged: files of yours with changes in no commit are in the way.',
+      git_identity: 'Set your name and email in Git, then try again.',
+      git_too_old: 'Merging needs Git 2.38 or newer.',
+      no_repository: 'This folder is not in a Git repository.',
+      no_commit: 'This repository has no commit yet.',
+      no_branch: 'No branch is checked out in this repository.',
     },
   },
 } as const;

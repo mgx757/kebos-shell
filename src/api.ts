@@ -49,6 +49,13 @@ import type {
   PhoneInvite,
   PhoneStatus,
   McpPrompt,
+  BoardTask,
+  SavedCommand,
+  TaskGroup,
+  LineTarget,
+  NewAgentTask,
+  TaskPreparation,
+  TaskReview,
 } from './types';
 import { errorMessage as plainMessage, toAppError } from './errors';
 import { currentLanguage, t, type Language } from './i18n';
@@ -93,6 +100,17 @@ export const api = {
       permission,
       directory: null,
     }),
+  listProjectTasks: (projectId: string) =>
+    call<TaskGroup[]>('list_project_tasks', { projectId }),
+  listSavedCommands: () => call<SavedCommand[]>('list_saved_commands'),
+  saveCommand: (command: SavedCommand) =>
+    call<SavedCommand[]>('save_command', { command }),
+  removeSavedCommand: (id: string) =>
+    call<SavedCommand[]>('remove_saved_command', { id }),
+  runLineHere: (session: string, line: string) =>
+    call<boolean>('run_line_here', { session, line }),
+  runLineInTab: (target: LineTarget, name: string, line: string) =>
+    call<Session>('run_line_in_tab', { target, name, line }),
   listHosts: () => call<Host[]>('list_hosts'),
   addHost: (host: HostInput) => call<Host[]>('add_host', { host }),
   updateHost: (host: Host) => call<Host[]>('update_host', { host }),
@@ -101,6 +119,8 @@ export const api = {
     call<SftpListing>('sftp_list', { id, path }),
   sftpDownload: (id: string, remote: string, local: string) =>
     call<void>('sftp_download', { id, remote, local }),
+  sftpExisting: (id: string, folder: string, names: string[]) =>
+    call<string[]>('sftp_existing', { id, folder, names }),
   sftpUpload: (id: string, local: string, remoteFolder: string) =>
     call<void>('sftp_upload', { id, local, remoteFolder }),
   sshTrustHost: (id: string, keyType: string, key: string) =>
@@ -203,6 +223,29 @@ export const api = {
     call<Checkpoint>('git_checkpoint_create', { directory, label }),
   gitCheckpointRestore: (directory: string, id: string, beforeLabel: string) =>
     call<Restored>('git_checkpoint_restore', { directory, id, beforeLabel }),
+  agentTasks: () => call<BoardTask[]>('agent_tasks'),
+  agentTaskPrepare: (directory: string) =>
+    call<TaskPreparation>('agent_task_prepare', { directory }),
+  agentTaskCreate: (task: NewAgentTask) =>
+    call<BoardTask[]>('agent_task_create', { task }),
+  agentTaskResume: (id: string) => call<BoardTask>('agent_task_resume', { id }),
+  agentTaskReview: (id: string) =>
+    call<TaskReview>('agent_task_review', { id }),
+  agentTaskDiff: (
+    id: string,
+    result: string,
+    path: string,
+    from: string | null,
+  ) => call<FileDiff>('agent_task_diff', { id, result, path, from }),
+  agentTaskMerge: (id: string, result: string, message: string) =>
+    call<BoardTask>('agent_task_merge', { id, result, message }),
+  agentTaskDiscard: (id: string) =>
+    call<BoardTask>('agent_task_discard', { id }),
+  agentTaskRestore: (id: string) =>
+    call<BoardTask>('agent_task_restore', { id }),
+  /** Leaves an agent's own question to its tab. */
+  agentQuestionToTab: (id: number) =>
+    call<boolean>('agent_question_to_tab', { id }),
   mcpPendingApproval: () => call<McpPrompt | null>('mcp_pending_approval'),
   answerMcpApproval: (
     id: number,
@@ -227,6 +270,8 @@ export const api = {
     call<boolean>('phone_set_terminal_write', { id, allowed }),
   phoneSetTerminalCreate: (id: string, allowed: boolean) =>
     call<boolean>('phone_set_terminal_create', { id, allowed }),
+  phoneSetApprovals: (id: string, allowed: boolean) =>
+    call<boolean>('phone_set_approvals', { id, allowed }),
   phoneSetActions: (id: string, allowed: boolean) =>
     call<boolean>('phone_set_actions', { id, allowed }),
   disconnectMcpAgents: () => call<void>('disconnect_mcp_agents'),

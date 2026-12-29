@@ -37,6 +37,22 @@ pub enum ErrorCode {
     UpdateWhileElevated,
     /// This operating system has no implementation of the feature yet.
     UnsupportedPlatform,
+    /// The limit of agents running at once.
+    AgentLimit,
+    /// An agent changed files after its work was reviewed.
+    ReviewOutdated,
+    /// A merge would overwrite files with changes in no commit.
+    MergeBlocked,
+    /// Git has no name or email for the commit.
+    GitIdentity,
+    /// Git is too old to work out a merge.
+    GitTooOld,
+    /// The folder is in no Git repository.
+    NoRepository,
+    /// The repository has no commit yet.
+    NoCommit,
+    /// The repository has no branch checked out.
+    NoBranch,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -65,6 +81,14 @@ impl ErrorCode {
             Self::PinnedSessionsRunning => "pinned_sessions_running",
             Self::UpdateWhileElevated => "update_while_elevated",
             Self::UnsupportedPlatform => "unsupported_platform",
+            Self::AgentLimit => "agent_limit",
+            Self::ReviewOutdated => "review_outdated",
+            Self::MergeBlocked => "merge_blocked",
+            Self::GitIdentity => "git_identity",
+            Self::GitTooOld => "git_too_old",
+            Self::NoRepository => "no_repository",
+            Self::NoCommit => "no_commit",
+            Self::NoBranch => "no_branch",
         }
     }
 }

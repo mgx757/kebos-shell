@@ -12,6 +12,7 @@ use crate::{
     },
     ports,
     restart::{Host, Policy, Supervisor},
+    saved_commands::CommandStore,
     scrollback::{self, Candidate, ScrollbackStore},
     secrets, security,
     session_layout::{self as layouts, Arrangement, LayoutFile, RestoredLayout, SavedLayout},
@@ -34,6 +35,9 @@ pub struct AppState {
     store: Mutex<ProjectStore>,
     settings: Mutex<SettingsStore>,
     hosts: Mutex<HostStore>,
+    commands: Mutex<CommandStore>,
+    /// The tabs that projects' lines ran in.
+    line_tabs: run_line::LineTabs,
     layout: Arc<LayoutFile>,
     /// Ordinary tabs' output, kept across a restart.
     scrollback: ScrollbackStore,
@@ -53,6 +57,12 @@ pub struct AppState {
     /// removal of that project, and by the restart supervisor. Projects never
     /// wait for each other. Created on demand, removed with the project.
     project_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// The agents board, and the tabs its agents run in.
+    board: crate::agent_tasks::Board,
+    board_tabs: board::Tabs,
+    /// The settings Claude Code is started with, when its questions are
+    /// answered here too.
+    agent_hooks: PathBuf,
     /// What each stack is doing.
     stack_runs: stacks::Runs,
     /// This state, for the threads that run stacks.
@@ -137,6 +147,8 @@ impl AppState {
             store: Mutex::new(store),
             settings: Mutex::new(settings),
             hosts: Mutex::new(HostStore::open(data.join("hosts.json"))),
+            commands: Mutex::new(CommandStore::open(data.join("commands.json"))),
+            line_tabs: run_line::LineTabs::default(),
             scrollback: ScrollbackStore::new(data.join("scrollback"), keep_output),
             restored: AtomicBool::new(false),
             layout,
@@ -146,6 +158,12 @@ impl AppState {
             integration: install_integration(data),
             diagnostics: data.join("diagnostics"),
             project_locks: Mutex::new(HashMap::new()),
+            board: crate::agent_tasks::Board::open(
+                data.join("agent-tasks.json"),
+                board::copies_folder(data),
+            ),
+            board_tabs: board::Tabs::default(),
+            agent_hooks: board::copies_folder(data).with_file_name("agent-hooks.json"),
             stack_runs: stacks::Runs::default(),
             this: weak.clone(),
             home,
@@ -173,7 +191,9 @@ impl AppState {
             )),
         });
         #[cfg(windows)]
-        state.mcp.set_enabled(state.get_settings().mcp_enabled);
+        state
+            .mcp
+            .set_enabled(mcp_source::pipe_wanted(&state.get_settings()));
         state.apply_phone(&state.get_settings());
         #[cfg(windows)]
         state
@@ -253,11 +273,18 @@ impl AppState {
         #[cfg(windows)]
         {
             // Turning actions off denies what waits for the user now.
-            if before.mcp_actions && !saved.mcp_actions {
+            if (before.mcp_actions && !saved.mcp_actions)
+                || (before.agent_questions && !saved.agent_questions)
+            {
                 self.mcp_approvals.cancel_all();
                 self.mcp_approvals.reopen();
             }
-            self.mcp.set_enabled(saved.mcp_enabled);
+            if before.mcp_enabled && !saved.mcp_enabled {
+                // Ends the agents' connections, also when the pipe stays for
+                // their questions.
+                self.mcp.set_enabled(false);
+            }
+            self.mcp.set_enabled(mcp_source::pipe_wanted(&saved));
             // Rules removed in Settings stop allowing at once.
             self.mcp_approvals.set_rules(saved.mcp_rules.clone());
         }
@@ -881,7 +908,19 @@ impl AppState {
     }
 
     pub fn write_terminal(&self, id: &str, data: &str) -> AppResult<()> {
-        self.engine.write(id, data)
+        self.engine.write(id, data)?;
+        self.typed_in(id, data);
+        Ok(())
+    }
+
+    /// An agent that is answered in its tab needs no answer elsewhere.
+    fn typed_in(&self, id: &str, data: &str) {
+        #[cfg(windows)]
+        if crate::mcp::question::typed(data) {
+            self.mcp_approvals.answered_in_tab(id);
+        }
+        #[cfg(not(windows))]
+        let _ = (id, data);
     }
 
     pub fn set_focused_session(&self, id: Option<&str>) {
@@ -1044,6 +1083,14 @@ impl AppState {
             secrets::delete(id, &name);
         }
         self.project_locks.lock().remove(id);
+        // Kept as commands of no project, so nothing the user wrote is lost.
+        if let Err(error) = self.commands.lock().release_project(id) {
+            tracing::warn!(
+                project = id,
+                code = error.code.as_str(),
+                "saved commands not updated"
+            );
+        }
         for session in sessions {
             let _ = self.engine.close(&session.id);
         }
@@ -1091,7 +1138,9 @@ impl AppState {
         Ok(self.diagnostics.clone())
     }
 
-    fn start_project_locked(&self, id: &str) -> AppResult<SessionInfo> {
+    /// The project, if it could start now: it exists, is valid, and its folder
+    /// is there. A drive path only, as the engine requires.
+    fn startable(&self, id: &str) -> AppResult<Project> {
         let project = self
             .store
             .lock()
@@ -1101,6 +1150,18 @@ impl AppState {
             .cloned()
             .ok_or_else(|| AppError::not_found("Project not found."))?;
         storage::validate_project(&project)?;
+        if crate::security::check_reported_folder(&project.directory).is_err()
+            || !std::path::Path::new(&project.directory).is_dir()
+        {
+            return Err(AppError::invalid(
+                "Working directory does not exist or is not an absolute path.",
+            ));
+        }
+        Ok(project)
+    }
+
+    fn start_project_locked(&self, id: &str) -> AppResult<SessionInfo> {
+        let project = self.startable(id)?;
         let old = self.sessions_of(id);
         if old.iter().any(|s| s.status == SessionStatus::Running) {
             return Err(AppError::new(
@@ -1167,6 +1228,9 @@ impl AppState {
     pub fn restart_project(&self, id: &str) -> AppResult<SessionInfo> {
         let lock = self.project_lock(id);
         let _operation = lock.lock();
+        // A project that can't start again (its folder is gone, or a secret is
+        // missing) keeps running instead of being stopped for nothing.
+        self.project_options(&self.startable(id)?)?;
         self.supervisor.cancel(id);
         for previous in self.sessions_of(id) {
             self.engine.close(&previous.id)?;
@@ -1214,6 +1278,11 @@ impl AlertsHost for AlertHost {
         let Some(state) = self.0.upgrade() else {
             return;
         };
+        // The runs of an app started as administrator aren't the phone's business.
+        if !security::is_elevated() {
+            let text = format!("{}. {}", alert.title, alert.body);
+            state.phone.alert(&alert.project_id, &text);
+        }
         if let Some(send) = state.notifier.get() {
             send(alert);
         }
@@ -1253,9 +1322,11 @@ impl Host for AppHost {
     }
 }
 
+pub mod board;
 #[cfg(windows)]
 mod mcp_source;
 mod phone_source;
+pub mod run_line;
 mod smarts;
 pub use smarts::FileLink;
 mod stacks;

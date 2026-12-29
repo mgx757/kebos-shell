@@ -22,6 +22,8 @@ export type Page =
   | 'sessions'
   | 'hosts'
   | 'projects'
+  | 'commands'
+  | 'agents'
   | 'health'
   | 'settings'
   | 'about';
@@ -279,6 +281,60 @@ export interface FileDiff {
   truncated: boolean;
 }
 
+export type AgentKind = 'claude' | 'codex';
+
+/** A task on the agents board (`agent_tasks.rs`), with its agent's tab. */
+export interface BoardTask {
+  id: string;
+  /** Shared by the agents given the same task together. */
+  group: string;
+  title: string;
+  prompt: string;
+  agent: AgentKind;
+  repository: string;
+  /** The branch it started from and merges into. */
+  branch: string;
+  base: string;
+  copyBranch: string;
+  folder: string;
+  envFiles: string[];
+  state: 'open' | 'merged' | 'discarded';
+  /** Seconds since the Unix epoch. */
+  createdAt: number;
+  endedAt: number | null;
+  sessionId: string | null;
+}
+
+export interface TaskPreparation {
+  repository: string;
+  branch: string;
+  uncommitted: number;
+  envFiles: string[];
+  copyEnv: boolean | null;
+}
+
+export interface NewAgentTask {
+  directory: string;
+  title: string;
+  prompt: string;
+  agents: AgentKind[];
+  copyEnv: boolean | null;
+}
+
+export type MergeCheck =
+  | { kind: 'clean' }
+  | { kind: 'conflicts'; files: string[] }
+  | { kind: 'otherBranch'; current: string | null }
+  | { kind: 'nothing' };
+
+export interface TaskReview {
+  /** The commit this review read; a merge names it. */
+  result: string;
+  files: ChangedFile[];
+  more: number;
+  merge: MergeCheck;
+}
+
 export type PortRefusal = 'system' | 'service' | 'access_denied' | 'this_app';
 
 /** One listening TCP port, from `list_ports`. */
@@ -373,6 +429,10 @@ export interface Settings {
   /** The app listens for paired phones on the local network. */
   phoneAccess: boolean;
   phonePort: number;
+  /** How many agents of the agents board run at once (1 to 8). */
+  maxAgents: number;
+  /** What a board agent asks in its tab is shown in a dialog and on a phone. */
+  agentQuestions: boolean;
 }
 /** An agent's action waiting for the user, from `mcp-approval`. */
 /** A file or folder on an SSH host (`sftp.rs`). */
@@ -420,11 +480,19 @@ export interface McpPrompt {
     | 'start_project'
     | 'stop_project'
     | 'free_port'
-    | 'create_checkpoint';
-  /** The tab, project or port the action works on. */
+    | 'create_checkpoint'
+    | 'agent_command'
+    | 'agent_edit'
+    | 'agent_tool';
+  /** The tab, project or port the action works on; a file or the agent's own
+   * tool for its own question. */
   target: string;
-  /** The folder a command would run in, when "Always allow" is offered. */
+  /** The folder a command would run in, when "Always allow" is offered; the
+   * agent's folder for its own question. */
   folder: string | null;
+  /** The agent's tab, when Claude Code or Codex asks this by itself: it can
+   * be answered there too, and is allowed once only. */
+  session: string | null;
   /** The exact command, or what the action does. */
   detail: string;
   /** Unix milliseconds by which it is denied. */
@@ -482,6 +550,8 @@ export const defaultSettings: Settings = {
   mcpRules: [],
   phoneAccess: false,
   phonePort: 47821,
+  maxAgents: 4,
+  agentQuestions: false,
 };
 /** A session's command, from `session-command-state`. `code` is missing in
  * shells that can't report one (cmd). */
@@ -568,6 +638,33 @@ export const keptRunning = (session: Session) =>
 export const hostIdOf = (shell: Shell) => shell.slice('ssh:'.length);
 
 /** A saved SSH host (`Host` in src-tauri/src/ssh.rs). */
+/** A command saved to run again (`commands.json`). */
+export interface SavedCommand {
+  /** Empty for one that is being added. */
+  id: string;
+  name: string;
+  command: string;
+  /** The project it runs in; none for one that runs anywhere. */
+  projectId?: string;
+}
+/** A script or target of a project (`project_tasks.rs`). */
+export interface ProjectTask {
+  name: string;
+  command: string;
+  /** What it runs, or its comment; may be empty. */
+  detail: string;
+}
+export interface TaskGroup {
+  /** The file that lists them, such as `package.json`. */
+  source: string;
+  tasks: ProjectTask[];
+}
+/** Where a new tab for a line opens (`LineTarget` in the back end). */
+export interface LineTarget {
+  projectId: string | null;
+  /** The session whose shell and folder it takes. */
+  beside: string | null;
+}
 export interface Host {
   id: string;
   name: string;

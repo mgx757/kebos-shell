@@ -7,8 +7,9 @@ use super::protocol::{device_id_bytes, Tier};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The `devices.json` schema this version reads and writes.
-pub const SCHEMA_VERSION: u32 = 1;
+/// The newest `devices.json` schema this version reads and writes. Version 2
+/// added the `approvals` tier.
+pub const SCHEMA_VERSION: u32 = 2;
 /// Most phones paired at once.
 pub const MAX_DEVICES: usize = 8;
 
@@ -76,6 +77,7 @@ pub fn normalized(tiers: &[Tier]) -> Vec<Tier> {
         Tier::Terminal,
         Tier::TerminalWrite,
         Tier::TerminalCreate,
+        Tier::Approvals,
     ] {
         let allowed = match tier {
             Tier::TerminalWrite => has(Tier::TerminalWrite) && has(Tier::Terminal),
@@ -113,10 +115,13 @@ pub struct Devices {
     list: Vec<Device>,
 }
 
-/// One migration step: version `from` to `from + 1`. There is none yet; the
-/// first one goes here, with a test that loads a file from the version before.
-fn migrate(from: u32, _value: Value) -> Result<Value, String> {
-    Err(format!("no upgrade from schema version {from}"))
+/// One migration step: version `from` to `from + 1`.
+fn migrate(from: u32, value: Value) -> Result<Value, String> {
+    match from {
+        // Version 2 only allows one more tier name.
+        1 => Ok(value),
+        _ => Err(format!("no upgrade from schema version {from}")),
+    }
 }
 
 /// The devices in `data`, upgraded if it is older.
@@ -157,10 +162,12 @@ impl Devices {
         self.list.iter().find(|d| d.id == id)
     }
 
-    /// What goes in the file.
+    /// What goes in the file. It is written as version 1 while nothing in it
+    /// needs version 2, so going back to an older app keeps the phones.
     pub fn to_bytes(&self) -> Vec<u8> {
+        let newer = self.list.iter().any(|d| d.tiers.contains(&Tier::Approvals));
         let file = File {
-            schema_version: SCHEMA_VERSION,
+            schema_version: if newer { SCHEMA_VERSION } else { 1 },
             devices: self.list.clone(),
         };
         // A list of plain strings and numbers can't fail to serialize.

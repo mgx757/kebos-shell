@@ -36,11 +36,13 @@ const STATUS_LETTER: Record<FileStatus, string> = {
   conflicted: '!',
 };
 
-function FileRow({
+export function FileRow({
   file,
   onOpen,
+  open = false,
 }: {
   file: ChangedFile;
+  open?: boolean;
   onOpen: (file: ChangedFile) => void;
 }) {
   const [folder, name] = splitPath(file.path);
@@ -48,7 +50,8 @@ function FileRow({
     <li>
       <button
         type="button"
-        className="changes-file"
+        className={`changes-file ${open ? 'open' : ''}`}
+        aria-current={open || undefined}
         onClick={() => onOpen(file)}
         title={file.from ? `${file.from} → ${file.path}` : file.path}
       >
@@ -73,7 +76,7 @@ function FileRow({
   );
 }
 
-function DiffView({ diff }: { diff: FileDiff }) {
+export function DiffView({ diff }: { diff: FileDiff }) {
   if (diff.binary) return <p className="changes-note">{t('changes.binary')}</p>;
   if (!diff.text.trim())
     return <p className="changes-note">{t('changes.noDiff')}</p>;

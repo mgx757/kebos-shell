@@ -2,6 +2,256 @@
 
 Built from the verification records in `docs/`. Newest first.
 
+## 1.16.1
+
+Fixes from a full review of the app. Nothing new to learn.
+
+- **Uploading to a server tells the truth.** When a file fails, you see which one and why, instead of "Upload finished". Before a file on the server is replaced, you are asked: replace, upload the others only, or cancel.
+- **Set up Claude Code works again.** Claude Code no longer has the command the button ran. The app now sets its notification channel in `settings.json`, keeps every other line as it was, and saves a copy first.
+- **Connecting agents is safer.** Codex's `CODEX_HOME` folder is honoured, a `config.toml` that can't be edited safely is left alone, and a failed connection no longer removes a Claude Code registration that worked.
+- **"Allow for 10 minutes" covers one command.** For commands it now means exactly the command you saw, not any command in that tab.
+- **Time for Face ID.** The phone has 30 seconds to sign in, not 5, so a slow Face ID no longer drops the connection.
+- **You are told when a phone can type.** A notification names the phone when it starts typing into a terminal.
+- **Restarting a project that can't start** (its folder is gone, or a secret is missing) shows the reason and leaves it running.
+- **Restoring a checkpoint** no longer loses a file whose name changed only in its capitals.
+- **More secrets are recognised** when you import a `.env` file: names such as `DB_PASS`, and addresses with a password inside.
+- **Honest texts.** Settings, Sessions and Logs now say what is kept: the last output of ordinary tabs, encrypted for your Windows account, unless you turn that off.
+- **Lighter with a phone connected**, and a phone that stops reading is dropped after 10 seconds.
+- **Security update** for one of the libraries the app is built with.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.16.1
+
+إصلاحات بعد مراجعة كاملة للتطبيق، دون مزايا جديدة.
+
+- **الرفع إلى الخادم يقول الحقيقة.** إذا فشل ملف تعرف أي ملف ولماذا، بدل عبارة «انتهى الرفع». وقبل استبدال ملف على الخادم يسألك التطبيق: استبدال، أو رفع الملفات الأخرى فقط، أو إلغاء.
+- **إعداد Claude Code يعمل من جديد.** الأمر الذي كان يشغّله الزر لم يعد موجودًا في Claude Code. يضبط التطبيق الآن قناة الإشعارات في `settings.json` ويُبقي كل سطر آخر كما هو، ويحفظ نسخة أولًا.
+- **ربط الوكلاء أكثر أمانًا.** يُراعى مجلد `CODEX_HOME` الخاص بـ Codex، ويُترك ملف `config.toml` كما هو إذا تعذّر تعديله بأمان، ولم يعد فشل الربط يحذف تسجيلًا سليمًا في Claude Code.
+- **«السماح لمدة 10 دقائق» يخص أمرًا واحدًا.** في الأوامر صار يعني الأمر الذي رأيته بالضبط، لا أي أمر في ذلك التبويب.
+- **وقت كافٍ لـ Face ID.** أمام الهاتف 30 ثانية لتسجيل الدخول بدل 5، فلا ينقطع الاتصال إذا تأخر Face ID.
+- **تعرف متى يستطيع هاتف الكتابة.** يظهر إشعار باسم الهاتف عندما يبدأ الكتابة في طرفية.
+- **إعادة تشغيل مشروع لا يمكنه البدء** (مجلده غير موجود أو تنقصه قيمة سرية) تعرض السبب وتتركه يعمل.
+- **استرجاع نقطة محفوظة** لم يعد يفقد ملفًا تغيّرت حالة أحرف اسمه فقط.
+- **التعرّف على أسرار أكثر** عند استيراد ملف `.env`: أسماء مثل `DB_PASS`، وعناوين تحتوي على كلمة سر.
+- **نصوص صادقة.** تذكر الإعدادات والجلسات والسجلات الآن ما يُحفظ فعلًا: آخر إخراج للتبويبات العادية، مشفّرًا لحساب Windows الخاص بك، ما لم توقف ذلك.
+- **أخف عند اتصال هاتف**، ويُفصل الهاتف الذي يتوقف عن القراءة بعد 10 ثوانٍ.
+- **تحديث أمني** لإحدى المكتبات التي بُني بها التطبيق.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
+## 1.16.0
+
+Read the JSON, tokens and times your terminal prints, without pasting them into a website.
+
+- **Quick text tools.** Select a text in the terminal and right-click it. The menu offers the tool that fits: **Format JSON**, **Read JWT**, **Decode Base64** or **Convert Unix time**. You can also open the tools from the command palette and paste a text.
+- **JSON** keeps long numbers and repeated keys exactly as they were.
+- **JWT** shows the header, the contents and when the token expires. The signature is not checked.
+- **Unix time** is read in seconds, milliseconds, microseconds or nanoseconds, and a date gives you its Unix time.
+- **Offline.** The text stays on your PC. Nothing is sent.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.16.0
+
+اقرأ ما تطبعه الطرفية من JSON ورموز وأوقات، دون لصقها في موقع.
+
+- **أدوات نصية سريعة.** حدّد نصًا في الطرفية وانقر عليه بالزر الأيمن، فتعرض القائمة الأداة المناسبة: **تنسيق JSON** أو **قراءة JWT** أو **فك Base64** أو **تحويل وقت Unix**. ويمكنك أيضًا فتح الأدوات من لوحة الأوامر ولصق النص.
+- **JSON** تبقى فيه الأرقام الطويلة والمفاتيح المكررة كما هي.
+- **JWT** تظهر ترويسته ومحتواه ووقت انتهائه. ولا يُتحقق من التوقيع.
+- **وقت Unix** يُقرأ بالثواني أو المللي ثانية أو الميكروثانية أو النانوثانية، ويعطيك التاريخ وقت Unix المقابل له.
+- **دون إنترنت.** يبقى النص على جهازك، ولا يُرسل شيء.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
+## 1.15.0
+
+Run a project's tests, build or any other script with one press.
+
+- **Project tasks.** The tasks button on a project's card lists every script in its `package.json`, Cargo's commands and the targets of its Makefile. Press one to run it in a tab in the project's folder, with the project's shell and variables.
+- **From the command palette.** The tasks of all your projects are there too: type `test`, choose the project and press Enter.
+- **The same tab again.** A task runs in the tab it used before when that one is free, so tabs don't pile up.
+- **Secret variables are not passed** to a task's tab, so a task that needs one may fail.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.15.0
+
+شغّل اختبارات المشروع أو بناءه أو أي سكربت فيه بضغطة واحدة.
+
+- **مهام المشروع.** يعرض زر المهام في بطاقة المشروع كل سكربتات `package.json` وأوامر Cargo وأهداف Makefile. اضغط على أي منها ليعمل في تبويب داخل مجلد المشروع، بصدفته ومتغيراته.
+- **من لوحة الأوامر.** تجد فيها أيضًا مهام كل مشاريعك: اكتب `test` واختر المشروع ثم اضغط Enter.
+- **التبويب نفسه مرة أخرى.** تعمل المهمة في التبويب الذي استخدمته من قبل إن كان فارغًا، فلا تتراكم التبويبات.
+- **لا تُمرَّر المتغيرات السرية** إلى تبويب المهمة، فقد تفشل مهمة تحتاج إلى أحدها.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
+## 1.14.0
+
+Save the commands you type every day, and run them by name.
+
+- **Saved commands.** A new **Commands** item in the side rail keeps commands with a name. Run one there, or type its name in the command palette. **Save this command…**, beside a command you have just run, saves it too.
+- **Values to fill in.** Write `{port}` in a command and the app asks for it each time; `{port=3000}` suggests a value. You see the full line before it runs. `{{port}}` keeps plain braces.
+- **For one project, or for any folder.** A project's command runs in a tab in its folder, with its shell and variables, and uses the same tab again when that one is free. Secret variables are not passed. Any other command runs in the tab in view, or in a new tab when that one is busy.
+- **SSH tabs.** The command is typed and you press Enter yourself, because the app can't see whether the server is ready for it.
+- **Storage.** Commands are saved as plain text on your PC in `commands.json`, so keep passwords out of them. When you remove a project, its commands stay under **Any folder**.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.14.0
+
+احفظ الأوامر التي تكتبها كل يوم، وشغّلها بأسمائها.
+
+- **الأوامر المحفوظة.** عنصر جديد باسم **الأوامر** في الشريط الجانبي يحفظ الأوامر بأسماء. شغّل الأمر من هناك، أو اكتب اسمه في لوحة الأوامر. ويحفظ زر **حفظ هذا الأمر…** بجانب أي أمر شغّلته للتو ذلك الأمر أيضًا.
+- **قيم تملؤها.** اكتب `{port}` في الأمر فيسألك التطبيق عن قيمته كل مرة، واكتب `{port=3000}` لاقتراح قيمة. وترى السطر كاملًا قبل تنفيذه. أما `{{port}}` فيبقي الأقواس العادية.
+- **لمشروع واحد أو لأي مجلد.** يعمل أمر المشروع في تبويب داخل مجلده وبصدفته ومتغيراته، ويستخدم التبويب نفسه مرة أخرى إن كان فارغًا. ولا تُمرَّر المتغيرات السرية. ويعمل أي أمر آخر في التبويب المعروض، أو في تبويب جديد إن كان مشغولًا.
+- **تبويبات SSH.** يُكتب الأمر وتضغط Enter بنفسك، لأن التطبيق لا يرى هل الخادم جاهز له.
+- **الحفظ.** تُحفظ الأوامر نصًا عاديًا على جهازك في `commands.json`، فلا تضع فيها كلمات مرور. وعند إزالة مشروع تبقى أوامره تحت **أي مجلد**.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
+## 1.13.0
+
+Answer what Claude Code and Codex ask by themselves, without going to their tab.
+
+- **Agents' own questions, on the PC and the phone.** When an agent you started from the **Agents** page asks for permission to run a command or change a file, the question also opens in a dialog in the app, and on a phone that may answer agents. Allow it once or deny it. **Answer in its tab** takes you there, with the agent's own choices.
+- **The whole question.** You see the full command with the options that change how it runs, or every line an edit adds and removes. A question that is too long or has hidden characters stays in the tab, and one that holds a secret value the app knows isn't sent to the phone.
+- **More time.** These questions wait 10 minutes. After that, or when you type in the tab, the agent simply asks in its tab as before. No answer is never a yes.
+- **Off until you turn it on**, in **Settings → Agent notifications → Answer agents' questions outside their tab**. It applies to tasks you start or continue afterwards. Your Claude Code and Codex settings are not edited by the app; Codex asks you once whether to trust OLUZA Shell's hook, and remembers your answer itself.
+- **Limits.** While a question is open here, Codex shows it in its tab only after you choose **Answer in its tab**, type there, or the time runs out; Claude Code shows it in both places. When Claude Code runs in auto mode it decides most things itself and asks less. iShell must be open to show a question.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.13.0
+
+أجب عمّا يسأله Claude Code وCodex بأنفسهما دون الذهاب إلى تبويبهما.
+
+- **أسئلة الوكلاء نفسها على الكمبيوتر والهاتف.** عندما يطلب وكيل بدأته من صفحة **الوكلاء** إذنًا لتشغيل أمر أو تغيير ملف، يظهر السؤال أيضًا في نافذة داخل التطبيق، وعلى الهاتف المسموح له بالرد على الوكلاء. اسمح به مرة واحدة أو ارفضه. ويأخذك زر **الإجابة في تبويبه** إلى خيارات الوكيل نفسه.
+- **السؤال كاملًا.** ترى الأمر كله مع الخيارات التي تغيّر طريقة تشغيله، أو كل سطر يضيفه التعديل أو يحذفه. ويبقى السؤال في التبويب إذا كان طويلًا جدًا أو فيه أحرف مخفية، ولا يُرسل إلى الهاتف إذا احتوى على قيمة سرّية يعرفها التطبيق.
+- **وقت أطول.** تنتظر هذه الأسئلة 10 دقائق. بعدها، أو عندما تكتب في التبويب، يسألك الوكيل في تبويبه كالمعتاد. وعدم الرد لا يُعد موافقة أبدًا.
+- **متوقف حتى تفعّله** من **الإعدادات ← إشعارات الوكلاء ← الرد على أسئلة الوكلاء خارج تبويباتهم**. ويسري على المهام التي تبدؤها أو تتابعها بعد ذلك. لا يعدّل التطبيق إعدادات Claude Code أو Codex، ويسألك Codex مرة واحدة هل تثق بأداة OLUZA Shell ثم يحفظ جوابك بنفسه.
+- **الحدود.** ما دام السؤال مفتوحًا هنا، لا يعرضه Codex في تبويبه إلا إذا اخترت **الإجابة في تبويبه** أو كتبت فيه أو انتهى الوقت، أما Claude Code فيعرضه في المكانين. وعندما يعمل Claude Code في الوضع التلقائي فإنه يقرر معظم الأمور بنفسه ويسأل أقل. ويجب أن يكون iShell مفتوحًا ليعرض السؤال.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
+## 1.12.0
+
+Answer an agent's request from your phone.
+
+- **Answer agents from the phone.** When an agent asks to run a command, start or stop a project, free a port or save a checkpoint, a paired phone can show the same request, with the exact command and its folder. Allow it once or deny it, with a new Face ID each time. The dialog on the PC stays open, and the first answer counts.
+- **Off until you turn it on.** The switch is separate for each phone, in **Settings → Phone**. It needs an iShell version that supports it.
+- **What stays on the PC.** Allowing for 10 minutes or always, and any request that holds a secret value the app knows or hidden characters. Nothing is sent while the app runs as administrator.
+- **You are told.** A notification says which phone allowed or denied a request.
+- **Limits.** A request waits 60 seconds, and iShell must be open to show it. This covers what agents ask through OLUZA Shell (MCP), not the questions Claude Code or Codex ask in their own tab.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.12.0
+
+ردّ على طلب الوكيل من هاتفك.
+
+- **الرد على الوكلاء من الهاتف.** عندما يطلب وكيل تشغيل أمر، أو تشغيل مشروع أو إيقافه، أو تحرير منفذ، أو حفظ نقطة استرجاع، يمكن لهاتف مقترن أن يعرض الطلب نفسه مع نص الأمر ومجلده. تسمح به مرة واحدة أو ترفضه، وكل رد يحتاج Face ID جديدًا. وتبقى نافذة الطلب مفتوحة على الكمبيوتر، ويُحتسب أول رد.
+- **متوقف حتى تفعّله.** لكل هاتف مفتاح مستقل في **الإعدادات ← الهاتف**. وتحتاج الميزة إلى إصدار من iShell يدعمها.
+- **ما يبقى على الكمبيوتر.** السماح لمدة 10 دقائق أو دائمًا، وأي طلب يحتوي على قيمة سرّية يعرفها التطبيق أو على أحرف مخفية. ولا يُرسل شيء عند تشغيل التطبيق كمسؤول.
+- **تعرف بما حدث.** يخبرك إشعار باسم الهاتف الذي سمح بالطلب أو رفضه.
+- **الحدود.** ينتظر الطلب 60 ثانية، ويجب أن يكون iShell مفتوحًا ليعرضه. تشمل الميزة ما يطلبه الوكلاء عبر OLUZA Shell ‏(MCP)، ولا تشمل ما يسأله Claude Code أو Codex داخل تبويبه.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
+## 1.11.0
+
+An Agents page: give Claude Code or Codex several tasks at once, each in its own copy of the code, and merge only what you have reviewed.
+
+- **Agents.** A new **Agents** item in the side rail. Write a task, choose Claude, Codex or both, and each one starts in its own tab and its own copy of the project (a Git worktree on its own branch). Your branch and your files stay as they are while they work.
+- **See who needs you.** Tasks stand in three columns: **Needs you**, **Working** and **Ready to review**. For this, turn on agent notifications in Settings. When the app restarts, an unfinished task shows **Stopped** and can be continued.
+- **Review, then merge.** See the files an agent changed and their diffs, and whether they conflict with newer work. **Merge** adds everything as one commit to the branch the task started from, with a message you can edit. You can also ask for a change, or ask the agent to settle a conflict. Nothing is pushed to GitHub.
+- **Discard and restore.** A discarded task can be restored for 7 days.
+- **`.env` files.** A copy has none of the files Git ignores. The app asks once for each project whether to copy its `.env` files.
+- **Limits.** At most 4 agents at once, from 1 to 8 in Settings. The page needs Git 2.38 or newer to merge and a local repository with a commit, and it is off while the app runs as administrator.
+- **Fix: checkpoints of Git worktrees.** Worktrees of one repository shared a single list of checkpoints, so one could show, or push out, another's. Each has its own list now. Checkpoints saved in a worktree before this version are no longer listed there.
+- **Fix: Git hooks.** The app's own Git calls no longer run a repository's hooks.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.11.0
+
+صفحة للوكلاء: أعطِ Claude Code أو Codex عدة مهام معًا، كل مهمة في نسخة منفصلة من الكود، ولا يُدمج إلا ما راجعته.
+
+- **الوكلاء.** عنصر جديد باسم **الوكلاء** في الشريط الجانبي. اكتب المهمة واختر Claude أو Codex أو الاثنين، فيبدأ كل منهما في تبويب خاص ونسخة خاصة من المشروع (Git worktree على فرع مستقل). ويبقى فرعك وملفاتك كما هي أثناء العمل.
+- **من يحتاجك الآن.** تتوزع المهام على ثلاثة أعمدة: **يحتاجك** و**يعمل** و**جاهز للمراجعة**. ويلزم لذلك تفعيل إشعارات الوكلاء من الإعدادات. وبعد إعادة تشغيل التطبيق تظهر المهمة غير المكتملة **متوقفة** ويمكن متابعتها.
+- **راجع ثم ادمج.** ترى الملفات التي غيّرها الوكيل وفروقها، وهل تتعارض مع عمل أحدث. يضيف **الدمج** كل شيء في commit واحد إلى الفرع الذي بدأت منه المهمة، برسالة يمكنك تعديلها. ويمكنك طلب تعديل، أو أن تطلب من الوكيل حل التعارض. ولا يُرفع شيء إلى GitHub.
+- **التجاهل والاسترجاع.** يمكن استرجاع المهمة المتجاهَلة خلال 7 أيام.
+- **ملفات `.env`.** لا تحوي النسخة الملفات التي يتجاهلها Git. ويسألك التطبيق مرة واحدة لكل مشروع هل ينسخ ملفات `.env`.
+- **الحدود.** أربعة وكلاء معًا على الأكثر، ويمكن اختيار عدد من 1 إلى 8 في الإعدادات. ويحتاج الدمج إلى Git 2.38 أو أحدث، وتحتاج الصفحة إلى مستودع محلي فيه commit واحد على الأقل، وهي متوقفة عند تشغيل التطبيق كمسؤول.
+- **إصلاح: نقاط الاسترجاع في نسخ Git worktree.** كانت نسخ المستودع الواحد تتشارك قائمة واحدة من نقاط الاسترجاع، فقد تعرض إحداها نقاط الأخرى أو تزيحها. صار لكل نسخة قائمتها. ولا تظهر فيها النقاط التي حُفظت قبل هذا الإصدار.
+- **إصلاح: خطافات Git.** لم تعد أوامر Git التي يشغلها التطبيق بنفسه تنفّذ خطافات المستودع.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
+## 1.10.0
+
+Command blocks and Git changes in the terminal, AI agents that act only with your approval, fuller SSH, readable Arabic, and optional access from a phone.
+
+- **Command blocks.** Each command and its output is one block, with a bar that turns green or red by its result and a time for longer commands. Hover it to copy the command or the output, save it, run it again or copy it as Markdown. Ctrl+Up and Ctrl+Down move between commands. For a failed command, **Ask the agent to explain and fix** puts a request in your agent's tab; you read it and press Enter yourself.
+- **Changes and checkpoints.** The **Changes** panel lists the files changed in the tab's Git repository and shows each file's diff. **Checkpoints** are snapshots of the repository's files: one is saved when an agent starts in a local tab, and you can save one by hand. **Restore** brings the files back and saves the current state first, so you can undo it. Files Git ignores are not included.
+- **AI agents (MCP).** Claude Code and Codex can see your sessions, projects and ports, and read output. With **Allow actions (with approval)** they can also ask to run a command, start or stop a project, free a port or save a checkpoint. You see exactly what will run, then choose **Deny**, **Allow once**, **Allow for 10 minutes** or, for a command in a folder, **Always allow here**. Both settings are off by default, and agents can't run commands in administrator or SSH tabs.
+- **SSH.** The app shows a new host's fingerprint before you trust it, and warns you if a known host's key changes. A key button makes a key for a host. New options keep a session on the server with tmux and forward ports. The files button browses a host over SFTP, to download files, or upload them by dropping them on the window. SFTP needs a key, not a password.
+- **Arabic in the terminal.** Arabic and other right-to-left text now appears joined and in the right order. The text you copy and search is unchanged.
+- **Links, branches and ports.** Ctrl+click opens web links and files named in the output. Tabs show their Git branch, with a dot for uncommitted changes. **Free a port…** in the command palette stops the program holding a port, after you confirm.
+- **Phone access (experimental).** Off by default, in **Settings → Phone**. A phone with the iShell app can pair by QR code over your own network or VPN and see your projects, ports, sessions and health. Watching terminals, typing in them, opening new ones, and controlling projects are separate switches for each phone, all off at first. A connected phone also gets your project alerts. Administrator and SSH sessions are never shown.
+- **Copy and paste have changed.** Right-click the terminal to copy or paste. Ctrl+C and Ctrl+V now go to the shell, and updating turns the old setting off once; you can turn it on again in Settings. Ctrl+Shift+C and Ctrl+Shift+V work as before.
+- **Security and fixes.** Two security reviews led to stricter checks on links, folders, administrator mode and the release process. `cls` now clears the command marks, and dependencies with known advisories were updated.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.10.0
+
+كتل للأوامر وتعديلات Git داخل الطرفية، ووكلاء ذكاء اصطناعي لا ينفّذون إلا بموافقتك، وSSH أكمل، وعربية مقروءة، ووصول اختياري من الهاتف.
+
+- **كتل الأوامر.** صار كل أمر مع مخرجاته كتلة واحدة، لها شريط أخضر أو أحمر حسب النتيجة، ومدة للأوامر الأطول. مرّر المؤشر فوقها لنسخ الأمر أو المخرجات أو حفظها أو إعادة التشغيل أو النسخ بصيغة Markdown. وينقلك Ctrl+Up وCtrl+Down بين الأوامر. وعند فشل أمر يضع زر **اطلب من الوكيل الشرح والإصلاح** طلبًا في تبويب وكيلك، فتقرؤه وتضغط Enter بنفسك.
+- **التعديلات ونقاط الاسترجاع.** تسرد لوحة **التعديلات** الملفات المتغيرة في مستودع Git الخاص بالتبويب وتعرض فروق كل ملف. و**نقاط الاسترجاع** نسخ من ملفات المستودع: تُحفظ نقطة عندما يبدأ وكيل في تبويب محلي، ويمكنك حفظ نقطة يدويًا. يعيد زر **استرجاع** الملفات ويحفظ الحالة الحالية أولًا، فيمكنك التراجع. ولا تشمل النقاط الملفات التي يتجاهلها Git.
+- **وكلاء الذكاء الاصطناعي (MCP).** يستطيع Claude Code وCodex رؤية جلساتك ومشاريعك ومنافذك وقراءة المخرجات. ومع **السماح بالإجراءات (بموافقتك)** يمكنهما أيضًا طلب تشغيل أمر، أو تشغيل مشروع أو إيقافه، أو تحرير منفذ، أو حفظ نقطة استرجاع. ترى ما سيُشغَّل بالضبط ثم تختار **رفض** أو **السماح مرة واحدة** أو **السماح لمدة 10 دقائق** أو، لأمر في مجلد معيّن، **السماح دائمًا هنا**. الإعدادان متوقفان افتراضيًا، ولا يستطيع الوكلاء تشغيل أوامر في تبويبات المسؤول أو SSH.
+- **SSH.** يعرض التطبيق بصمة الخادم الجديد قبل أن تثق به، ويحذّرك إذا تغيّر مفتاح خادم معروف. وينشئ زر المفتاح مفتاحًا للخادم. وتُبقي خيارات جديدة الجلسة على الخادم عبر tmux وتحوّل المنافذ. ويتصفح زر الملفات الخادم عبر SFTP لتنزيل الملفات، أو رفعها بإفلاتها على النافذة. ويحتاج SFTP إلى مفتاح لا إلى كلمة مرور.
+- **العربية في الطرفية.** يظهر النص العربي وغيره من النصوص المكتوبة من اليمين إلى اليسار متصل الحروف وبالترتيب الصحيح. ولا يتغير النص الذي تنسخه أو تبحث فيه.
+- **الروابط والفروع والمنافذ.** يفتح Ctrl+النقر روابط الويب والملفات المذكورة في المخرجات. وتعرض التبويبات فرع Git مع نقطة عند وجود تعديلات غير محفوظة في commit. ويوقف **تحرير منفذ…** في لوحة الأوامر البرنامج الذي يشغل المنفذ بعد تأكيدك.
+- **الوصول من الهاتف (تجريبي).** متوقف افتراضيًا، ومكانه **الإعدادات ← الهاتف**. يمكن لهاتف عليه تطبيق iShell الاقتران برمز QR عبر شبكتك أو VPN الخاص بك، ورؤية مشاريعك ومنافذك وجلساتك والصحة. أما مشاهدة الطرفيات والكتابة فيها وفتح طرفيات جديدة والتحكم في المشاريع فمفاتيح منفصلة لكل هاتف، وكلها متوقفة في البداية. ويتلقى الهاتف المتصل تنبيهات مشاريعك أيضًا. ولا تظهر جلسات المسؤول وSSH أبدًا.
+- **تغيّر النسخ واللصق.** انقر الطرفية بالزر الأيمن للنسخ أو اللصق. صار Ctrl+C وCtrl+V يصلان إلى الصدفة، ويوقف التحديث الإعداد القديم مرة واحدة، ويمكنك تشغيله من جديد في الإعدادات. ويبقى Ctrl+Shift+C وCtrl+Shift+V كما هما.
+- **الأمان والإصلاحات.** أدّت مراجعتان أمنيتان إلى فحوص أشد للروابط والمجلدات ووضع المسؤول وعملية الإصدار. وصار `cls` يمسح علامات الأوامر، وحُدّثت الاعتماديات التي عليها تنبيهات أمنية معروفة.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
 ## 1.9.0
 
 A Health page that watches the app's own memory, with daily reports kept for 90 days.

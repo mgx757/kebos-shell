@@ -985,6 +985,26 @@ fn a_project_is_saved_run_logged_changed_and_removed() {
 }
 
 #[test]
+fn a_restart_that_cannot_start_again_leaves_the_project_running() {
+    let f = fixture();
+    let s = &f.state;
+    let project = cmd_project(&f, "ping -n 60 127.0.0.1 >nul");
+    s.save_project(project.clone()).unwrap();
+    let run = s.start_project(&project.id).unwrap();
+    let gone = f.root.join("gone").to_string_lossy().into_owned();
+    s.store.lock().projects[0].directory = gone;
+    assert_eq!(
+        code(s.restart_project(&project.id)),
+        ErrorCode::InvalidInput
+    );
+    let left = s.sessions_of(&project.id);
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].id, run.id);
+    assert_eq!(left[0].status, SessionStatus::Running);
+    s.stop_project(&project.id).unwrap();
+}
+
+#[test]
 fn project_fields_are_accepted_up_to_their_limits_and_not_beyond() {
     let f = fixture();
     let s = &f.state;

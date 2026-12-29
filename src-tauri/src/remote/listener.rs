@@ -10,6 +10,7 @@ use super::{
 use parking_lot::Mutex;
 use std::{
     collections::HashMap,
+    io,
     net::{IpAddr, Ipv4Addr},
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -25,6 +26,10 @@ use tokio::{
     time::{interval, timeout},
 };
 use tokio_rustls::TlsAcceptor;
+
+/// How long a phone may take to read what it is sent. One that stopped reading
+/// would otherwise hold its connection, and what it may do, for good.
+const WRITE_WAIT: Duration = Duration::from_secs(10);
 
 /// What a listener allows from strangers.
 #[derive(Debug, Clone, Copy)]
@@ -104,6 +109,23 @@ impl Blocklist {
             entry.1 = Some(now + limits.block_for);
         }
     }
+
+    /// A known phone authenticated from `ip`: its earlier failures don't count.
+    fn succeeded(&mut self, ip: IpAddr) {
+        self.seen.remove(&ip);
+    }
+}
+
+/// Whether the peer only went away. A phone that tries several addresses drops
+/// the slower attempts, often in the middle of the TLS handshake.
+fn went_away(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::UnexpectedEof
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::BrokenPipe
+    )
 }
 
 struct Shared {
@@ -219,9 +241,13 @@ async fn connection<H: Host + Send + 'static>(
             .lock()
             .failed(ip, Instant::now(), &shared.limits);
     };
-    let Ok(Ok(tls)) = timeout(shared.limits.tls_handshake, acceptor.accept(stream)).await else {
-        fail(&shared);
-        return;
+    let tls = match timeout(shared.limits.tls_handshake, acceptor.accept(stream)).await {
+        Ok(Ok(tls)) => tls,
+        Ok(Err(error)) if went_away(&error) => return,
+        _ => {
+            fail(&shared);
+            return;
+        }
     };
     let (mut reader, mut writer) = tokio::io::split(tls);
     let mut conn = Connection::new(
@@ -261,8 +287,9 @@ async fn connection<H: Host + Send + 'static>(
             if !finish(&mut writer, step, &shared, &fail).await {
                 return;
             }
-            if conn.device_id().is_some() {
+            if slot.held && conn.device_id().is_some() {
                 slot.release();
+                shared.blocklist.lock().succeeded(ip);
             }
         }
         tokio::select! {
@@ -303,21 +330,23 @@ async fn finish(
     shared: &Shared,
     fail: &impl Fn(&Shared),
 ) -> bool {
-    for message in &step.send {
-        let Ok(frame) = encode(message) else { continue };
-        if writer.write_all(&frame).await.is_err() {
-            return false;
-        }
-    }
-    let flushed = writer.flush().await.is_ok();
     if step.failure {
         fail(shared);
     }
-    if step.close {
-        let _ = writer.shutdown().await;
-        return false;
-    }
-    flushed
+    let sent = timeout(WRITE_WAIT, async {
+        for message in &step.send {
+            let Ok(frame) = encode(message) else { continue };
+            if writer.write_all(&frame).await.is_err() {
+                return false;
+            }
+        }
+        let flushed = writer.flush().await.is_ok();
+        if step.close {
+            let _ = writer.shutdown().await;
+        }
+        flushed && !step.close
+    });
+    sent.await.unwrap_or(false)
 }
 
 #[cfg(test)]

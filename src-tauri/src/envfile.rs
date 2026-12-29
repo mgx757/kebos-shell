@@ -8,21 +8,25 @@ use serde::Serialize;
 use std::path::Path;
 
 const MAX_ENTRIES: usize = 200;
-const SECRET_WORDS: [&str; 6] = [
+const SECRET_WORDS: [&str; 8] = [
     "KEY",
     "SECRET",
     "TOKEN",
     "PASSWORD",
     "PRIVATE",
     "CREDENTIAL",
+    "PASSWD",
+    "PASSPHRASE",
 ];
+/// The same, for words too short to look for inside others.
+const SECRET_PARTS: [&str; 5] = ["PASS", "PWD", "PAT", "DSN", "AUTH"];
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportedVar {
     pub name: String,
     pub value: String,
-    /// Looks like a secret by its name; the user can change it in the preview.
+    /// Looks like a secret by its name or value; the user can change it in the preview.
     pub secret: bool,
 }
 
@@ -39,6 +43,30 @@ impl std::fmt::Debug for ImportedVar {
 pub fn looks_secret(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     SECRET_WORDS.iter().any(|word| upper.contains(word))
+        || upper.split('_').any(|part| SECRET_PARTS.contains(&part))
+}
+
+/// Whether a value holds a password whatever its name: a private key, a
+/// connection string with a password, or an address such as
+/// `postgres://user:password@host/db`.
+fn holds_secret(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    if lower.contains("-----begin")
+        || lower.split(';').any(|part| {
+            part.split_once('=').is_some_and(|(name, value)| {
+                matches!(name.trim(), "password" | "pwd") && !value.trim().is_empty()
+            })
+        })
+    {
+        return true;
+    }
+    value.split_once("://").is_some_and(|(_, rest)| {
+        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        rest[..end]
+            .rsplit_once('@')
+            .and_then(|(user, _)| user.split_once(':'))
+            .is_some_and(|(_, password)| !password.is_empty())
+    })
 }
 
 fn valid_name(name: &str) -> bool {
@@ -185,7 +213,7 @@ pub fn read_env_file(path: &str) -> AppResult<Vec<ImportedVar>> {
         .into_iter()
         .take(MAX_ENTRIES)
         .map(|(name, value)| ImportedVar {
-            secret: looks_secret(&name),
+            secret: looks_secret(&name) || holds_secret(&value),
             name,
             value,
         })
@@ -295,11 +323,36 @@ mod tests {
             "MY_SECRET",
             "PRIVATE_URL",
             "AWS_CREDENTIALS",
+            "DB_PASS",
+            "MYSQL_PWD",
+            "SENTRY_DSN",
         ] {
             assert!(looks_secret(name), "{name}");
         }
-        for name in ["PORT", "NODE_ENV", "DATABASE_URL"] {
+        for name in ["PORT", "NODE_ENV", "DATABASE_URL", "BYPASS_CACHE", "PATH"] {
             assert!(!looks_secret(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn values_that_hold_a_password_are_recognized() {
+        for value in [
+            "postgres://me:hunter2@localhost:5432/app",
+            "redis://:hunter2@cache:6379",
+            "Server=db;User Id=me;Password=hunter2;",
+            "-----BEGIN PRIVATE KEY-----",
+        ] {
+            assert!(holds_secret(value), "{value}");
+        }
+        for value in [
+            "postgres://localhost:5432/app",
+            "postgres://me@localhost/app",
+            "https://example.com/a:b@c",
+            "Server=db;Password=;",
+            "3000",
+            "",
+        ] {
+            assert!(!holds_secret(value), "{value}");
         }
     }
 

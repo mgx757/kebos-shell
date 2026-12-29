@@ -185,6 +185,7 @@ Done in part B:
 | Concern | Trait | Windows file | Callers |
 | --- | --- | --- | --- |
 | Listening ports | `PortScanner` (`listening`) | `ports.rs` (`GetExtendedTcpTable`) | `ports.rs` |
+| Own addresses | `own_addresses()` | `addresses.rs` (`GetIpAddrTable`) | `app/phone_source.rs` |
 | Statistics | `SystemStats` (`physical_memory`, `process_count`, `process_table`, `gpu_sampler`) and `GpuSampler` | `mod.rs` (`GlobalMemoryStatusEx`), `job.rs` (ToolHelp), `gpu.rs` (PDH, DXGI) | `monitor.rs`, `gpu.rs`, `ports.rs` |
 | Secrets | `SecretStore` (`write`, `read`, `delete`) | `secrets.rs` (Credential Manager) | `secrets.rs` |
 | Data at rest | `DataProtector` (`protect`, `unprotect`) | `dpapi.rs` | `scrollback.rs` |

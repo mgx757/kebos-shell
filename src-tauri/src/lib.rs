@@ -9,6 +9,8 @@
 
 #[cfg(windows)]
 mod admin;
+mod agent_copies;
+mod agent_tasks;
 mod agents;
 mod alerts;
 mod app;
@@ -36,11 +38,13 @@ mod output_export;
 mod pinned;
 mod platform;
 mod ports;
+mod project_tasks;
 #[cfg(test)]
 mod proptest_support;
 // Public so the protocol, which nothing uses until the listener exists, isn't dead code.
 pub mod remote;
 mod restart;
+mod saved_commands;
 mod scrollback;
 mod secrets;
 mod security;
@@ -198,6 +202,18 @@ async fn phone_set_actions(
 }
 
 #[tauri::command]
+async fn phone_set_approvals(
+    state: AppHandleState<'_>,
+    id: String,
+    allowed: bool,
+) -> AppResult<bool> {
+    blocking("phone_set_approvals", state, move |s| {
+        s.phone.set_approvals(&id, allowed).map_err(AppError::io)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn phone_set_terminal_create(
     state: AppHandleState<'_>,
     id: String,
@@ -215,6 +231,21 @@ async fn phone_set_terminal_create(
 async fn phone_revoke(state: AppHandleState<'_>, id: String) -> AppResult<bool> {
     blocking("phone_revoke", state, move |s| {
         s.phone.revoke(&id).map_err(AppError::io)
+    })
+    .await
+}
+
+/// Leaves an agent's own question to its tab.
+#[tauri::command]
+async fn agent_question_to_tab(state: AppHandleState<'_>, id: u64) -> AppResult<bool> {
+    blocking("agent_question_to_tab", state, move |s| {
+        #[cfg(windows)]
+        return Ok(s.agent_question_to_tab(id));
+        #[cfg(not(windows))]
+        {
+            let _ = (s, id);
+            Ok(false)
+        }
     })
     .await
 }
@@ -269,6 +300,20 @@ async fn sftp_list(
 ) -> AppResult<sftp::Listing> {
     blocking("sftp_list", state, move |s| {
         sftp::list(&s.host(&id)?, &path)
+    })
+    .await
+}
+
+/// Which of `names` a folder of an SSH host already has, before an upload.
+#[tauri::command]
+async fn sftp_existing(
+    state: AppHandleState<'_>,
+    id: String,
+    folder: String,
+    names: Vec<String>,
+) -> AppResult<Vec<String>> {
+    blocking("sftp_existing", state, move |s| {
+        sftp::existing(&s.host(&id)?, &folder, &names)
     })
     .await
 }
@@ -395,6 +440,69 @@ async fn rename_session(
 #[tauri::command]
 fn update_session_layout(state: AppHandleState<'_>, layout: session_layout::Arrangement) {
     state.update_session_layout(layout);
+}
+
+/// The scripts and targets of a project's folder. Read-only.
+#[tauri::command]
+async fn list_project_tasks(
+    state: AppHandleState<'_>,
+    project_id: String,
+) -> AppResult<Vec<project_tasks::TaskGroup>> {
+    blocking("list_project_tasks", state, move |s| {
+        s.list_project_tasks(&project_id)
+    })
+    .await
+}
+
+#[tauri::command]
+fn list_saved_commands(state: AppHandleState<'_>) -> AppResult<Vec<saved_commands::SavedCommand>> {
+    error::reported("list_saved_commands", state.list_saved_commands())
+}
+
+#[tauri::command]
+async fn save_command(
+    state: AppHandleState<'_>,
+    command: saved_commands::SavedCommand,
+) -> AppResult<Vec<saved_commands::SavedCommand>> {
+    blocking("save_command", state, move |s| s.save_command(command)).await
+}
+
+#[tauri::command]
+async fn remove_saved_command(
+    state: AppHandleState<'_>,
+    id: String,
+) -> AppResult<Vec<saved_commands::SavedCommand>> {
+    blocking("remove_saved_command", state, move |s| {
+        s.remove_saved_command(&id)
+    })
+    .await
+}
+
+/// Runs a line at the empty prompt of a session; false when it has none.
+#[tauri::command]
+async fn run_line_here(
+    state: AppHandleState<'_>,
+    session: String,
+    line: String,
+) -> AppResult<bool> {
+    blocking("run_line_here", state, move |s| {
+        s.run_line_here(&session, &line)
+    })
+    .await
+}
+
+/// Runs a line in a tab of its own.
+#[tauri::command]
+async fn run_line_in_tab(
+    state: AppHandleState<'_>,
+    target: app::run_line::LineTarget,
+    name: String,
+    line: String,
+) -> AppResult<SessionInfo> {
+    blocking("run_line_in_tab", state, move |s| {
+        s.run_line_in_tab(&target, &name, &line)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -541,7 +649,7 @@ async fn agent_status() -> agents::AgentStatus {
         .unwrap_or_else(|_| agents::status())
 }
 
-/// Runs `claude config set` once the user has confirmed.
+/// Edits Claude Code's settings.json once the user has confirmed.
 #[tauri::command]
 async fn configure_claude(state: AppHandleState<'_>) -> AppResult<agents::AgentStatus> {
     blocking("configure_claude", state, |_| agents::configure_claude()).await
@@ -934,6 +1042,105 @@ async fn git_checkpoint_restore(
     .await
 }
 
+/// The agents board (see `agent_tasks`): every command works on a task by id.
+#[tauri::command]
+async fn agent_tasks(state: AppHandleState<'_>) -> AppResult<Vec<app::board::BoardTask>> {
+    blocking("agent_tasks", state, |s| s.agent_tasks()).await
+}
+
+#[tauri::command]
+async fn agent_task_prepare(
+    state: AppHandleState<'_>,
+    directory: String,
+) -> AppResult<agent_tasks::Preparation> {
+    blocking("agent_task_prepare", state, move |s| {
+        s.agent_task_prepare(&directory)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn agent_task_create(
+    state: AppHandleState<'_>,
+    task: agent_tasks::NewTask,
+) -> AppResult<Vec<app::board::BoardTask>> {
+    blocking("agent_task_create", state, move |s| {
+        s.agent_task_create(&task)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn agent_task_resume(
+    state: AppHandleState<'_>,
+    id: String,
+) -> AppResult<app::board::BoardTask> {
+    blocking("agent_task_resume", state, move |s| {
+        s.agent_task_resume(&id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn agent_task_review(
+    state: AppHandleState<'_>,
+    id: String,
+) -> AppResult<agent_tasks::Review> {
+    blocking("agent_task_review", state, move |s| {
+        s.agent_task_review(&id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn agent_task_diff(
+    state: AppHandleState<'_>,
+    id: String,
+    result: String,
+    path: String,
+    from: Option<String>,
+) -> AppResult<git_changes::FileDiff> {
+    blocking("agent_task_diff", state, move |s| {
+        s.agent_task_diff(&id, &result, &path, from.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn agent_task_merge(
+    state: AppHandleState<'_>,
+    id: String,
+    result: String,
+    message: String,
+) -> AppResult<app::board::BoardTask> {
+    blocking("agent_task_merge", state, move |s| {
+        s.agent_task_merge(&id, &result, &message)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn agent_task_discard(
+    state: AppHandleState<'_>,
+    id: String,
+) -> AppResult<app::board::BoardTask> {
+    blocking("agent_task_discard", state, move |s| {
+        s.agent_task_discard(&id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn agent_task_restore(
+    state: AppHandleState<'_>,
+    id: String,
+) -> AppResult<app::board::BoardTask> {
+    blocking("agent_task_restore", state, move |s| {
+        s.agent_task_restore(&id)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn list_ports(state: AppHandleState<'_>) -> AppResult<Vec<free_port::PortRow>> {
     blocking("list_ports", state, |s| s.list_ports()).await
@@ -1199,6 +1406,7 @@ pub fn run() {
             app.manage(health);
             app.manage(Arc::new(health::Trim::default()));
             let updater_state = state.clone();
+            state.sweep_agent_tasks();
             app.manage(state);
             app.manage(monitor);
             app.manage(Updates::new(&data));
@@ -1221,6 +1429,12 @@ pub fn run() {
             restore_sessions,
             clear_saved_output,
             save_output,
+            list_project_tasks,
+            list_saved_commands,
+            save_command,
+            remove_saved_command,
+            run_line_here,
+            run_line_in_tab,
             list_hosts,
             add_host,
             update_host,
@@ -1232,6 +1446,7 @@ pub fn run() {
             sftp_list,
             sftp_download,
             sftp_upload,
+            sftp_existing,
             ssh_trust_host,
             ssh_generate_key,
             ssh_install_key_command,
@@ -1288,11 +1503,21 @@ pub fn run() {
             git_checkpoints,
             git_checkpoint_create,
             git_checkpoint_restore,
+            agent_tasks,
+            agent_task_prepare,
+            agent_task_create,
+            agent_task_resume,
+            agent_task_review,
+            agent_task_diff,
+            agent_task_merge,
+            agent_task_discard,
+            agent_task_restore,
             list_ports,
             plan_stop_port,
             stop_port_process,
             mcp_pending_approval,
             answer_mcp_approval,
+            agent_question_to_tab,
             mcp_recent_calls,
             phone_status,
             phone_open_pairing,
@@ -1303,6 +1528,7 @@ pub fn run() {
             phone_set_terminal_view,
             phone_set_terminal_write,
             phone_set_terminal_create,
+            phone_set_approvals,
             phone_set_actions,
             disconnect_mcp_agents,
             mcp_bridge_path,

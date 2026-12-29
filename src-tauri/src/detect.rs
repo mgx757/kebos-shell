@@ -47,7 +47,7 @@ pub fn read_small(path: &Path) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-fn exists(dir: &Path, name: &str) -> bool {
+pub(crate) fn exists(dir: &Path, name: &str) -> bool {
     dir.join(name).is_file()
 }
 
@@ -81,8 +81,17 @@ fn suggestion(command: impl Into<String>, name: &str) -> CommandSuggestion {
     }
 }
 
+/// A name that can stand in a command line of any shell as it is, and never as
+/// an option.
+pub(crate) fn plain_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
+}
+
 /// The package manager the lockfile points to: pnpm, then yarn, bun, npm.
-fn script_runner(dir: &Path) -> &'static str {
+pub(crate) fn script_runner(dir: &Path) -> &'static str {
     if exists(dir, "pnpm-lock.yaml") {
         "corepack pnpm run"
     } else if exists(dir, "yarn.lock") {

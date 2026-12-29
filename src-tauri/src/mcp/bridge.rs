@@ -5,6 +5,7 @@
 use super::{
     frame::{receive, send},
     protocol::{Outcome, Request, Response},
+    question,
     server::pipe_name,
     tools,
 };
@@ -27,6 +28,11 @@ const WAIT: Duration = Duration::from_secs(15);
 const ACTION_WAIT: Duration = Duration::from_secs(
     super::approval::QUEUE_WAIT.as_secs() + super::approval::ANSWER_WAIT.as_secs() + 15,
 );
+/// The same for an agent's own question.
+const QUESTION_WAIT: Duration =
+    Duration::from_secs(super::approval::QUESTION_WAIT.as_secs() * 2 + 15);
+/// The most a hook reads; far more than a question that can be shown.
+const MAX_QUESTION: u64 = 512 * 1024;
 const ERROR_FILE_NOT_FOUND: i32 = 2;
 const ERROR_PIPE_BUSY: i32 = 231;
 const ERROR_ACCESS_DENIED: i32 = 5;
@@ -127,7 +133,9 @@ impl PipeLink {
         };
         let lost = || "The connection to OLUZA Shell was lost.".to_string();
         send(pipe, &call).await.map_err(|_| lost())?;
-        let wait = if tools::ACTIONS.contains(&tool) {
+        let wait = if tool == question::CALL {
+            QUESTION_WAIT
+        } else if tools::ACTIONS.contains(&tool) {
             ACTION_WAIT
         } else if tool == "wait_for_output" {
             Duration::from_secs(tools::MAX_WAIT_SECONDS) + WAIT
@@ -218,6 +226,10 @@ pub fn handle(message: &Value, link: &mut dyn Link) -> Option<Value> {
                 return Some(error(id, -32602, "Missing tool name."));
             };
             let args = params.get("arguments").cloned().unwrap_or(Value::Null);
+            // An agent doesn't ask in place of its own hook.
+            if name == question::CALL {
+                return Some(error(id, -32602, "Unknown tool."));
+            }
             let (text, is_error) = match link.call(name, args) {
                 Outcome::Done { text } => (text, false),
                 Outcome::Failed { message } => (message, true),
@@ -272,12 +284,33 @@ fn data_dir() -> Option<PathBuf> {
     })
 }
 
-/// Runs the bridge when started with `--mcp`.
+/// An agent's `PermissionRequest` hook: passes its question to the app and
+/// prints the answer. Prints nothing without a clear one, and then the agent
+/// asks in its tab; so it does when this fails in any way.
+pub fn ask(input: impl Read, mut output: impl Write, link: &mut dyn Link) -> io::Result<()> {
+    let mut text = String::new();
+    input.take(MAX_QUESTION + 1).read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_QUESTION {
+        return Ok(());
+    }
+    let answer = question::from_hook(&text)
+        .and_then(|args| question::to_hook(&link.call(question::CALL, args)));
+    if let Some(answer) = answer {
+        writeln!(output, "{answer}")?;
+        output.flush()?;
+    }
+    Ok(())
+}
+
+/// Runs the bridge when started with `--mcp`, or the hook of
+/// [`question::ARGUMENT`].
 pub fn run_if_requested() -> Option<i32> {
     let args: Vec<_> = std::env::args().collect();
-    if args.get(1).map(String::as_str) != Some("--mcp") {
-        return None;
-    }
+    let hook = match args.get(1).map(String::as_str) {
+        Some("--mcp") => false,
+        Some(question::ARGUMENT) => true,
+        _ => return None,
+    };
     if args.len() != 2 {
         return Some(2);
     }
@@ -289,7 +322,12 @@ pub fn run_if_requested() -> Option<i32> {
     };
     let stdin = io::stdin();
     let stdout = io::stdout();
-    Some(match run(stdin.lock(), stdout.lock(), &mut link) {
+    let ran = if hook {
+        ask(stdin.lock(), stdout.lock(), &mut link)
+    } else {
+        run(stdin.lock(), stdout.lock(), &mut link)
+    };
+    Some(match ran {
         Ok(()) => 0,
         Err(_) => 1,
     })

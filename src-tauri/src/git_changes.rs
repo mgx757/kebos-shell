@@ -2,7 +2,7 @@
 //! and the diff of one of them. Read with `git`, never written.
 //!
 //! Every call passes [`SAFE_ARGS`] so a repository's own config can't make git
-//! run a program (fsmonitor, external diff, textconv). Clean and smudge
+//! run a program (fsmonitor, external diff, textconv, hooks). Clean and smudge
 //! filters can still run, as with any `git status`, so nothing here runs while
 //! the app is elevated.
 use crate::platform;
@@ -25,12 +25,14 @@ pub const MAX_DIFF: usize = 512 * 1024;
 /// The most `git status` or `--numstat` output that is read.
 pub(crate) const MAX_LIST: usize = 4 * 1024 * 1024;
 
-const SAFE_ARGS: [&str; 6] = [
+const SAFE_ARGS: [&str; 8] = [
     "--no-optional-locks",
     "-c",
     "core.fsmonitor=false",
     "-c",
     "diff.external=",
+    "-c",
+    "core.hooksPath=/dev/null",
     "--no-pager",
 ];
 
@@ -279,7 +281,7 @@ pub fn safe_relative(path: &str) -> Option<PathBuf> {
         .then_some(relative)
 }
 
-fn diff_text(bytes: Vec<u8>, truncated: bool) -> FileDiff {
+pub(crate) fn diff_text(bytes: Vec<u8>, truncated: bool) -> FileDiff {
     let binary = bytes.contains(&0);
     FileDiff {
         text: if binary {

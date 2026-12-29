@@ -13,7 +13,7 @@ import { api, desktop, errorMessage } from '../api';
 import type { Settings, Shell } from '../types';
 import { shellChoices } from '../types';
 import { useWorkspace, workspace } from '../workspace';
-import { Badge, Kbd, Switch } from './ui';
+import { Badge, Kbd, NumberSetting, Switch } from './ui';
 import {
   ACTIONS,
   checkBinding,
@@ -34,53 +34,6 @@ import {
   contrastRatio,
   parseWindowsTerminalScheme,
 } from '../theme';
-
-/** A number that saves as soon as it is in range, so changes apply live. */
-function NumberSetting({
-  id,
-  value,
-  min,
-  max,
-  step,
-  onSave,
-}: {
-  id: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  onSave: (value: number) => void;
-}) {
-  const [draft, setDraft] = useState(String(value));
-  const [editing, setEditing] = useState(false);
-  return (
-    <input
-      id={id}
-      className="setting-number"
-      type="number"
-      inputMode="numeric"
-      min={min}
-      max={max}
-      step={step}
-      value={editing ? draft : value}
-      onFocus={() => {
-        setDraft(String(value));
-        setEditing(true);
-      }}
-      onChange={(event) => {
-        setDraft(event.target.value);
-        const next = Number(event.target.value);
-        if (Number.isInteger(next) && next >= min && next <= max) onSave(next);
-      }}
-      onBlur={() => {
-        setEditing(false);
-        const next = Number(draft);
-        // Out of range: the back end's message says what is allowed.
-        if (draft !== '' && !(next >= min && next <= max)) onSave(next);
-      }}
-    />
-  );
-}
 
 const promptNames = {
   amber: 'settings.terminal.promptColours.amber',

@@ -12,6 +12,7 @@ use crate::{
 };
 use serde::Serialize;
 use std::{
+    collections::HashSet,
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -211,14 +212,35 @@ fn run(host: &Host, batch: &str) -> AppResult<String> {
     )))
 }
 
-/// The folder `path` (the home folder when empty), folders first.
-pub fn list(host: &Host, path: &str) -> AppResult<Listing> {
+/// What the host prints for `pwd` and `ls -la` in `path`.
+fn read_folder(host: &Host, path: &str) -> AppResult<String> {
     let mut batch = String::new();
     if !path.is_empty() {
         batch.push_str(&format!("cd {}\n", quoted(path)?));
     }
     batch.push_str("pwd\nls -la\n");
-    let text = run(host, &batch)?;
+    run(host, &batch)
+}
+
+/// Which of `names` the folder `path` already has. All of its entries count,
+/// also those past [`MAX_ENTRIES`] that [`list`] leaves out.
+pub fn existing(host: &Host, path: &str, names: &[String]) -> AppResult<Vec<String>> {
+    Ok(taken(&read_folder(host, path)?, names))
+}
+
+/// Which of `names` an `ls -la` output has.
+fn taken(text: &str, names: &[String]) -> Vec<String> {
+    let there: HashSet<String> = parse_listing(text).into_iter().map(|e| e.name).collect();
+    names
+        .iter()
+        .filter(|name| there.contains(*name))
+        .cloned()
+        .collect()
+}
+
+/// The folder `path` (the home folder when empty), folders first.
+pub fn list(host: &Host, path: &str) -> AppResult<Listing> {
+    let text = read_folder(host, path)?;
     let mut entries = parse_listing(&text);
     entries.sort_by(|a, b| b.folder.cmp(&a.folder).then_with(|| a.name.cmp(&b.name)));
     let more = entries.len().saturating_sub(MAX_ENTRIES);
@@ -286,6 +308,14 @@ mod tests {
         assert_eq!(entries[3].size, 10_485_760);
         assert_eq!(entries[3].modified, "Jan 2 2026");
         assert_eq!(parse_pwd(text).as_deref(), Some("/home/me"));
+    }
+
+    #[test]
+    fn names_a_folder_already_has_are_found() {
+        let text = "-rw-r--r--    1 me       me            220 Dec 14 09:12 a b.txt\ndrwxr-xr-x    2 me       me           4096 Dec 15 10:00 src\n";
+        let names = ["a b.txt", "A b.txt", "new.txt", "src"].map(str::to_owned);
+        assert_eq!(taken(text, &names), ["a b.txt", "src"]);
+        assert!(taken("", &names).is_empty());
     }
 
     #[test]

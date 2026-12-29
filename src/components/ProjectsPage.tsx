@@ -4,6 +4,7 @@ import {
   Cpu,
   FileText,
   HardDrive,
+  ListChecks,
   LoaderCircle,
   MemoryStick,
   Pencil,
@@ -24,6 +25,7 @@ import StacksSection from './StacksSection';
 import { t } from '../i18n';
 import { ProjectDialog } from './ProjectDialog';
 import { UsageSparkline, PortLink, RestartNotice } from './ProjectWidgets';
+import { TasksDialog } from './ProjectTasksDialog';
 import { LogsDialog } from './ProjectLogsDialog';
 
 export default function ProjectsPage() {
@@ -40,6 +42,7 @@ export default function ProjectsPage() {
   const [remove, setRemove] = useState<Project | null>(null);
   const [removing, setRemoving] = useState(false);
   const [logs, setLogs] = useState<Project | null>(null);
+  const [tasks, setTasks] = useState<Project | null>(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'running' | 'stopped'>('all');
   const projectSessions = new Map(
@@ -416,6 +419,12 @@ export default function ProjectsPage() {
                       <FileText size={14} />
                       {t('projects.logs')}
                     </button>
+                    <IconButton
+                      label={t('projects.tasks.open', { name: project.name })}
+                      onClick={() => setTasks(project)}
+                    >
+                      <ListChecks size={15} />
+                    </IconButton>
                     <span className="spacer" />
                     <IconButton
                       label={t('projects.edit', { name: project.name })}
@@ -485,6 +494,9 @@ export default function ProjectsPage() {
             project={dialog === 'new' ? null : dialog}
             onClose={() => setDialog(null)}
           />
+        ) : null}
+        {tasks ? (
+          <TasksDialog project={tasks} onClose={() => setTasks(null)} />
         ) : null}
         {logs ? (
           <LogsDialog

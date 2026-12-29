@@ -171,7 +171,7 @@ A tier a device doesn't hold is refused with `permission_denied`, and the connec
 
 | Threat | Mitigation |
 | --- | --- |
-| Anything on the network connects and probes | Before authentication a connection gets 4 KiB frames, a 5-second handshake, 4 such connections at once, and is dropped after 3 failures, with the source blocked for 10 minutes. After authentication the limit is 1 MiB, as in `mcp/frame.rs` (`before_authentication_frames_are_capped_at_4_kib`, `a_handshake_that_takes_over_five_seconds_ends`) |
+| Anything on the network connects and probes | Before authentication a connection gets 4 KiB frames, 5 seconds to say hello and 30 to sign in (Face ID needs a person), 4 such connections at once, and is dropped after 3 failures, with the source blocked for 10 minutes. A peer that only goes away during the TLS handshake isn't a failure, and a login clears the count, so a phone that tries several addresses doesn't block itself (`attempts_dropped_before_tls_finishes_do_not_block_a_phone`, `a_login_clears_the_failures_before_it`). After authentication the limit is 1 MiB, as in `mcp/frame.rs` (`before_authentication_frames_are_capped_at_4_kib`, `a_handshake_that_takes_over_five_seconds_ends`, `after_its_hello_a_phone_has_thirty_seconds_to_sign_in`). A phone that stops reading is dropped after 10 seconds |
 | Someone photographs the pairing QR code | It is valid for 2 minutes and once; and the PC asks the user to allow the device by name and short code (`a_pairing_needs_allow_on_the_pc`, `a_pairing_token_works_once`, `a_pairing_token_expires`) |
 | A man in the middle | The phone pins the certificate's SHA-256 from the QR code and the challenge signs it (`a_different_certificate_fails_the_phones_check`) |
 | A stolen phone | Face ID is needed for every action and to open a write window. The user can revoke the device on the PC, which ends its connection at once (`revoking_a_device_ends_its_connection`) |
@@ -179,7 +179,7 @@ A tier a device doesn't hold is refused with `permission_denied`, and the connec
 | A project is started, stopped or restarted by someone with the phone | Actions are a separate setting per device, off by default, and each one carries its own signature made with Face ID. The PC checks the tier on every message against the stored record (`a_device_without_the_actions_tier_may_do_and_read_nothing_to_projects`). It can start, stop and restart a project that exists; it cannot add, edit or remove one and no action runs a command. The audit holds the device, project and action ids only |
 | A signature for one action does another | The signed bytes carry the action code and the project (and log) id, the device and the connection (`a_signature_does_one_thing_to_one_project_on_one_connection`, `a_signature_for_typing_or_for_a_log_does_not_start_a_project`) |
 | A log carries what a program printed | `logs.read` is signed and needs the actions tier. Logs are the run logs as they are on disk: raw bytes, masked only for the secrets the app knows (see "Run logs hold sensitive output"). Only the strict forms of both ids become part of a file name (`a_range_refuses_what_a_full_read_refuses`), so no path can be named |
-| Someone with the unlocked phone types commands | Typing is a separate setting per device, off by default, and each session needs its own `input.open`, signed with Face ID (`.biometryCurrentSet`). The window ends after 5 minutes, and the PC can turn the setting off or remove the phone at once (`taking_the_terminal_write_tier_away_ends_typing_at_once`). What is typed runs as the user, so this stays a deliberate choice (residual risk below) |
+| Someone with the unlocked phone types commands | Typing is a separate setting per device, off by default, and each session needs its own `input.open`, signed with Face ID (`.biometryCurrentSet`). The window ends after 5 minutes, and the PC can turn the setting off or remove the phone at once, and shows a notice when a phone starts (`taking_the_terminal_write_tier_away_ends_typing_at_once`). What is typed runs as the user, so this stays a deliberate choice (residual risk below) |
 | A window for one session is used on another | The signature covers the session id, and the window lives in that session's attachment (`a_signed_open_lets_the_phone_type_into_that_session_only`, `detaching_or_attaching_again_ends_the_window`) |
 | A phone keeps typing after the time is up | The clock is checked on every message (`the_window_ends_after_five_minutes`) |
 | A signature is guessed or tried over and over | Three bad ones in a row end the connection and count against the address (`the_third_bad_signature_in_a_row_ends_the_connection`, `a_signature_for_another_connection_session_key_or_device_is_refused`) |
@@ -189,10 +189,11 @@ A tier a device doesn't hold is refused with `permission_denied`, and the connec
 | An administrator or SSH session is reached | They are not in any snapshot, event or output stream, and naming one gets the same answer as a session that doesn't exist (`administrator_and_ssh_sessions_are_not_visible_to_a_phone`) Output streams are checked per session against the same rule (`a_session_the_phone_may_not_see_is_not_found`, `a_device_without_the_terminal_tier_may_not_watch`, `taking_the_tier_away_ends_the_stream_at_once`) |
 | A secret is sent to the phone | Snapshots carry no environment values (`snapshots_hold_no_secret`). **Live terminal output is not masked:** it is the raw byte stream, the same as the desktop's terminal, and a secret a program prints appears on the phone. That is why the `terminal` tier is off until the user turns it on for a device on the PC, and why the settings page says so. The run log's masking applies to logs only (3b) |
 | The phone's terminal view runs something on the phone | The app must not obey escape sequences that write the clipboard (OSC 52), open links without a tap, or answer queries with data; the protocol sends output as bytes and the phone's terminal turns these off. Checked by hand on the phone and written into the iShell tests |
+| An alert carries private text | It is the PC's own notification: the project's name and the exit code or limit, never output, a command or a folder. Only an authenticated device with the `read` tier gets it (`an_alert_does_not_reach_a_connection_that_has_not_authenticated`, `a_device_without_the_read_tier_gets_no_alert_even_after_getting_it_back`), and nothing is sent about the runs of an administrator app |
 | The audit leaks a command | As in 3b, it holds time, device id, message type and verdict only. Typed input is never logged |
 | A device is added by editing `devices.json` | The file holds public keys only, so a planted entry lets in only whoever owns the matching private key, and that is the attacker's own phone. Writing the file takes the user's own account, which is out of scope (see the start of this file). The window has no file system access to it |
 
-**What the user sees on the PC.** A toast when a phone connects (at most one every 10 minutes per phone, because iOS closes the connection each time the app is left), and one for each project it starts, stops or restarts and each terminal it opens (`the_user_is_told_when_a_phone_connects_or_does_something`). Like other notifications, they follow the Notifications setting. Also an entry for each device in Phone settings with its last connection, and one button to revoke each. Actions from the phone don't open the MCP approval dialog: the Face ID signature is the approval, and the toast and the log are the record.
+**What the user sees on the PC.** A toast when a phone connects (at most one every 10 minutes per phone, because iOS closes the connection each time the app is left), and one for each project it starts, stops or restarts and each terminal it opens, and one when it starts typing into a session (not again while it keeps extending that time) (`the_user_is_told_when_a_phone_connects_or_does_something`). Like other notifications, they follow the Notifications setting. Also an entry for each device in Phone settings with its last connection, and one button to revoke each. A phone's own actions don't open the MCP approval dialog: the Face ID signature is the approval, and the toast and the log are the record.
 
 **Residual risk.**
 - Anyone on the same network can see that the port is open, and the PC's name and address from the certificate.
@@ -217,6 +218,77 @@ A tier a device doesn't hold is refused with `permission_denied`, and the connec
 | Turning typing off leaves creation on | `normalized` drops `terminalCreate` whenever `terminalWrite` or `terminal` is missing, so it goes with them. |
 
 What is **not** stopped: with the tier on and Face ID given, the phone has a shell as the user. That is the point of the tier, and the reason the note beside the switch says so. The connection test the phone has for a server does not apply here: the PC's certificate is pinned in the phone at pairing, as for every other message.
+
+### 3e. The agents board (1.11)
+
+**Who's on the other side:** Claude Code or Codex, started by the app in a tab with a task the user wrote, working in a Git worktree of the user's repository. What it reads there can carry prompt injection.
+
+**A worktree separates work; it is not a sandbox.** The agent runs with the user's own token and can reach anything the user can, as it can when the user starts it by hand. Its own permission prompts are the gate, and the app passes no flag that loosens them.
+
+| Threat | Mitigation |
+| --- | --- |
+| Unreviewed work reaches the user's branch | A merge names the exact commit the review showed. If the copy changed since, it is refused with `review_outdated` and the review is read again |
+| An agent merges or discards its own work | Neither is an MCP tool; both are commands of the main window only |
+| A merge damages the user's own changes | The merge is worked out without touching a file (`git merge-tree`), then applied with `merge --ff-only`, which refuses when a file with changes in no commit is in the way |
+| Task text runs as a command | The text is held in an environment variable of the tab, and the typed line is fixed. A text that starts like an option gets a space first |
+| A repository's hooks or config run code | Every git call of the app sets `core.hooksPath` to nothing and uses the same safe arguments as the changes panel |
+| Secrets reach an agent | Files Git ignores are not in a copy. `.env` files are copied only after the user says so for that project, are left out of the merged commit, and a project's secret variables are never passed |
+| Deleting a copy deletes something else | Only a folder inside the app's own `agents` folder is removed |
+| An elevated app runs git in a user's folder | The board is off while the app runs as administrator |
+
+### 3f. A phone that answers agents (1.12)
+
+**Who's on the other side:** two parties at once. The agent of 3b, which may have been told what to ask by something it read, and the phone of 3c, which is another machine. Allowing `run_command` runs that command as the user, so this is a tier of its own (`approvals`), off by default, and it needs no other tier.
+
+**What the phone gets that it never got before:** the text of an agent's request, with the command, its folder and the agent's tab. The snapshot still holds none of these.
+
+| Threat | Mitigation |
+| --- | --- |
+| The phone shows one command and the PC runs another | The signature covers every field of the request, and the PC checks it against the request it is about to run, not against anything the phone sends back (`an_answer_is_worth_something_only_for_the_text_the_phone_was_shown`) |
+| An answer meant for one request lands on the next | It names the request and must be the one shown on this connection and still open (`a_request_that_closes_is_taken_off_the_phone_and_can_no_longer_be_answered`). The final check and the answer are one step under the approvals' lock |
+| A denial is turned into an approval, or an answer is sent again | Allow and deny have their own action codes; the counter and the connection label are as for every action (`a_denial_is_no_approval_and_a_used_or_foreign_signature_answers_nothing`, `a_replayed_approval_is_refused`) |
+| One tap opens the door for good | From a phone it is always **allow once**. No message carries "10 minutes" or "always", and the app passes neither |
+| The text is disguised or cut on a small screen | A request with invisible or direction-changing characters, or over the protocol's limits, is not sent; it is answered on the PC (`a_request_a_phone_cannot_show_whole_or_that_holds_a_secret_stays_on_the_pc`). iShell must show the rest in full before Face ID (docs/protocol/v1.md) |
+| A secret leaves the PC inside a command | A request that holds a secret value the app knows (the same list and limits as the masking in 3b) is not sent. It is not masked either, because the user would then approve something else than they see |
+| A phone without the switch, or one whose switch was turned off | The tier is checked on every message and every look (`a_device_without_the_approvals_tier_sees_and_answers_no_request`, `taking_the_approvals_tier_away_closes_the_request_on_the_phone_at_once`) |
+| An agent wears the user down with requests | The limits of 3b hold whoever answers: one request at a time, three waiting, pauses after a denial, and the connection closed after three |
+| The user doesn't notice | The PC's dialog stays open beside the phone and closes when either answers. A notification says which phone allowed or denied. The log holds the device id, the request's number and the verdict, never the command |
+| An administrator app | No request is sent and none can be answered from a phone |
+
+**Residual risk.** Whoever holds the unlocked phone and passes Face ID can approve a harmful command that looks routine, now away from the PC, where there is less to check it against. A secret the app doesn't know, or one under the masking's minimum length, can still be part of a command that is shown. Another program of the user could add its own key to `devices.json`; as in 3c, such a program can already run commands as the user.
+
+### 3g. The agents' own questions (1.13)
+
+**Who's on the other side:** Claude Code or Codex in a tab of the agents board, which may have been told what to do by something it read; and any program of the user that starts `oluza-shell.exe --agent-ask`.
+
+Both agents run a `PermissionRequest` hook before they ask the user. When the setting is on, the board starts them with one that runs this executable. It reads the question, sends it over the pipe of 3b and prints the answer. The question then takes the way of 3b (dialog) and 3f (phone). Off by default; while this and MCP are both off, there is no pipe.
+
+| Threat | Mitigation |
+| --- | --- |
+| Silence or a fault becomes a yes | Only the words allow or deny print anything. No answer in time, a full queue, a setting turned off, a closed app, another version or unreadable input print nothing, and the agent asks in its tab (`only_a_clear_answer_reaches_the_agent`, `the_hook_prints_a_clear_answer_and_otherwise_nothing`). Tried with Claude Code 2.1.357: a hook that fails, is missing or runs out of time leaves the prompt open |
+| The user approves less than what runs | The question is shown whole or not at all: hidden and control characters, or more than 8,192 characters, leave it to the tab. Every option of a command and every unknown field of an edit is shown (`a_command_is_shown_as_it_is_with_what_changes_how_it_runs`, `a_changed_file_is_shown_whole`, `what_cannot_be_shown_in_full_is_left_to_the_tab`). The agent's own description of the command is left out, because it is only a claim |
+| One yes opens the door for good | Allow once only. No changed input and no permission rule is ever returned, and the approvals ignore "10 minutes" and "always" for a question (`a_question_is_allowed_once_whatever_the_answer_asks_for`) |
+| Another program asks in an agent's name | The pipe's checks of 3b (account and executable) hold, and the process must run inside the tab of a board task; otherwise nobody is asked (`only_an_agent_of_the_board_is_answered_and_only_yes_or_no`). The answer goes only to the process that asked, so a forged question gains nothing by itself. An agent can't send one through `--mcp` |
+| The pipe, open for questions, lets agents read | The tools need the MCP setting on every call (`a_pipe_open_for_questions_alone_serves_no_tool`) |
+| The hook reaches other uses of the agents | It is passed on the command line of the board's own tabs. The user's Claude Code and Codex files are not edited. Codex runs it only after the user trusts it in Codex's own prompt, and the app never passes the flag that skips that |
+| A shell reads the path as something else | Claude Code starts the program without a shell. Codex uses one, so the path is given only when it needs no quotes, if necessary in its 8.3 form; otherwise Codex's questions stay in its tab (`each_agent_gets_the_hook_without_quotes_a_shell_could_break`) |
+| An old question is answered later | Typing in the tab, closing it or interrupting the agent closes the question here (`typing_in_a_tab_ends_its_questions_and_no_others`) |
+| Questions crowd out other requests | They wait in places of their own (`questions_and_requests_wait_in_places_of_their_own`) |
+
+**Residual risk.** As in 3b and 3f, the user can allow something harmful that looks routine. An edit's text is shown without the file around it. `agent-hooks.json`, which holds the hook's command, is in the user's local profile, where a program of the user could change it, as it could Claude Code's own settings. If Claude Code's prompt is answered by other means than typing in the tab, the question stays open here until it runs out, and an answer to it then changes nothing.
+
+### 3h. Saved commands and project tasks (1.14, 1.15)
+
+**Who's on the other side:** nobody new. The user writes the commands, and the window asks the back end to type one.
+
+| Threat | Mitigation |
+| --- | --- |
+| A saved line runs more than it shows | It is one line without control characters, checked when it is saved, when `commands.json` is read and before it is typed. With placeholders, the filled line is shown before it runs |
+| It lands in a program instead of a shell | It runs in an open tab only while the shell's marks say it waits at an empty prompt; otherwise a new tab opens. In an SSH tab it is typed without Enter. In a new tab the line is left alone if the user has started typing |
+| A project's secrets leak into a tab | Only the project's plain variables are passed. A tab's output is not masked |
+| An agent or a phone runs saved commands | They are not in MCP or in the phone protocol |
+| A project's files name a task that is more than a name | Script and target names go into a command line only if they are letters, digits, `-`, `_`, `:` or `.`, and don't start like an option. What a script holds is shown beside it. Listing runs nothing; running a task runs the project's own code, as typing it would |
+| A secret is saved in a command | The form says the file is plain text. The app can't recognise one |
 
 ### 4. Credential Manager
 
@@ -363,6 +435,7 @@ All five are locked for Tauri's Linux targets; `cargo tree --target x86_64-pc-wi
 | With MCP on, any program of this user can read what the agent tools return | The peer check proves the same executable and account, which any program of the user can satisfy by starting the bridge itself. The setting is the gate (see 3b) |
 | An agent may see a secret the masking misses, and output may carry prompt injection | See the limits of masking in 3b |
 | An approved agent action can still do harm | Prompt injection can make a harmful command look routine. Every action needs the user's approval in the app, with the exact text shown (see 3b) |
+| An agent on the board can still change files outside its copy | A worktree is not a sandbox (see 3e). The agent's own permission prompts decide what it may do |
 
 ## `unsafe` blocks
 

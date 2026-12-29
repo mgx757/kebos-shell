@@ -3,33 +3,26 @@ import { Bell, CheckCircle2, LoaderCircle } from 'lucide-react';
 import { api, desktop, errorMessage } from '../api';
 import type { AgentStatus, Settings } from '../types';
 import { useWorkspace, workspace } from '../workspace';
-import { Badge, Modal, Switch } from './ui';
+import { Badge, Modal, NumberSetting, Switch } from './ui';
 import { t } from '../i18n';
-
-/** What the Claude Code button runs; shown before it runs, and when it fails. */
-const CLAUDE_COMMAND =
-  'claude config set --global preferredNotifChannel iterm2_with_bell';
 
 type Tool = 'claude' | 'codex';
 
+/** What each button puts in its tool's settings file. */
+const CHANGE: Record<Tool, string> = {
+  claude: '"preferredNotifChannel": "iterm2_with_bell"',
+  codex: '[tui]\nnotifications = true',
+};
+
 /** The change a button makes, shown word for word before it is made. */
 function Change({ tool, file }: { tool: Tool; file: string }) {
-  if (tool === 'claude')
-    return (
-      <>
-        <p>{t('agents.claudeChange')}</p>
-        <pre className="agent-change" dir="ltr">
-          {CLAUDE_COMMAND}
-        </pre>
-      </>
-    );
   return (
     <>
-      <p>{t('agents.codexChange')}</p>
+      <p>{t('agents.change')}</p>
       <pre className="agent-change" dir="ltr">
-        {`${file}\n\n[tui]\nnotifications = true`}
+        {`${file}\n\n${CHANGE[tool]}`}
       </pre>
-      <p>{t('agents.codexBackup', { file: `${file}.bak` })}</p>
+      <p>{t('agents.backup', { file: `${file}.bak` })}</p>
     </>
   );
 }
@@ -45,7 +38,6 @@ export default function AgentSettings() {
   const [confirm, setConfirm] = useState<Tool | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [manual, setManual] = useState(false);
 
   useEffect(() => {
     if (!desktop) return;
@@ -63,7 +55,6 @@ export default function AgentSettings() {
   async function apply(tool: Tool) {
     setBusy(true);
     setError(null);
-    setManual(false);
     try {
       setStatus(
         await (tool === 'claude'
@@ -74,8 +65,7 @@ export default function AgentSettings() {
       workspace.notify(t('agents.done'));
     } catch (e) {
       setConfirm(null);
-      if (tool === 'claude') setManual(true);
-      else setError(errorMessage(e));
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -109,7 +99,6 @@ export default function AgentSettings() {
           }
           onClick={() => {
             setError(null);
-            setManual(false);
             setConfirm(tool);
           }}
         >
@@ -148,6 +137,33 @@ export default function AgentSettings() {
             onChange={(doneSound) => save({ doneSound })}
           />
         </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>
+              <label htmlFor="max-agents">{t('agents.maxAgents')}</label>
+            </h3>
+            <p>{t('agents.maxAgentsNote')}</p>
+          </div>
+          <NumberSetting
+            id="max-agents"
+            value={settings.maxAgents}
+            min={1}
+            max={8}
+            step={1}
+            onSave={(maxAgents) => save({ maxAgents })}
+          />
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>{t('agents.questions')}</h3>
+            <p>{t('agents.questionsNote')}</p>
+          </div>
+          <Switch
+            label={t('agents.questions')}
+            checked={settings.agentQuestions}
+            onChange={(agentQuestions) => save({ agentQuestions })}
+          />
+        </div>
         <div className="settings-row settings-stacked">
           <div>
             <h3>{t('agents.cardTitle')}</h3>
@@ -156,16 +172,6 @@ export default function AgentSettings() {
         </div>
         {row('claude')}
         {row('codex')}
-        {manual ? (
-          <div className="settings-row settings-stacked" role="alert">
-            <div>
-              <p>{t('agents.claudeManual')}</p>
-              <pre className="agent-change" dir="ltr">
-                {CLAUDE_COMMAND}
-              </pre>
-            </div>
-          </div>
-        ) : null}
       </div>
       {error ? (
         <p className="settings-error" role="alert">

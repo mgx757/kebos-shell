@@ -7,8 +7,8 @@ use super::{
     pairing::Refused,
     protocol::transcript::Action,
     protocol::{
-        transcript, verify, Body, Event, LogInfo, Message, Parsed, ProjectState, Tier, WireCode,
-        MAX_FRAME, PRE_AUTH_MAX, VERSION,
+        transcript, verify, Approval, Body, Event, LogInfo, Message, Parsed, ProjectState, Tier,
+        WireCode, MAX_FRAME, PRE_AUTH_MAX, VERSION,
     },
 };
 
@@ -17,8 +17,11 @@ pub const APP: &str = "kebos-shell";
 pub const MESSAGES_PER_SECOND: u32 = 20;
 /// Silence that ends a connection, in milliseconds.
 pub const IDLE_MS: u64 = 5 * 60 * 1000;
-/// From connecting to `ready` or `pairPending`, in milliseconds.
+/// From connecting to the phone's `hello`, in milliseconds.
 pub const HANDSHAKE_MS: u64 = 5 * 1000;
+/// From connecting to `ready` or `pairPending`, in milliseconds. The phone
+/// signs its answer with Face ID, which takes a person a while.
+pub const SIGN_IN_MS: u64 = 30 * 1000;
 /// The tiers this build can serve. A device's other tiers are kept in its
 /// record and take effect when their messages exist.
 pub const SUPPORTED_TIERS: [Tier; 5] = [
@@ -60,6 +63,10 @@ pub trait Host {
     fn snapshot(&self) -> Body;
     /// A number that changes whenever the snapshot would.
     fn snapshot_version(&self) -> u64;
+    /// The number of the newest alert, 0 before the first.
+    fn last_alert(&self) -> u64;
+    /// The alerts numbered above `after`, oldest first, each with its number.
+    fn alerts_since(&self, after: u64) -> Vec<(u64, Event)>;
     /// Where to start reading a session so at most `backlog` bytes of history
     /// come first. `None` when the session is gone or isn't one a phone may see.
     fn output_start(&self, session_id: &str, backlog: usize) -> Option<u64>;
@@ -69,6 +76,9 @@ pub trait Host {
     /// Types into a session the phone may see. `NotFound` when it is gone or
     /// isn't one a phone may see, `InvalidInput` when the bytes aren't text.
     fn write_input(&mut self, session_id: &str, data: &[u8]) -> Result<(), WireCode>;
+    /// A device may now type into a session. Not called when it only extends
+    /// the time it had.
+    fn typing_opened(&mut self, device_id: &str);
     /// Resizes the session's terminal, with the same answers as `write_input`.
     fn resize(&mut self, session_id: &str, cols: u16, rows: u16) -> Result<(), WireCode>;
     /// Opens a new ordinary session (never administrator, never SSH) for a
@@ -95,6 +105,25 @@ pub trait Host {
         offset: u64,
         length: usize,
     ) -> Result<(Vec<u8>, bool), WireCode>;
+    /// The agent's request that waits for an answer now, if a phone may see it.
+    /// An id always means the same request, whose text never changes.
+    fn approval(&self) -> Option<Approval>;
+    /// Allows that request once, or denies it. `NotFound` when it is no longer
+    /// the one waiting.
+    fn answer_approval(
+        &mut self,
+        device_id: &str,
+        approval_id: &str,
+        allow: bool,
+    ) -> Result<(), WireCode>;
+}
+
+/// An answer to an agent's request, as it arrived.
+struct Answer {
+    approval_id: String,
+    allow: bool,
+    counter: u64,
+    signature: Vec<u8>,
 }
 
 /// Which piece of which log a phone asked for.
@@ -171,6 +200,10 @@ pub struct Connection {
     counter: u64,
     /// Signatures that failed since the last good one.
     bad_signatures: u8,
+    /// The newest alert this phone was sent, or that came before it connected.
+    alerted: u64,
+    /// The agent's request this phone was sent and not yet told is closed.
+    approval: Option<String>,
 }
 
 fn say(id: u64, code: WireCode) -> Message {
@@ -214,6 +247,8 @@ impl Connection {
             attached: Vec::new(),
             counter: 0,
             bad_signatures: 0,
+            alerted: 0,
+            approval: None,
         }
     }
 
@@ -272,6 +307,12 @@ impl Connection {
             .into_iter()
             .filter(|t| SUPPORTED_TIERS.contains(t))
             .collect()
+    }
+
+    fn may_approve(&self, host: &dyn Host) -> bool {
+        self.device_id()
+            .and_then(|id| host.device(id))
+            .is_some_and(|d| d.tiers.contains(&Tier::Approvals))
     }
 
     /// A frame arrived at `now`.
@@ -386,6 +427,8 @@ impl Connection {
             return self.end_with(id, WireCode::AuthFailed, true);
         }
         host.touch(&device_id);
+        // Alerts have no time in them, so old ones would read as new.
+        self.alerted = host.last_alert();
         self.stage = Stage::Ready {
             device_id: device_id.clone(),
         };
@@ -395,6 +438,7 @@ impl Connection {
             Body::Ready {
                 device_id,
                 tiers: tiers.clone(),
+                approvals: self.may_approve(host),
             },
         )];
         if tiers.contains(&Tier::Read) {
@@ -564,6 +608,32 @@ impl Connection {
             Body::SessionCreate { counter, signature } => {
                 self.create_terminal(id, counter, &signature, host)
             }
+            Body::ApprovalAllow {
+                approval_id,
+                counter,
+                signature,
+            } => {
+                let answer = Answer {
+                    approval_id,
+                    allow: true,
+                    counter,
+                    signature,
+                };
+                self.answer_approval(id, answer, host)
+            }
+            Body::ApprovalDeny {
+                approval_id,
+                counter,
+                signature,
+            } => {
+                let answer = Answer {
+                    approval_id,
+                    allow: false,
+                    counter,
+                    signature,
+                };
+                self.answer_approval(id, answer, host)
+            }
             Body::SessionClose { session_id } => self.close_terminal(id, session_id, host),
             Body::InputWrite { session_id, data } => {
                 if !self.may_type(now, &session_id, host) {
@@ -656,7 +726,11 @@ impl Connection {
             .iter_mut()
             .find(|a| a.session_id == session_id)
         {
+            let extended = attach.write_until.is_some_and(|until| now < until);
             attach.write_until = Some(now + WRITE_WINDOW_MS);
+            if let (false, Some(device_id)) = (extended, self.device_id()) {
+                host.typing_opened(device_id);
+            }
         }
         Step {
             send: vec![Message::new(
@@ -870,6 +944,78 @@ impl Connection {
         }
     }
 
+    /// `approval.allow` and `approval.deny`: a signature over the whole request
+    /// this phone was sent, checked against the request that would run.
+    fn answer_approval(&mut self, id: u64, answer: Answer, host: &mut dyn Host) -> Step {
+        let reply = |code| Step {
+            send: vec![say(id, code)],
+            ..Step::default()
+        };
+        if !self.may_approve(host) {
+            return reply(WireCode::PermissionDenied);
+        }
+        let Some(device_id) = self.device_id().map(str::to_owned) else {
+            return reply(WireCode::InvalidInput);
+        };
+        // Only what was shown on this connection can be answered on it.
+        if self.approval.as_ref() != Some(&answer.approval_id) {
+            return reply(WireCode::NotFound);
+        }
+        let open = host
+            .approval()
+            .filter(|a| a.approval_id == answer.approval_id);
+        let Some(open) = open else {
+            return reply(WireCode::NotFound);
+        };
+        let action = if answer.allow {
+            Action::ApprovalAllow
+        } else {
+            Action::ApprovalDeny
+        };
+        if let Err(step) = self.prove(
+            id,
+            answer.counter,
+            action,
+            &open.parameters(),
+            &answer.signature,
+            host,
+        ) {
+            return step;
+        }
+        match host.answer_approval(&device_id, &answer.approval_id, answer.allow) {
+            Ok(()) => {
+                self.approval = None;
+                let approval_id = answer.approval_id;
+                Step {
+                    send: vec![Message::new(id, Body::ApprovalClosed { approval_id })],
+                    ..Step::default()
+                }
+            }
+            Err(code) => reply(code),
+        }
+    }
+
+    /// Tells the phone that the request it shows is closed, and of the one that
+    /// waits now. A device without the tier is only told to close what it has.
+    fn approval_changes(&mut self, host: &dyn Host) -> Vec<Message> {
+        let open = if self.may_approve(host) {
+            host.approval()
+        } else {
+            None
+        };
+        let now = open.as_ref().map(|a| a.approval_id.clone());
+        if now == self.approval {
+            return Vec::new();
+        }
+        let closed = std::mem::replace(&mut self.approval, now)
+            .map(|approval_id| Body::ApprovalClosed { approval_id });
+        closed
+            .into_iter()
+            .chain(open.map(Body::Approval))
+            .map(|body| Message::new(0, body))
+            .collect()
+    }
+
     /// Whether any terminal is being watched, so the listener knows to call
     /// [`Connection::pump`] often.
     pub fn is_watching(&self) -> bool {
@@ -958,8 +1104,13 @@ impl Connection {
     pub fn tick(&mut self, now: u64, host: &mut dyn Host) -> Step {
         match &self.stage {
             Stage::Done => Step::default(),
-            Stage::AwaitHello | Stage::AwaitAuth => {
-                if now.saturating_sub(self.started) >= HANDSHAKE_MS {
+            stage @ (Stage::AwaitHello | Stage::AwaitAuth) => {
+                let limit = if matches!(stage, Stage::AwaitHello) {
+                    HANDSHAKE_MS
+                } else {
+                    SIGN_IN_MS
+                };
+                if now.saturating_sub(self.started) >= limit {
                     self.end(true)
                 } else {
                     Step::default()
@@ -986,9 +1137,31 @@ impl Connection {
                 } else if now.saturating_sub(self.last_traffic) >= IDLE_MS {
                     self.end(false)
                 } else {
-                    Step::default()
+                    let mut step = self.new_alerts(host);
+                    step.send.extend(self.approval_changes(host));
+                    step
                 }
             }
+        }
+    }
+
+    /// The alerts raised since the last look. A device that may not read gets
+    /// none, now or once it may.
+    fn new_alerts(&mut self, host: &dyn Host) -> Step {
+        let alerts = host.alerts_since(self.alerted);
+        let Some((newest, _)) = alerts.last() else {
+            return Step::default();
+        };
+        self.alerted = *newest;
+        if !self.tiers(host).contains(&Tier::Read) {
+            return Step::default();
+        }
+        Step {
+            send: alerts
+                .into_iter()
+                .map(|(_, event)| Message::new(0, Body::Event { event }))
+                .collect(),
+            ..Step::default()
         }
     }
 }
