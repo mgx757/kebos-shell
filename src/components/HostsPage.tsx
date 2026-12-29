@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
+  Activity,
   Copy,
   FileDown,
   FolderOpen,
@@ -25,6 +26,7 @@ import { useWorkspace, workspace } from '../workspace';
 import { t } from '../i18n';
 import { IconButton, Modal } from './ui';
 import HostFiles from './HostFiles';
+import ServerPage from './ServerPage';
 
 /** `user@host:port`; hostnames, users and ports always read left to right. */
 export const hostAddress = (host: Host) =>
@@ -655,6 +657,7 @@ export default function HostsPage() {
   const { hosts, sshMissing, creating } = useWorkspace();
   const [dialog, setDialog] = useState<Host | 'new' | null>(null);
   const [keys, setKeys] = useState<Host | null>(null);
+  const [managed, setManaged] = useState<string | null>(null);
   const [files, setFiles] = useState<Host | null>(null);
   const [importing, setImporting] = useState(false);
   const [remove, setRemove] = useState<Host | null>(null);
@@ -691,6 +694,27 @@ export default function HostsPage() {
       </button>
     </div>
   );
+  const keySetup = keys ? (
+    <KeySetup
+      host={hosts.find((h) => h.id === keys.id) ?? keys}
+      onClose={() => setKeys(null)}
+    />
+  ) : null;
+  const server = hosts.find((h) => h.id === managed);
+  if (server)
+    return (
+      <div className="page-scroll">
+        <div className="page-container">
+          <ServerPage
+            key={server.id}
+            host={server}
+            onBack={() => setManaged(null)}
+            onKeys={() => setKeys(server)}
+          />
+          {keySetup}
+        </div>
+      </div>
+    );
   return (
     <div className="page-scroll">
       <div className="page-container">
@@ -751,6 +775,14 @@ export default function HostsPage() {
                     <Plug size={14} />
                     {t('hosts.connect')}
                   </button>
+                  <button
+                    className="button button-secondary host-manage"
+                    disabled={!desktop}
+                    onClick={() => setManaged(host.id)}
+                  >
+                    <Activity size={14} />
+                    {t('hosts.manage')}
+                  </button>
                   <IconButton
                     label={t('hosts.files.title', { name: host.name })}
                     disabled={!desktop}
@@ -800,12 +832,7 @@ export default function HostsPage() {
         {files ? (
           <HostFiles host={files} onClose={() => setFiles(null)} />
         ) : null}
-        {keys ? (
-          <KeySetup
-            host={hosts.find((h) => h.id === keys.id) ?? keys}
-            onClose={() => setKeys(null)}
-          />
-        ) : null}
+        {keySetup}
         {remove ? (
           <Modal
             title={t('hosts.removeTitle')}

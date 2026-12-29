@@ -38,6 +38,16 @@ import type {
   Notice,
   Host,
   HostCheck,
+  LogPriority,
+  ServerActionCommand,
+  ServerActionResult,
+  ServerActivity,
+  ServerContainer,
+  ServerOverview,
+  ServerPart,
+  ServerService,
+  ServerTarget,
+  ServerVerb,
   SftpListing,
   HostInput,
   ConfigImport,
@@ -115,6 +125,26 @@ export const api = {
   addHost: (host: HostInput) => call<Host[]>('add_host', { host }),
   updateHost: (host: Host) => call<Host[]>('update_host', { host }),
   sshCheckHost: (id: string) => call<HostCheck>('ssh_check_host', { id }),
+  serverOverview: (id: string) =>
+    call<ServerOverview>('server_overview', { id }),
+  serverServices: (id: string) =>
+    call<ServerPart<ServerService>>('server_services', { id }),
+  serverContainers: (id: string) =>
+    call<ServerPart<ServerContainer>>('server_containers', { id }),
+  serverActivity: (id: string) =>
+    call<ServerActivity>('server_activity', { id }),
+  serverLogs: (
+    id: string,
+    target: ServerTarget | null,
+    priority: LogPriority,
+    lines: number,
+  ) => call<ServerPart<string>>('server_logs', { id, target, priority, lines }),
+  serverActionCommand: (id: string, target: ServerTarget, verb: ServerVerb) =>
+    call<ServerActionCommand>('server_action_command', { id, target, verb }),
+  serverAction: (id: string, target: ServerTarget, verb: ServerVerb) =>
+    call<ServerActionResult>('server_action', { id, target, verb }),
+  setHostControl: (id: string, on: boolean) =>
+    call<Host[]>('set_host_control', { id, on }),
   sftpList: (id: string, path: string) =>
     call<SftpListing>('sftp_list', { id, path }),
   sftpDownload: (id: string, remote: string, local: string) =>

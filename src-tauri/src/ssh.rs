@@ -17,7 +17,8 @@ use std::{
 
 /// The `hosts.json` schema this version reads and writes.
 /// Version 2 added `tmux` and `forwards`; a version 1 file has neither.
-pub const SCHEMA_VERSION: u32 = 2;
+/// Version 3 added `control`.
+pub const SCHEMA_VERSION: u32 = 3;
 /// Port forwards kept per host.
 pub const MAX_FORWARDS: usize = 10;
 const MAX_HOSTS: usize = 200;
@@ -47,6 +48,10 @@ pub struct Host {
     /// Local ports forwarded to the host while the tab is connected.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forwards: Vec<Forward>,
+    /// The server page may start, stop and restart services and containers.
+    /// Set by its own switch ([`HostStore::set_control`]), never by the form.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub control: bool,
 }
 
 /// `127.0.0.1:local_port` on this computer reaches `remote_host:remote_port`
@@ -312,14 +317,18 @@ struct HostsFile {
     hosts: Vec<Host>,
 }
 
-/// One upgrade step, from `from` to `from + 1`. There is none yet: the first
-/// change to the shape adds one here, with a test that loads a file of the
-/// version before.
+/// One upgrade step, from `from` to `from + 1`, each with a test that loads a
+/// file of the version before.
 fn migrate(from: u32, mut value: Value) -> Result<Value, String> {
     match from {
         // Version 2 only adds fields with defaults: no tmux, no forwards.
         1 => {
             value["schemaVersion"] = Value::from(2);
+            Ok(value)
+        }
+        // Version 3 only adds `control`, off.
+        2 => {
+            value["schemaVersion"] = Value::from(3);
             Ok(value)
         }
         _ => Err(format!("no upgrade from schema version {from}")),
@@ -438,6 +447,7 @@ impl HostStore {
                 group_color: input.group_color,
                 tmux: input.tmux.clone(),
                 forwards: input.forwards.clone(),
+                control: false,
             });
         }
         self.persist(hosts)
@@ -461,6 +471,10 @@ impl HostStore {
             .iter_mut()
             .find(|h| h.id == host.id)
             .ok_or_else(|| AppError::not_found("This host no longer exists."))?;
+        let same_account = existing.host == input.host
+            && existing.port == input.port
+            && existing.user == input.user
+            && existing.jump_host == input.jump_host;
         *existing = Host {
             id: host.id,
             name: input.name,
@@ -472,7 +486,19 @@ impl HostStore {
             group_color: input.group_color,
             tmux: input.tmux.clone(),
             forwards: input.forwards.clone(),
+            // For the server it was turned on for, not for another address.
+            control: existing.control && same_account,
         };
+        self.persist(hosts)
+    }
+
+    pub fn set_control(&mut self, id: &str, on: bool) -> AppResult<Vec<Host>> {
+        let mut hosts = self.hosts.clone();
+        let host = hosts
+            .iter_mut()
+            .find(|h| h.id == id)
+            .ok_or_else(|| AppError::not_found("This host no longer exists."))?;
+        host.control = on;
         self.persist(hosts)
     }
 

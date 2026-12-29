@@ -350,6 +350,7 @@ mod tests {
             group_color: None,
             tmux: Some("work".into()),
             forwards: Vec::new(),
+            control: false,
         }
     }
 

@@ -826,6 +826,10 @@ impl AppState {
         self.hosts.lock().update(host)
     }
 
+    pub fn set_host_control(&self, id: &str, on: bool) -> AppResult<Vec<SshHost>> {
+        self.hosts.lock().set_control(id, on)
+    }
+
     pub fn remove_host(&self, id: &str) -> AppResult<Vec<SshHost>> {
         self.hosts.lock().remove(id)
     }

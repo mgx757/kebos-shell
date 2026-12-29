@@ -432,6 +432,7 @@ mod tests {
             group_color: None,
             tmux: None,
             forwards: Vec::new(),
+            control: false,
         }
     }
 

@@ -70,7 +70,9 @@ export default function HostKeyDialog() {
                 )
               }
             >
-              {t('hosts.trust.trust')}
+              {hostCheck.connect
+                ? t('hosts.trust.trust')
+                : t('hosts.trust.trustOnly')}
             </button>
           ) : null}
         </div>

@@ -15,6 +15,7 @@ fn host() -> Host {
         group_color: Some(2),
         tmux: None,
         forwards: Vec::new(),
+        control: false,
     }
 }
 
@@ -151,6 +152,7 @@ proptest! {
             group_color: None,
             tmux: None,
             forwards: Vec::new(),
+            control: false,
         };
         if let Ok(args) = arguments(&h) {
             let n = args.len();
@@ -244,14 +246,14 @@ fn a_version_1_file_loads() {
     let mut store = HostStore::open(path.clone());
     assert_eq!(store.list().len(), 1);
     assert_eq!(store.list()[0].identity_file, None);
-    // Version 2: no tmux and no forwards, and saved as version 2.
+    // Version 2: no tmux and no forwards, and saved as the newest version.
     assert_eq!(store.list()[0].tmux, None);
     assert!(store.list()[0].forwards.is_empty());
     let mut changed = store.list()[0].clone();
     changed.tmux = Some("work".into());
     store.update(changed).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("\"schemaVersion\": 2"), "{saved}");
+    assert!(saved.contains("\"schemaVersion\": 3"), "{saved}");
     assert_eq!(
         HostStore::open(path).list()[0].tmux.as_deref(),
         Some("work")
@@ -323,7 +325,7 @@ fn forwards_listen_on_this_computer_only() {
 #[test]
 fn a_newer_or_damaged_file_is_preserved_and_never_written() {
     let contents = [
-        r#"{"schemaVersion":3,"hosts":[]}"#,
+        r#"{"schemaVersion":4,"hosts":[]}"#,
         "not json",
         r#"{"schemaVersion":1,"hosts":[{"id":"x","name":"A","host":"a","port":1,"user":"u"}]}"#,
     ];
@@ -478,4 +480,52 @@ fn an_identity_file_on_a_share_is_refused_before_it_is_looked_at() {
         h.identity_file = Some(shared.clone());
         assert!(problem(&input(&h)).is_some(), "{shared}");
     }
+}
+
+#[test]
+fn a_version_2_file_loads_with_control_off() {
+    let path = temp_path("hosts.json");
+    let id = uuid::Uuid::new_v4().to_string();
+    fs::write(
+        &path,
+        format!(
+            r#"{{"schemaVersion":2,"hosts":[{{"id":"{id}","name":"A","host":"a.example.com","port":22,"user":"me","tmux":"work"}}]}}"#
+        ),
+    )
+    .unwrap();
+    let mut store = HostStore::open(path.clone());
+    assert!(!store.list()[0].control);
+    store.set_control(&id, true).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("\"schemaVersion\": 3"), "{saved}");
+    let kept = HostStore::open(path).list().remove(0);
+    assert!(kept.control);
+    assert_eq!(kept.tmux.as_deref(), Some("work"));
+}
+
+#[test]
+fn control_is_only_set_by_its_switch_and_stays_with_the_server() {
+    let mut store = HostStore::open(temp_path("hosts.json"));
+    let added = store.add(input(&host())).unwrap().remove(0);
+    let on = Host {
+        control: true,
+        ..added.clone()
+    };
+    assert!(!store.update(on.clone()).unwrap()[0].control);
+    store.set_control(&added.id, true).unwrap();
+    // The form sends no `control`: another name keeps the switch.
+    let renamed = Host {
+        name: "Other".into(),
+        ..added.clone()
+    };
+    assert!(store.update(renamed).unwrap()[0].control);
+    let moved = Host {
+        host: "other.example.com".into(),
+        ..on
+    };
+    assert!(!store.update(moved).unwrap()[0].control);
+    assert_eq!(
+        store.set_control("gone", true).unwrap_err().code,
+        ErrorCode::NotFound
+    );
 }

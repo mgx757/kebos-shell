@@ -48,6 +48,7 @@ mod saved_commands;
 mod scrollback;
 mod secrets;
 mod security;
+mod server;
 mod session_layout;
 mod settings;
 mod sftp;
@@ -342,6 +343,98 @@ async fn sftp_upload(
 ) -> AppResult<()> {
     blocking("sftp_upload", state, move |s| {
         sftp::upload(&s.host(&id)?, std::path::Path::new(&local), &remote_folder)
+    })
+    .await
+}
+
+/// How a server is doing: the server page's first view.
+#[tauri::command]
+async fn server_overview(state: AppHandleState<'_>, id: String) -> AppResult<server::Overview> {
+    blocking("server_overview", state, move |s| {
+        server::overview(&s.host(&id)?)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn server_services(
+    state: AppHandleState<'_>,
+    id: String,
+) -> AppResult<server::Part<server::Service>> {
+    blocking("server_services", state, move |s| {
+        server::services(&s.host(&id)?)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn server_containers(
+    state: AppHandleState<'_>,
+    id: String,
+) -> AppResult<server::Part<server::Container>> {
+    blocking("server_containers", state, move |s| {
+        server::containers(&s.host(&id)?)
+    })
+    .await
+}
+
+/// The busiest processes and the listening ports of a server.
+#[tauri::command]
+async fn server_activity(state: AppHandleState<'_>, id: String) -> AppResult<server::Activity> {
+    blocking("server_activity", state, move |s| {
+        server::activity(&s.host(&id)?)
+    })
+    .await
+}
+
+/// The system's log, or that of `target`.
+#[tauri::command]
+async fn server_logs(
+    state: AppHandleState<'_>,
+    id: String,
+    target: Option<server::Target>,
+    priority: server::Priority,
+    lines: u32,
+) -> AppResult<server::Part<String>> {
+    blocking("server_logs", state, move |s| {
+        server::logs(&s.host(&id)?, target.as_ref(), priority, lines)
+    })
+    .await
+}
+
+/// The command an action would run, for its confirmation.
+#[tauri::command]
+fn server_action_command(
+    state: AppHandleState<'_>,
+    id: String,
+    target: server::Target,
+    verb: server::Verb,
+) -> AppResult<server::ActionCommand> {
+    server::action_command(&state.host(&id)?, &target, verb)
+}
+
+/// Runs the action the user confirmed. Needs the host's control switch.
+#[tauri::command]
+async fn server_action(
+    state: AppHandleState<'_>,
+    id: String,
+    target: server::Target,
+    verb: server::Verb,
+) -> AppResult<server::ActionResult> {
+    blocking("server_action", state, move |s| {
+        server::act(&s.host(&id)?, &target, verb)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn set_host_control(
+    state: AppHandleState<'_>,
+    id: String,
+    on: bool,
+) -> AppResult<Vec<ssh::Host>> {
+    blocking("set_host_control", state, move |s| {
+        s.set_host_control(&id, on)
     })
     .await
 }
@@ -1443,6 +1536,14 @@ pub fn run() {
             add_imported_hosts,
             host_public_key,
             ssh_check_host,
+            server_overview,
+            server_services,
+            server_containers,
+            server_activity,
+            server_logs,
+            server_action_command,
+            server_action,
+            set_host_control,
             sftp_list,
             sftp_download,
             sftp_upload,
