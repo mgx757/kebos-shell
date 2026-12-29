@@ -97,6 +97,10 @@
   --go-hi: #a6e2aa;
   --stop-ink: #2a0802;
   --stop-hi: #ff8f80;
+  /* usage meters: white, orange from 70%, red above 90% */
+  --load-normal: #ffffff;
+  --load-high: #ff8c1a;
+  --load-critical: #ff3b30;
   --toast-error: #2a1512;
   --scrim: rgba(4, 5, 8, 0.66);
   --select: rgba(255, 176, 32, 0.35);
@@ -119,7 +123,7 @@
   --titlebar: 46px;
   --rail-narrow: 52px;
   --rail: var(--rail-narrow);
-  --rail-open: 76px;
+  --rail-open: 88px;
   --statusbar: 30px;
 
   color-scheme: dark;
@@ -162,6 +166,10 @@
   --stop-wash: rgba(179, 38, 30, 0.09);
   --stop-ink: #ffffff;
   --stop-hi: #c93a31;
+  /* white can't be seen on paper, so ink stands in for it */
+  --load-normal: var(--paper);
+  --load-high: #cc6200;
+  --load-critical: #b3121a;
   --toast-error: #fbe4e1;
   --scrim: rgba(20, 22, 28, 0.4);
   --select: rgba(143, 86, 0, 0.28);
@@ -2109,10 +2117,13 @@ kbd {
   background: var(--ink-5);
 }
 .stripe-meter i.lit {
-  background: var(--paper-2);
+  background: var(--load-normal);
 }
-.stripe-meter i.hot {
-  background: var(--amber);
+.stripe-meter[data-level='high'] i.lit {
+  background: var(--load-high);
+}
+.stripe-meter[data-level='critical'] i.lit {
+  background: var(--load-critical);
 }
 
 /* --------------------------------------------------------------------------
@@ -4368,6 +4379,25 @@ kbd,
   color: var(--amber);
   background: var(--amber-wash);
   border-color: var(--amber-line);
+}
+/* The changes button names itself and keeps its outline, so it reads as a
+   button before anything has changed. */
+.changes-toggle {
+  align-self: center;
+  flex: none;
+  margin-inline-end: 8px;
+  padding: 0 11px;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.changes-toggle:not(.pressed) {
+  color: var(--paper);
+  background: var(--ink-3);
+  border-color: var(--line-2);
+}
+.changes-toggle:not(.pressed):hover {
+  background: var(--ink-4);
+  border-color: var(--paper-4);
 }
 .title-pill-count {
   min-width: 16px;

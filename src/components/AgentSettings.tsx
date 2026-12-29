@@ -5,6 +5,7 @@ import type { AgentStatus, Settings } from '../types';
 import { useWorkspace, workspace } from '../workspace';
 import { Badge, Modal, NumberSetting, Switch } from './ui';
 import { t } from '../i18n';
+import { SHOW_AGENTS_BOARD } from '../features';
 
 type Tool = 'claude' | 'codex';
 
@@ -137,33 +138,39 @@ export default function AgentSettings() {
             onChange={(doneSound) => save({ doneSound })}
           />
         </div>
-        <div className="settings-row settings-control">
-          <div>
-            <h3>
-              <label htmlFor="max-agents">{t('agents.maxAgents')}</label>
-            </h3>
-            <p>{t('agents.maxAgentsNote')}</p>
+        {SHOW_AGENTS_BOARD ? (
+          <div className="settings-row settings-control">
+            <div>
+              <h3>
+                <label htmlFor="max-agents">{t('agents.maxAgents')}</label>
+              </h3>
+              <p>{t('agents.maxAgentsNote')}</p>
+            </div>
+            <NumberSetting
+              id="max-agents"
+              value={settings.maxAgents}
+              min={1}
+              max={8}
+              step={1}
+              onSave={(maxAgents) => save({ maxAgents })}
+            />
           </div>
-          <NumberSetting
-            id="max-agents"
-            value={settings.maxAgents}
-            min={1}
-            max={8}
-            step={1}
-            onSave={(maxAgents) => save({ maxAgents })}
-          />
-        </div>
-        <div className="settings-row settings-control">
-          <div>
-            <h3>{t('agents.questions')}</h3>
-            <p>{t('agents.questionsNote')}</p>
+        ) : null}
+        {/* Tasks started before the board was hidden can still ask, so a
+ switch left on can always be turned off. */}
+        {SHOW_AGENTS_BOARD || settings.agentQuestions ? (
+          <div className="settings-row settings-control">
+            <div>
+              <h3>{t('agents.questions')}</h3>
+              <p>{t('agents.questionsNote')}</p>
+            </div>
+            <Switch
+              label={t('agents.questions')}
+              checked={settings.agentQuestions}
+              onChange={(agentQuestions) => save({ agentQuestions })}
+            />
           </div>
-          <Switch
-            label={t('agents.questions')}
-            checked={settings.agentQuestions}
-            onChange={(agentQuestions) => save({ agentQuestions })}
-          />
-        </div>
+        ) : null}
         <div className="settings-row settings-stacked">
           <div>
             <h3>{t('agents.cardTitle')}</h3>

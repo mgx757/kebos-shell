@@ -14,7 +14,7 @@ import {
   ChevronDown,
   CircleQuestionMark,
   FolderKanban,
-  HeartPulse,
+  Gauge,
   Server,
   LoaderCircle,
   Minus,
@@ -67,6 +67,7 @@ import { formatMemory, keptRunning } from './types';
 import { FreePortDialog, StopPortDialog } from './components/FreePort';
 import { t, useLanguage } from './i18n';
 import { applyTheme } from './theme';
+import { SHOW_AGENTS_BOARD } from './features';
 import { hintKeys, keysFor, matchesAction } from './keybindings';
 
 /** Column and row sizes; `minmax(0, …)` lets a panel shrink below its content. */
@@ -251,7 +252,15 @@ export default function App() {
     { page: 'hosts', label: t('rail.hosts'), icon: Server },
     { page: 'projects', label: t('rail.projects'), icon: FolderKanban },
     { page: 'commands', label: t('rail.commands'), icon: Bookmark },
-    { page: 'agents', label: t('rail.agents'), icon: BotMessageSquare },
+    ...(SHOW_AGENTS_BOARD
+      ? [
+          {
+            page: 'agents' as const,
+            label: t('rail.agents'),
+            icon: BotMessageSquare,
+          },
+        ]
+      : []),
   ];
   return (
     <div className="application">
@@ -294,7 +303,7 @@ export default function App() {
           </span>
         ) : null}
         <div className="titlebar-drag" data-tauri-drag-region />
-        {onTerminal ? <AgentsMenu /> : null}
+        {SHOW_AGENTS_BOARD && onTerminal ? <AgentsMenu /> : null}
         {onTerminal ? (
           <ChangesButton
             changes={repo.changes}
@@ -399,7 +408,7 @@ export default function App() {
                 className={`rail-item ${state.page === 'health' ? 'active' : ''}`}
                 onClick={() => workspace.navigate('health')}
               >
-                <HeartPulse size={20} strokeWidth={1.75} />
+                <Gauge size={20} strokeWidth={1.75} />
                 <span aria-hidden="true">{t('rail.health')}</span>
               </button>
               <button
@@ -592,7 +601,9 @@ export default function App() {
               {state.page === 'projects' ? <ProjectsPage /> : null}
               {state.page === 'hosts' ? <HostsPage /> : null}
               {state.page === 'commands' ? <CommandsPage /> : null}
-              {state.page === 'agents' ? <AgentsPage /> : null}
+              {SHOW_AGENTS_BOARD && state.page === 'agents' ? (
+                <AgentsPage />
+              ) : null}
               {state.page === 'health' ? <HealthPage /> : null}
               {state.page === 'settings' ? <SettingsPage /> : null}
               {state.page === 'about' ? <AboutPage /> : null}

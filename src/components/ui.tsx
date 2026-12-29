@@ -3,6 +3,7 @@ import { Server, X } from 'lucide-react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import type { Shell } from '../types';
 import { isSsh, isWsl } from '../types';
+import { loadLevel } from '../loadLevel';
 import { t } from '../i18n';
 
 export function IconButton({
@@ -234,6 +235,7 @@ export function StripeMeter({
   return (
     <span
       className="stripe-meter"
+      data-level={loadLevel(value)}
       role="meter"
       aria-label={label}
       aria-valuemin={0}
@@ -241,12 +243,7 @@ export function StripeMeter({
       aria-valuenow={Math.round(value)}
     >
       {Array.from({ length: segments }, (_, i) => (
-        <i
-          key={i}
-          className={
-            i < lit ? (i >= segments * 0.8 ? 'lit hot' : 'lit') : undefined
-          }
-        />
+        <i key={i} className={i < lit ? 'lit' : undefined} />
       ))}
     </span>
   );
