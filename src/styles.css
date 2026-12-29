@@ -97,10 +97,10 @@
   --go-hi: #a6e2aa;
   --stop-ink: #2a0802;
   --stop-hi: #ff8f80;
-  /* usage meters: white, orange from 70%, red above 90% */
-  --load-normal: #ffffff;
-  --load-high: #ff8c1a;
-  --load-critical: #ff3b30;
+  /* usage meters run from white through orange to red (see loadColour.ts) */
+  --load-low: #ffffff;
+  --load-middle: #ff8c1a;
+  --load-high: #ff3b30;
   --toast-error: #2a1512;
   --scrim: rgba(4, 5, 8, 0.66);
   --select: rgba(255, 176, 32, 0.35);
@@ -167,9 +167,9 @@
   --stop-ink: #ffffff;
   --stop-hi: #c93a31;
   /* white can't be seen on paper, so ink stands in for it */
-  --load-normal: var(--paper);
-  --load-high: #cc6200;
-  --load-critical: #b3121a;
+  --load-low: var(--paper);
+  --load-middle: #cc6200;
+  --load-high: #b3121a;
   --toast-error: #fbe4e1;
   --scrim: rgba(20, 22, 28, 0.4);
   --select: rgba(143, 86, 0, 0.28);
@@ -2115,15 +2115,6 @@ kbd {
   width: 3px;
   border-radius: 1px;
   background: var(--ink-5);
-}
-.stripe-meter i.lit {
-  background: var(--load-normal);
-}
-.stripe-meter[data-level='high'] i.lit {
-  background: var(--load-high);
-}
-.stripe-meter[data-level='critical'] i.lit {
-  background: var(--load-critical);
 }
 
 /* --------------------------------------------------------------------------

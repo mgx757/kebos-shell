@@ -6,7 +6,7 @@ Built from the verification records in `docs/`. Newest first.
 
 Clearer usage meters, and a calmer window.
 
-- **Meters in three colours.** The CPU, GPU and memory meters are white, turn orange from 70% and red above 90%. In the light theme, dark ink stands in for white.
+- **Meters that warm up.** The CPU, GPU and memory meters start white and shift gradually through orange to red at 95%. In the light theme, dark ink stands in for white.
 - **Health is now Performance**, with a new icon. The computer's CPU, memory and process count moved there from the Projects page. Each project's own figures stay on its card.
 - **Hardware status in the bottom bar** can be shown or hidden in Settings → Appearance. The switch was in the Terminal section under another name; your choice is kept.
 - **A clearer Changes button.** It now has its name beside the icon and an outline.
@@ -20,7 +20,7 @@ Windows SmartScreen may warn the first time you run the installer, because the a
 
 مقاييس أوضح ونافذة أهدأ.
 
-- **مقاييس بثلاثة ألوان.** مؤشرات المعالج ومعالج الرسوميات والذاكرة بيضاء، وتصير برتقالية من 70% وحمراء فوق 90%. وفي المظهر الفاتح يحل اللون الداكن محل الأبيض ليبقى ظاهرًا.
+- **مقاييس بلون متدرّج.** تبدأ مؤشرات المعالج ومعالج الرسوميات والذاكرة بالأبيض، ثم تتدرّج إلى البرتقالي فالأحمر عند 95%. وفي المظهر الفاتح يحل اللون الداكن محل الأبيض ليبقى ظاهرًا.
 - **صفحة الصحة صارت «الأداء»** بأيقونة جديدة. وانتقلت إليها من صفحة المشاريع مقاييس الجهاز: المعالج والذاكرة وعدد العمليات. أما أرقام كل مشروع فباقية على بطاقته.
 - **حالة العتاد في الشريط الأسفل** يمكن إظهارها أو إخفاؤها من الإعدادات ← المظهر. كان الخيار في قسم الطرفية باسم آخر، واختيارك السابق محفوظ.
 - **زر التعديلات أوضح.** صار اسمه مكتوبًا بجانب الأيقونة وله إطار.
