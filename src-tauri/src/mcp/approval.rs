@@ -6,8 +6,8 @@
 //!
 //! The user can also allow more than once: the same action of the same agent
 //! on the same tab, project or port for [`GRANT_FOR`] (until the agent
-//! disconnects or actions are turned off), or one exact command in one
-//! folder for good ([`Rule`], kept in the settings and listed there).
+//! disconnects or actions are turned off; for a command, that exact command
+//! only), or one exact command in one folder for good ([`Rule`], kept in the settings and listed there).
 use parking_lot::{Condvar, Mutex, MutexGuard};
 use serde::Serialize;
 use std::{
@@ -71,7 +71,8 @@ impl Rule {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Remember {
     Once,
-    /// The same action, agent and target for [`GRANT_FOR`].
+    /// The same action, agent and target for [`GRANT_FOR`]. A command must
+    /// also be the same one, to the letter.
     TenMinutes,
     /// This exact command in this folder, for good.
     Always,
@@ -81,7 +82,23 @@ struct Grant {
     agent: u32,
     tool: String,
     scope: String,
+    /// The exact command, when the grant is for one.
+    command: Option<String>,
     until: Instant,
+}
+
+/// What a grant for `request` is limited to beyond its tool and scope.
+fn command_of(request: &Request) -> Option<&str> {
+    (request.tool == "run_command").then_some(request.detail.as_str())
+}
+
+impl Grant {
+    fn allows(&self, request: &Request) -> bool {
+        self.agent == request.agent
+            && self.tool == request.tool
+            && self.scope == request.scope
+            && self.command.as_deref() == command_of(request)
+    }
 }
 
 /// What the dialog shows.
@@ -249,10 +266,7 @@ impl Approvals {
         // Allowed before, for a while or for good: not asked again.
         let now = Instant::now();
         state.grants.retain(|g| g.until > now);
-        let granted = state
-            .grants
-            .iter()
-            .any(|g| g.agent == agent && g.tool == request.tool && g.scope == request.scope)
+        let granted = state.grants.iter().any(|g| g.allows(&request))
             || state.rules.iter().any(|r| r.allows(&request));
         if granted {
             state.strikes.remove(&agent);
@@ -484,6 +498,7 @@ impl Approvals {
                     agent: request.agent,
                     tool: request.tool.clone(),
                     scope: request.scope.clone(),
+                    command: command_of(&request).map(str::to_owned),
                     until: Instant::now() + GRANT_FOR,
                 }),
                 Remember::Always => {
@@ -845,16 +860,19 @@ mod tests {
     #[test]
     fn ten_minutes_allows_the_same_action_on_the_same_target_without_asking() {
         let (approvals, shown) = approvals(5000);
-        let ask = |approvals: &Arc<Approvals>, scope: &str, tool: &str| {
+        let ask_for = |approvals: &Arc<Approvals>, scope: &str, tool: &str, detail: &str| {
             let approvals = approvals.clone();
             let request = Request {
                 agent: 9,
                 tool: tool.into(),
-                detail: "npm test".into(),
+                detail: detail.into(),
                 scope: scope.into(),
                 ..Default::default()
             };
             std::thread::spawn(move || approvals.ask(request))
+        };
+        let ask = |approvals: &Arc<Approvals>, scope: &str, tool: &str| {
+            ask_for(approvals, scope, tool, "npm test")
         };
         let first = ask(&approvals, "tab-1", "run_command");
         let id = wait_for_prompt(&approvals);
@@ -868,6 +886,11 @@ mod tests {
             Decision::Allowed
         );
         assert_eq!(shown.lock().len(), before);
+        // Another command in the same tab is asked again.
+        let other = ask_for(&approvals, "tab-1", "run_command", "npm test & del x");
+        let id = wait_for_prompt(&approvals);
+        approvals.answer(id, true);
+        assert_eq!(other.join().unwrap(), Decision::Allowed);
         // Another tab or another tool is asked again.
         let other = ask(&approvals, "tab-2", "run_command");
         let id = wait_for_prompt(&approvals);

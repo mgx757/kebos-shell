@@ -119,6 +119,8 @@ export const api = {
     call<SftpListing>('sftp_list', { id, path }),
   sftpDownload: (id: string, remote: string, local: string) =>
     call<void>('sftp_download', { id, remote, local }),
+  sftpExisting: (id: string, folder: string, names: string[]) =>
+    call<string[]>('sftp_existing', { id, folder, names }),
   sftpUpload: (id: string, local: string, remoteFolder: string) =>
     call<void>('sftp_upload', { id, local, remoteFolder }),
   sshTrustHost: (id: string, keyType: string, key: string) =>

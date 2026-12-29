@@ -394,6 +394,7 @@ fn activity_text<'a>(activity: Activity, project: &'a str) -> Text<'a> {
     match activity {
         Activity::Connected => Text::PhoneConnected,
         Activity::TerminalOpened => Text::PhoneOpenedTerminal,
+        Activity::Typing => Text::PhoneTyping,
         Activity::Answered { allow: true } => Text::PhoneAllowed,
         Activity::Answered { allow: false } => Text::PhoneDenied,
         Activity::Project { action, .. } => match action {
@@ -420,9 +421,8 @@ fn wire(error: AppError) -> WireCode {
 /// The session, if it is one a phone may see (the same rule as the snapshot's).
 fn watchable(app: &AppState, session_id: &str) -> Option<()> {
     app.engine
-        .list()
-        .iter()
-        .any(|info| info.id == session_id && shown(info))
+        .info(session_id)
+        .is_some_and(|info| shown(&info))
         .then_some(())
 }
 

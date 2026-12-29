@@ -38,6 +38,8 @@ struct Fake {
     terminals: Vec<(String, Chunks)>,
     /// What was typed, per session, and the sizes given.
     typed: Vec<(String, Vec<u8>)>,
+    /// Times the PC was told that a phone may type.
+    typing_opened: usize,
     sizes: Vec<(String, u16, u16)>,
     /// Sessions opened for a phone, and what the next opening answers with.
     created: Vec<String>,
@@ -69,6 +71,7 @@ impl Fake {
             touched: vec![],
             terminals: vec![],
             typed: vec![],
+            typing_opened: 0,
             sizes: vec![],
             created: vec![],
             create_answer: None,
@@ -178,6 +181,10 @@ impl Host for Fake {
         }
         self.typed.push((session_id.into(), data.to_vec()));
         Ok(())
+    }
+    fn typing_opened(&mut self, device_id: &str) {
+        assert_eq!(device_id, ID);
+        self.typing_opened += 1;
     }
     fn resize(&mut self, session_id: &str, cols: u16, rows: u16) -> Result<(), WireCode> {
         if !self.terminals.iter().any(|(id, _)| id == session_id) {
@@ -668,9 +675,17 @@ fn a_handshake_that_takes_over_five_seconds_ends() {
     assert!(!c.tick(T0 + HANDSHAKE_MS - 1, &mut host).close);
     let step = c.tick(T0 + HANDSHAKE_MS, &mut host);
     assert!(step.close && step.failure);
+}
+
+#[test]
+fn after_its_hello_a_phone_has_thirty_seconds_to_sign_in() {
+    let mut host = Fake::with_device(&[Tier::Read]);
     let mut c = connection();
     c.on_parsed(T0, hello(), &mut host);
-    assert!(c.tick(T0 + HANDSHAKE_MS, &mut host).close);
+    assert!(!c.tick(T0 + HANDSHAKE_MS, &mut host).close);
+    assert!(!c.tick(T0 + SIGN_IN_MS - 1, &mut host).close);
+    let step = c.tick(T0 + SIGN_IN_MS, &mut host);
+    assert!(step.close && step.failure);
 }
 
 fn pair_message(key: &SigningKey, token: &str, label: [u8; 16]) -> Parsed {
@@ -1114,6 +1129,19 @@ fn a_signed_open_lets_the_phone_type_into_that_session_only() {
     let step = c.on_parsed(T0 + 6, type_into("s2", b"id\r"), &mut host);
     assert_eq!(codes(&step), vec![WireCode::PermissionDenied]);
     assert_eq!(host.typed.len(), 1);
+}
+
+#[test]
+fn the_pc_is_told_when_typing_opens_but_not_when_it_is_extended() {
+    let (mut host, mut c) = typist();
+    // A wrong counter opens nothing, so nothing is told.
+    c.on_parsed(T0 + 3, open("s1", 0), &mut host);
+    assert_eq!(host.typing_opened, 0);
+    c.on_parsed(T0 + 4, open("s1", 1), &mut host);
+    c.on_parsed(T0 + 5, open("s1", 2), &mut host);
+    assert_eq!(host.typing_opened, 1);
+    c.on_parsed(T0 + 5 + WRITE_WINDOW_MS, open("s1", 3), &mut host);
+    assert_eq!(host.typing_opened, 2);
 }
 
 #[test]

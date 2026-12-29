@@ -38,6 +38,8 @@ pub enum Activity<'a> {
         action: ProjectAction,
     },
     TerminalOpened,
+    /// It may type into a session for the next few minutes.
+    Typing,
     /// It allowed (or denied) an agent's request.
     Answered {
         allow: bool,
@@ -263,6 +265,10 @@ impl Host for Link {
 
     fn write_input(&mut self, session_id: &str, data: &[u8]) -> Result<(), WireCode> {
         self.0.snapshots.write_input(session_id, data)
+    }
+
+    fn typing_opened(&mut self, device_id: &str) {
+        self.0.announce(device_id, Activity::Typing);
     }
 
     fn resize(&mut self, session_id: &str, cols: u16, rows: u16) -> Result<(), WireCode> {

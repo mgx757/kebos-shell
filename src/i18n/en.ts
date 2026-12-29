@@ -167,7 +167,7 @@ export const en = {
     claude: 'Claude Code',
     codex: 'Codex',
     claudeNote:
-      'Sets its notification channel to iterm2_with_bell, through its own CLI.',
+      'Sets its notification channel to iterm2_with_bell in settings.json.',
     codexNote: 'Turns on notifications under [tui] in config.toml.',
     configured: 'Configured',
     notConfigured: 'Not configured',
@@ -175,12 +175,9 @@ export const en = {
     setUp: 'Set up {name}',
     confirmTitle: 'Set up {name}?',
     confirm: 'Make this change',
-    claudeChange: 'OLUZA Shell will run this command:',
-    codexChange:
+    change:
       'OLUZA Shell will set this in the file below, keeping every other line and comment:',
-    codexBackup: 'A copy of the current file is saved first as {file}.',
-    claudeManual:
-      'Claude Code could not be set up from here. Run this command in a terminal:',
+    backup: 'A copy of the current file is saved first as {file}.',
     done: 'Notifications are set up. Restart the program for them to take effect.',
   },
   rename: {
@@ -594,7 +591,7 @@ export const en = {
       'Start a PowerShell or Command Prompt session. It keeps running while you work in other pages.',
     createFirst: 'Create your first session',
     pinned: 'Pinned',
-    note: 'Closing a session ends its process. Sessions aren’t restored after the app exits.',
+    note: 'Closing a session ends its process. Tabs open again after a restart if you left that on in Settings; administrator tabs don’t.',
   },
   terminal: {
     menuCopy: 'Copy',
@@ -1045,12 +1042,12 @@ export const en = {
       projectsNote: 'Saved on this device, in your Windows app data folder.',
       logs: 'Saved project logs',
       logsNote:
-        'Project runs are saved next to the project definitions, in a logs folder per project: the last 20 runs, up to 20 MiB each and 200 MiB per project. Removing a project deletes its logs. Interactive terminal sessions are never written to disk.',
+        'Project runs are saved next to the project definitions, in a logs folder per project: the last 20 runs, up to 20 MiB each and 200 MiB per project. Removing a project deletes its logs. The last output of ordinary terminal tabs is kept too, encrypted for your Windows account, unless you turn that off in Settings. Administrator, SSH and pinned tabs are never saved.',
       diagnostics: 'Diagnostics log',
       diagnosticsNote:
         'App events and errors, one file per day for the last 7 days, to help find what went wrong. It never contains terminal input or output, project commands or environment variables.',
       openDiagnostics: 'Open diagnostics folder',
-      note: 'Each process also keeps up to 512 KiB of output in memory. Running sessions and terminal output are cleared when the app closes; project definitions and saved project logs are kept.',
+      note: 'Each process also keeps up to 512 KiB of output in memory. Closing the app ends running sessions, except pinned ones, and clears that memory; project definitions, saved project logs and the output kept for restored tabs stay on this device.',
     },
   },
   stacks: {
@@ -1249,7 +1246,7 @@ export const en = {
     loading: 'Loading saved log…',
     emptyTitle: 'No output yet',
     emptyBody: 'Start this project and its output appears here live.',
-    note: 'Select text and press Ctrl+Shift+C to copy. Project runs are saved to disk (the last 20 runs, up to 200 MiB per project). Interactive terminals are never saved.',
+    note: 'Select text and press Ctrl+Shift+C to copy. Project runs are saved to disk (the last 20 runs, up to 200 MiB per project). Terminal tabs don’t go into these logs.',
     tail: 'Showing only the last 2 MiB of this log.',
     runInterrupted: '{started} · Interrupted',
     runInProgress: '{started} · In progress',
@@ -1326,7 +1323,14 @@ export const en = {
       note: 'Double-click a folder to open it, or a file to download it. Drop files on the window to upload them here. Needs a key: the server is never sent a password from here.',
       loading: 'Reading the folder…',
       uploading: 'Uploading {name}…',
+      checking: 'Checking the folder…',
       uploaded: 'Upload finished.',
+      uploadFailed: '{name} was not uploaded: {reason}',
+      exists:
+        'This folder already has: {names}. Uploading replaces it on the server, and that can’t be undone.',
+      nameSeparator: ', ',
+      replace: 'Replace',
+      skipExisting: 'Upload the others only',
       downloading: 'Downloading {name}…',
       downloaded: '{name} downloaded.',
       up: 'Up one folder',
@@ -1493,7 +1497,7 @@ export const en = {
       allowOnce: 'Allow once',
       allowTenMinutes: 'Allow for 10 minutes',
       allowTenMinutesNote:
-        'This agent may do the same kind of action on the same tab, project or port for 10 minutes without asking, until it disconnects or actions are turned off.',
+        'This agent may do the same action on the same tab, project or port for 10 minutes without asking, until it disconnects or actions are turned off. For a command, that means exactly this command.',
       allowAlways: 'Always allow here',
       allowAlwaysNote:
         'Any agent may run exactly this command in this folder without asking. Remove it in Settings > AI agents (MCP).',

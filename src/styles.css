@@ -4614,6 +4614,20 @@ kbd,
   font-family: var(--font-mono);
   font-size: 12px;
 }
+.host-files-replace {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--amber-wash);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.host-files-replace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
 .host-files-busy {
   display: flex;
   align-items: center;

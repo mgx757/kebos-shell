@@ -469,12 +469,14 @@ async fn the_user_is_told_when_a_phone_connects_or_does_something() {
     // What failed is not announced as done.
     assert!(link.project_action(ID, "p2", ProjectAction::Stop).is_err());
     link.create_session(ID).unwrap();
+    link.typing_opened(ID);
     assert_eq!(
         *told.0.lock(),
         [
             "iPhone: Connected",
             "iPhone: Project { id: \"p1\", action: Start }",
             "iPhone: TerminalOpened",
+            "iPhone: Typing",
         ]
     );
 }

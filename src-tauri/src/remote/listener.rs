@@ -27,6 +27,10 @@ use tokio::{
 };
 use tokio_rustls::TlsAcceptor;
 
+/// How long a phone may take to read what it is sent. One that stopped reading
+/// would otherwise hold its connection, and what it may do, for good.
+const WRITE_WAIT: Duration = Duration::from_secs(10);
+
 /// What a listener allows from strangers.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
@@ -326,21 +330,23 @@ async fn finish(
     shared: &Shared,
     fail: &impl Fn(&Shared),
 ) -> bool {
-    for message in &step.send {
-        let Ok(frame) = encode(message) else { continue };
-        if writer.write_all(&frame).await.is_err() {
-            return false;
-        }
-    }
-    let flushed = writer.flush().await.is_ok();
     if step.failure {
         fail(shared);
     }
-    if step.close {
-        let _ = writer.shutdown().await;
-        return false;
-    }
-    flushed
+    let sent = timeout(WRITE_WAIT, async {
+        for message in &step.send {
+            let Ok(frame) = encode(message) else { continue };
+            if writer.write_all(&frame).await.is_err() {
+                return false;
+            }
+        }
+        let flushed = writer.flush().await.is_ok();
+        if step.close {
+            let _ = writer.shutdown().await;
+        }
+        flushed && !step.close
+    });
+    sent.await.unwrap_or(false)
 }
 
 #[cfg(test)]

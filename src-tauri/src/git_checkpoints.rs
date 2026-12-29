@@ -340,6 +340,25 @@ fn remove_file(root: &Path, relative: &str) -> bool {
     true
 }
 
+/// The paths of `present` that `kept` doesn't have. With `ignore_case`, two
+/// spellings are one file: after `a.txt` was renamed `A.txt`, removing the new
+/// name would remove the file just written back.
+fn made_since<'a>(present: &'a [String], kept: &[String], ignore_case: bool) -> Vec<&'a str> {
+    let key = |path: &str| {
+        if ignore_case {
+            path.to_lowercase()
+        } else {
+            path.to_owned()
+        }
+    };
+    let kept: std::collections::HashSet<String> = kept.iter().map(|p| key(p)).collect();
+    present
+        .iter()
+        .map(String::as_str)
+        .filter(|path| !kept.contains(&key(path)))
+        .collect()
+}
+
 pub fn restore(
     directory: &str,
     id: &str,
@@ -370,11 +389,9 @@ pub fn restore(
     let present = nul_list(&run(now, SLOW, "ls-files")?);
     let mut then = git(&root);
     then.args(["ls-tree", "-r", "-z", "--name-only", &target.commit]);
-    let kept: std::collections::HashSet<String> =
-        nul_list(&run(then, SLOW, "ls-tree")?).into_iter().collect();
-    let removed = present
-        .iter()
-        .filter(|path| !kept.contains(*path))
+    let kept = nul_list(&run(then, SLOW, "ls-tree")?);
+    let removed = made_since(&present, &kept, cfg!(windows))
+        .into_iter()
         .filter(|path| remove_file(&root, path))
         .count();
     Ok(Restored { before, removed })
@@ -498,6 +515,44 @@ mod tests {
         restore(&directory, &restored.before.id, "before restore", false).unwrap();
         assert_eq!(status(&dir), after_agent);
         assert_eq!(list(&directory, false).unwrap().len(), 3);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_name_that_changed_only_in_case_is_not_a_new_file_on_windows() {
+        let list = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        let present = list(&["src/Read.txt", "new.txt", "ملف.txt"]);
+        let kept = list(&["src/read.txt", "ملف.txt"]);
+        assert_eq!(made_since(&present, &kept, true), ["new.txt"]);
+        assert_eq!(
+            made_since(&present, &kept, false),
+            ["src/Read.txt", "new.txt"]
+        );
+    }
+
+    #[test]
+    fn restoring_brings_back_a_file_renamed_only_in_case() {
+        let dir = std::env::temp_dir().join(format!("oluza-cp-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let directory = dir.to_string_lossy().into_owned();
+        if !git_ok(&dir, &["init", "-q"]) || !on_local_drive(&directory) {
+            println!("SKIPPED: no git, or the temp folder is not on a drive letter");
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        fs::write(dir.join("read.txt"), "one\n").unwrap();
+        assert!(git_ok(&dir, &["add", "."]));
+        assert!(git_ok(&dir, &["commit", "-qm", "c1"]));
+        let cp = create(&directory, "before", false).unwrap();
+        assert!(git_ok(&dir, &["mv", "read.txt", "Read.txt"]));
+        fs::write(dir.join("Read.txt"), "two\n").unwrap();
+        restore(&directory, &cp.id, "before restore", false).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.join("read.txt"))
+                .unwrap()
+                .replace('\r', ""),
+            "one\n"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

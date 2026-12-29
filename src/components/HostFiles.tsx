@@ -32,11 +32,16 @@ export default function HostFiles({
   const [listing, setListing] = useState<SftpListing | null>(null);
   const [busy, setBusy] = useState<string | null>(t('hosts.files.loading'));
   const [error, setError] = useState<string | null>(null);
+  /** An upload that waits: some of its names are in the folder already. */
+  const [replace, setReplace] = useState<{
+    paths: string[];
+    names: string[];
+  } | null>(null);
 
   const load = useCallback(
-    async (path: string) => {
+    async (path: string, keepError = false) => {
       setBusy(t('hosts.files.loading'));
-      setError(null);
+      if (!keepError) setError(null);
       try {
         setListing(await api.sftpList(host.id, path));
       } catch (e) {
@@ -53,24 +58,57 @@ export default function HostFiles({
 
   const folder = listing?.path ?? '';
 
-  const upload = useCallback(
+  const send = useCallback(
     async (paths: string[]) => {
-      if (!paths.length || !folder) return;
+      setReplace(null);
+      if (!paths.length) return;
       setError(null);
+      let failed = false;
       for (const path of paths) {
-        setBusy(t('hosts.files.uploading', { name: baseName(path) }));
+        const name = baseName(path);
+        setBusy(t('hosts.files.uploading', { name }));
         try {
           await api.sftpUpload(host.id, path, folder);
         } catch (e) {
-          setError(errorMessage(e));
+          failed = true;
+          setError(
+            t('hosts.files.uploadFailed', { name, reason: errorMessage(e) }),
+          );
           break;
         }
       }
       setBusy(null);
-      workspace.notify(t('hosts.files.uploaded'));
-      void load(folder);
+      if (!failed) workspace.notify(t('hosts.files.uploaded'));
+      // Files sent before a failure are there, so the folder is read again.
+      void load(folder, failed);
     },
     [host.id, folder, load],
+  );
+
+  const upload = useCallback(
+    async (paths: string[]) => {
+      if (!paths.length || !folder || busy !== null || replace) return;
+      setError(null);
+      setBusy(t('hosts.files.checking'));
+      try {
+        const names = await api.sftpExisting(
+          host.id,
+          folder,
+          paths.map(baseName),
+        );
+        if (names.length) {
+          setReplace({ paths, names });
+          setBusy(null);
+          return;
+        }
+      } catch (e) {
+        setError(errorMessage(e));
+        setBusy(null);
+        return;
+      }
+      await send(paths);
+    },
+    [host.id, folder, busy, replace, send],
   );
 
   // Files dropped anywhere on the window while this is open go here.
@@ -103,6 +141,8 @@ export default function HostFiles({
     }
   }
 
+  const locked = busy !== null || replace !== null;
+
   return (
     <Modal
       title={t('hosts.files.title', { name: host.name })}
@@ -113,7 +153,7 @@ export default function HostFiles({
         <div className="host-files-bar">
           <IconButton
             label={t('hosts.files.up')}
-            disabled={!folder || folder === '/' || busy !== null}
+            disabled={!folder || folder === '/' || locked}
             onClick={() => void load(parentRemote(folder))}
           >
             <ArrowUp size={15} />
@@ -123,7 +163,7 @@ export default function HostFiles({
           </bdi>
           <IconButton
             label={t('hosts.files.refresh')}
-            disabled={busy !== null}
+            disabled={locked}
             onClick={() => void load(folder)}
           >
             <RefreshCw size={14} />
@@ -131,7 +171,7 @@ export default function HostFiles({
           <button
             type="button"
             className="button button-secondary"
-            disabled={!folder || busy !== null}
+            disabled={!folder || locked}
             onClick={() => void chooseUpload()}
           >
             <Upload size={14} />
@@ -148,6 +188,46 @@ export default function HostFiles({
             {error}
           </div>
         ) : null}
+        {replace ? (
+          <div className="host-files-replace" role="alert">
+            <p>
+              {t('hosts.files.exists', {
+                names: replace.names.join(t('hosts.files.nameSeparator')),
+              })}
+            </p>
+            <div className="host-files-replace-actions">
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => setReplace(null)}
+              >
+                {t('common.cancel')}
+              </button>
+              {replace.paths.length > replace.names.length ? (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() =>
+                    void send(
+                      replace.paths.filter(
+                        (path) => !replace.names.includes(baseName(path)),
+                      ),
+                    )
+                  }
+                >
+                  {t('hosts.files.skipExisting')}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="button button-primary"
+                onClick={() => void send(replace.paths)}
+              >
+                {t('hosts.files.replace')}
+              </button>
+            </div>
+          </div>
+        ) : null}
         {listing ? (
           <ul className="host-files-list" aria-label={folder}>
             {listing.entries.length === 0 ? (
@@ -158,7 +238,7 @@ export default function HostFiles({
                 <button
                   type="button"
                   className="host-file"
-                  disabled={busy !== null}
+                  disabled={locked}
                   onDoubleClick={() =>
                     entry.folder || entry.link
                       ? void load(joinRemote(folder, entry.name))
@@ -186,7 +266,7 @@ export default function HostFiles({
                 {!entry.folder && !entry.link ? (
                   <IconButton
                     label={t('hosts.files.downloadNamed', { name: entry.name })}
-                    disabled={busy !== null}
+                    disabled={locked}
                     onClick={() => void download(entry)}
                   >
                     <Download size={14} />

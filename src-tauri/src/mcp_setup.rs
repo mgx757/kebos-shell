@@ -11,6 +11,7 @@ use std::{
     sync::mpsc,
     time::Duration,
 };
+use toml_edit::DocumentMut;
 
 /// The name the bridge is registered under.
 pub const NAME: &str = "oluza";
@@ -47,18 +48,34 @@ pub fn codex_config_with(existing: &str, exe: &str) -> String {
     out
 }
 
-fn home() -> AppResult<PathBuf> {
-    std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
+/// Codex's folder: `CODEX_HOME`, or `.codex` in the user's folder.
+fn codex_folder() -> AppResult<PathBuf> {
+    let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+    set("CODEX_HOME")
         .map(PathBuf::from)
+        .or_else(|| {
+            set("USERPROFILE")
+                .or_else(|| set("HOME"))
+                .map(|home| PathBuf::from(home).join(".codex"))
+        })
         .ok_or_else(|| AppError::io("Your user folder could not be found."))
 }
 
-/// Writes OLUZA into Codex's config under `home`, keeping a copy of the old
+/// Whether `text` is TOML in which OLUZA's table runs `exe`.
+fn codex_runs(text: &str, exe: &str) -> bool {
+    text.parse::<DocumentMut>().is_ok_and(|doc| {
+        doc.get("mcp_servers")
+            .and_then(|servers| servers.get(NAME))
+            .and_then(|server| server.get("command"))
+            .and_then(|command| command.as_str())
+            == Some(exe)
+    })
+}
+
+/// Writes OLUZA into Codex's config in `folder`, keeping a copy of the old
 /// file next to it. Returns the config's path.
-pub fn connect_codex(exe: &str, home: &Path) -> AppResult<PathBuf> {
-    let folder = home.join(".codex");
-    fs::create_dir_all(&folder).map_err(|e| AppError::io(e.to_string()))?;
+pub fn connect_codex(exe: &str, folder: &Path) -> AppResult<PathBuf> {
+    fs::create_dir_all(folder).map_err(|e| AppError::io(e.to_string()))?;
     let path = folder.join("config.toml");
     let existing = match fs::read_to_string(&path) {
         Ok(text) => text,
@@ -66,6 +83,13 @@ pub fn connect_codex(exe: &str, home: &Path) -> AppResult<PathBuf> {
         Err(e) => return Err(AppError::io(format!("config.toml could not be read: {e}"))),
     };
     let updated = codex_config_with(&existing, exe);
+    // An old file that isn't valid TOML, or one written in a way the edit above
+    // doesn't expect, must not be replaced by one Codex can't read.
+    if !codex_runs(&updated, exe) {
+        return Err(AppError::invalid(
+            "Codex's config.toml could not be edited safely, so it was left unchanged. Add the setup lines yourself.",
+        ));
+    }
     if updated == existing {
         return Ok(path);
     }
@@ -145,13 +169,18 @@ pub fn connect_claude(exe: &str) -> AppResult<()> {
             "Claude Code was not found on the PATH. Install it, or copy the setup command instead.",
         )
     })?;
-    // Not there is fine; it is added next.
-    let _ = run_claude(&claude, &["mcp", "remove", "--scope", "user", NAME]);
-    run_claude(
-        &claude,
-        &["mcp", "add", "--scope", "user", NAME, "--", exe, "--mcp"],
-    )
-    .map_err(|why| AppError::io(format!("claude mcp add failed: {why}")))
+    // Adding fails when the name is taken. Only then is the old registration
+    // removed, so another failure doesn't lose one that works.
+    let add = ["mcp", "add", "--scope", "user", NAME, "--", exe, "--mcp"];
+    run_claude(&claude, &add)
+        .or_else(|why| {
+            if !why.contains("already exists") {
+                return Err(why);
+            }
+            run_claude(&claude, &["mcp", "remove", "--scope", "user", NAME])?;
+            run_claude(&claude, &add)
+        })
+        .map_err(|why| AppError::io(format!("claude mcp add failed: {why}")))
 }
 
 /// Connects `agent` ("claude" or "codex") to the bridge `exe`; what was done,
@@ -164,7 +193,7 @@ pub fn connect(agent: &str, exe: &str, elevated: bool) -> AppResult<String> {
     }
     match agent {
         "claude" => connect_claude(exe).map(|()| "claude".into()),
-        "codex" => connect_codex(exe, &home()?).map(|p| p.to_string_lossy().into_owned()),
+        "codex" => connect_codex(exe, &codex_folder()?).map(|p| p.to_string_lossy().into_owned()),
         _ => Err(AppError::invalid("Unknown agent.")),
     }
 }
@@ -207,18 +236,28 @@ mod tests {
 
     #[test]
     fn codex_config_is_written_with_a_copy_of_the_old_one() {
-        let home = std::env::temp_dir().join(format!("oluza-home-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(home.join(".codex")).unwrap();
-        fs::write(home.join(".codex").join("config.toml"), "model = \"o3\"\n").unwrap();
-        let path = connect_codex(EXE, &home).unwrap();
+        let folder = std::env::temp_dir().join(format!("oluza-home-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("config.toml"), "model = \"o3\"\n").unwrap();
+        let path = connect_codex(EXE, &folder).unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("model = \"o3\"\n\n[mcp_servers.oluza]"));
         assert_eq!(
-            fs::read_to_string(home.join(".codex").join("config.toml.before-oluza")).unwrap(),
+            fs::read_to_string(folder.join("config.toml.before-oluza")).unwrap(),
             "model = \"o3\"\n"
         );
-        assert!(!home.join(".codex").join("config.toml.oluza-new").exists());
-        fs::remove_dir_all(home).unwrap();
+        assert!(!folder.join("config.toml.oluza-new").exists());
+        // What the edit would break, or was broken before, stays as it is.
+        for text in [
+            "[mcp_servers.oluza] # mine\ncommand = \"x\"\n",
+            "mcp_servers = { other = { command = \"x\" } }\n",
+            "model = \n",
+        ] {
+            fs::write(&path, text).unwrap();
+            assert!(connect_codex(EXE, &folder).is_err(), "{text}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        }
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

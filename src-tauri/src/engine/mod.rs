@@ -311,6 +311,13 @@ impl Engine {
         sessions
     }
 
+    /// One session, without copying the others.
+    pub fn info(&self, id: &str) -> Option<SessionInfo> {
+        let process = self.processes.lock().get(id).cloned()?;
+        let info = process.info.lock().clone();
+        Some(info)
+    }
+
     /// PIDs and cumulative CPU time of everything in a session's Job Object, or
     /// `None` when the session is not contained (or its job can't be queried).
     pub fn tree_usage(&self, id: &str) -> Option<TreeUsage> {

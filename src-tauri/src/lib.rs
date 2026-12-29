@@ -304,6 +304,20 @@ async fn sftp_list(
     .await
 }
 
+/// Which of `names` a folder of an SSH host already has, before an upload.
+#[tauri::command]
+async fn sftp_existing(
+    state: AppHandleState<'_>,
+    id: String,
+    folder: String,
+    names: Vec<String>,
+) -> AppResult<Vec<String>> {
+    blocking("sftp_existing", state, move |s| {
+        sftp::existing(&s.host(&id)?, &folder, &names)
+    })
+    .await
+}
+
 /// Copies a file of an SSH host to `local`, a path the user chose.
 #[tauri::command]
 async fn sftp_download(
@@ -635,7 +649,7 @@ async fn agent_status() -> agents::AgentStatus {
         .unwrap_or_else(|_| agents::status())
 }
 
-/// Runs `claude config set` once the user has confirmed.
+/// Edits Claude Code's settings.json once the user has confirmed.
 #[tauri::command]
 async fn configure_claude(state: AppHandleState<'_>) -> AppResult<agents::AgentStatus> {
     blocking("configure_claude", state, |_| agents::configure_claude()).await
@@ -1432,6 +1446,7 @@ pub fn run() {
             sftp_list,
             sftp_download,
             sftp_upload,
+            sftp_existing,
             ssh_trust_host,
             ssh_generate_key,
             ssh_install_key_command,

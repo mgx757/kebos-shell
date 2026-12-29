@@ -1138,7 +1138,9 @@ impl AppState {
         Ok(self.diagnostics.clone())
     }
 
-    fn start_project_locked(&self, id: &str) -> AppResult<SessionInfo> {
+    /// The project, if it could start now: it exists, is valid, and its folder
+    /// is there. A drive path only, as the engine requires.
+    fn startable(&self, id: &str) -> AppResult<Project> {
         let project = self
             .store
             .lock()
@@ -1148,6 +1150,18 @@ impl AppState {
             .cloned()
             .ok_or_else(|| AppError::not_found("Project not found."))?;
         storage::validate_project(&project)?;
+        if crate::security::check_reported_folder(&project.directory).is_err()
+            || !std::path::Path::new(&project.directory).is_dir()
+        {
+            return Err(AppError::invalid(
+                "Working directory does not exist or is not an absolute path.",
+            ));
+        }
+        Ok(project)
+    }
+
+    fn start_project_locked(&self, id: &str) -> AppResult<SessionInfo> {
+        let project = self.startable(id)?;
         let old = self.sessions_of(id);
         if old.iter().any(|s| s.status == SessionStatus::Running) {
             return Err(AppError::new(
@@ -1214,6 +1228,9 @@ impl AppState {
     pub fn restart_project(&self, id: &str) -> AppResult<SessionInfo> {
         let lock = self.project_lock(id);
         let _operation = lock.lock();
+        // A project that can't start again (its folder is gone, or a secret is
+        // missing) keeps running instead of being stopped for nothing.
+        self.project_options(&self.startable(id)?)?;
         self.supervisor.cancel(id);
         for previous in self.sessions_of(id) {
             self.engine.close(&previous.id)?;

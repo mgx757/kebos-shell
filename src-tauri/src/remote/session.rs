@@ -17,8 +17,11 @@ pub const APP: &str = "kebos-shell";
 pub const MESSAGES_PER_SECOND: u32 = 20;
 /// Silence that ends a connection, in milliseconds.
 pub const IDLE_MS: u64 = 5 * 60 * 1000;
-/// From connecting to `ready` or `pairPending`, in milliseconds.
+/// From connecting to the phone's `hello`, in milliseconds.
 pub const HANDSHAKE_MS: u64 = 5 * 1000;
+/// From connecting to `ready` or `pairPending`, in milliseconds. The phone
+/// signs its answer with Face ID, which takes a person a while.
+pub const SIGN_IN_MS: u64 = 30 * 1000;
 /// The tiers this build can serve. A device's other tiers are kept in its
 /// record and take effect when their messages exist.
 pub const SUPPORTED_TIERS: [Tier; 5] = [
@@ -73,6 +76,9 @@ pub trait Host {
     /// Types into a session the phone may see. `NotFound` when it is gone or
     /// isn't one a phone may see, `InvalidInput` when the bytes aren't text.
     fn write_input(&mut self, session_id: &str, data: &[u8]) -> Result<(), WireCode>;
+    /// A device may now type into a session. Not called when it only extends
+    /// the time it had.
+    fn typing_opened(&mut self, device_id: &str);
     /// Resizes the session's terminal, with the same answers as `write_input`.
     fn resize(&mut self, session_id: &str, cols: u16, rows: u16) -> Result<(), WireCode>;
     /// Opens a new ordinary session (never administrator, never SSH) for a
@@ -720,7 +726,11 @@ impl Connection {
             .iter_mut()
             .find(|a| a.session_id == session_id)
         {
+            let extended = attach.write_until.is_some_and(|until| now < until);
             attach.write_until = Some(now + WRITE_WINDOW_MS);
+            if let (false, Some(device_id)) = (extended, self.device_id()) {
+                host.typing_opened(device_id);
+            }
         }
         Step {
             send: vec![Message::new(
@@ -1094,8 +1104,13 @@ impl Connection {
     pub fn tick(&mut self, now: u64, host: &mut dyn Host) -> Step {
         match &self.stage {
             Stage::Done => Step::default(),
-            Stage::AwaitHello | Stage::AwaitAuth => {
-                if now.saturating_sub(self.started) >= HANDSHAKE_MS {
+            stage @ (Stage::AwaitHello | Stage::AwaitAuth) => {
+                let limit = if matches!(stage, Stage::AwaitHello) {
+                    HANDSHAKE_MS
+                } else {
+                    SIGN_IN_MS
+                };
+                if now.saturating_sub(self.started) >= limit {
                     self.end(true)
                 } else {
                     Step::default()

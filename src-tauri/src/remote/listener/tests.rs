@@ -88,6 +88,7 @@ impl Host for App {
         self.typed.lock().extend_from_slice(data);
         Ok(())
     }
+    fn typing_opened(&mut self, _device_id: &str) {}
     fn resize(&mut self, session_id: &str, cols: u16, rows: u16) -> Result<(), WireCode> {
         if session_id != "s1" {
             return Err(WireCode::NotFound);
