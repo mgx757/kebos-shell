@@ -23,7 +23,7 @@ These don't count: a program you ran doing something a program can do, and malwa
 
 | Version | Supported |
 | --- | --- |
-| 1.0.x | Yes |
-| Earlier than 1.0 | No. Please update |
+| The newest release | Yes |
+| Any earlier one | No. Please update |
 
-Only the newest 1.0.x release gets fixes.
+Fixes come as a new release; earlier ones are not patched.
