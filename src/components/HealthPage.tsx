@@ -12,6 +12,7 @@ import {
 import { workspace } from '../workspace';
 import { formatDateTime, t } from '../i18n';
 import PortsSection from './PortsSection';
+import SystemStrip from './SystemStrip';
 
 const RANGES = { hour: 3600, day: 86_400, week: 604_800 } as const;
 type Range = keyof typeof RANGES;
@@ -316,6 +317,8 @@ export default function HealthPage() {
           </div>
         </header>
 
+        <SystemStrip />
+
         {leak?.growing ? (
           <div className="health-leak" role="status">
             <strong>{t('health.leak')}</strong>
@@ -329,7 +332,7 @@ export default function HealthPage() {
         ) : null}
 
         <section className="settings-block">
-          <h2 className="block-title">{t('health.now')}</h2>
+          <h2 className="block-title">{t('health.ownMemory')}</h2>
           {now ? (
             <>
               <div className="health-figures">

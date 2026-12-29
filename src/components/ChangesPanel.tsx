@@ -294,7 +294,7 @@ export function ChangesButton({
   return (
     <button
       type="button"
-      className={`title-pill ${shown ? 'pressed' : ''} ${count ? 'has-count' : ''}`}
+      className={`title-pill changes-toggle ${shown ? 'pressed' : ''} ${count ? 'has-count' : ''}`}
       aria-pressed={shown}
       aria-label={shown ? t('changes.hide') : t('changes.show')}
       title={
@@ -306,7 +306,8 @@ export function ChangesButton({
       }
       onClick={onClick}
     >
-      <FileDiffIcon size={15} strokeWidth={1.8} />
+      <FileDiffIcon size={16} strokeWidth={1.8} />
+      <span>{t('changes.title')}</span>
       {count ? <span className="title-pill-count">{count}</span> : null}
     </button>
   );

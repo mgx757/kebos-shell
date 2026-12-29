@@ -402,17 +402,6 @@ function TerminalSettings() {
         </div>
         <div className="settings-row settings-control">
           <div>
-            <h3>{t('settings.terminal.terminalUsage')}</h3>
-            <p>{t('settings.terminal.terminalUsageNote')}</p>
-          </div>
-          <Switch
-            label={t('settings.terminal.terminalUsage')}
-            checked={settings.showTerminalUsage}
-            onChange={(showTerminalUsage) => save({ showTerminalUsage })}
-          />
-        </div>
-        <div className="settings-row settings-control">
-          <div>
             <h3>{t('settings.terminal.projectsUsage')}</h3>
             <p>{t('settings.terminal.projectsUsageNote')}</p>
           </div>
@@ -778,6 +767,17 @@ function AppearanceSettings() {
             <option value="dark">{t('settings.appearance.dark')}</option>
             <option value="light">{t('settings.appearance.light')}</option>
           </select>
+        </div>
+        <div className="settings-row settings-control">
+          <div>
+            <h3>{t('settings.appearance.hardwareStatus')}</h3>
+            <p>{t('settings.appearance.hardwareStatusNote')}</p>
+          </div>
+          <Switch
+            label={t('settings.appearance.hardwareStatus')}
+            checked={settings.showTerminalUsage}
+            onChange={(showTerminalUsage) => save({ showTerminalUsage })}
+          />
         </div>
         <div className="settings-row settings-control">
           <div>

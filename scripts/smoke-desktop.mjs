@@ -1440,7 +1440,7 @@ try {
   }
   await healthPass(page, 'en', {
     nav: 'Main navigation',
-    health: 'Health & memory',
+    health: 'Performance & memory',
     exportReports: 'Export all reports',
   });
   // Arabic pass: relaunch with the language forced to Arabic (the English
@@ -1529,7 +1529,7 @@ try {
   });
   await healthPass(page, 'ar', {
     nav: 'التنقل الرئيسي',
-    health: 'الصحة والذاكرة',
+    health: 'الأداء والذاكرة',
     exportReports: 'تصدير كل التقارير',
   });
   checks.push(

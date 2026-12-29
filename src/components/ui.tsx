@@ -3,6 +3,7 @@ import { Server, X } from 'lucide-react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import type { Shell } from '../types';
 import { isSsh, isWsl } from '../types';
+import { loadColour } from '../loadColour';
 import { t } from '../i18n';
 
 export function IconButton({
@@ -243,8 +244,10 @@ export function StripeMeter({
       {Array.from({ length: segments }, (_, i) => (
         <i
           key={i}
-          className={
-            i < lit ? (i >= segments * 0.8 ? 'lit hot' : 'lit') : undefined
+          style={
+            i < lit
+              ? { background: loadColour((i / (segments - 1)) * 100) }
+              : undefined
           }
         />
       ))}

@@ -33,8 +33,8 @@ export const en = {
     hosts: 'Hosts',
     about: 'About',
     aboutLabel: 'About & Updates',
-    health: 'Health',
-    healthLabel: 'Health & memory',
+    health: 'Performance',
+    healthLabel: 'Performance & memory',
     settings: 'Settings',
     settingsLabel: 'Settings & Security',
     updateDot: 'An update is available',
@@ -709,10 +709,10 @@ export const en = {
     stoppingPinned: 'Stopping pinned sessions…',
   },
   health: {
-    title: 'Health',
+    title: 'Performance',
     intro:
-      'OLUZA Shell checks its own memory once a minute, even while hidden, and keeps seven days of history on this PC. Only numbers are kept, never commands or output.',
-    now: 'Now',
+      'This computer’s usage, and the memory of OLUZA Shell itself. The app checks its own memory once a minute, even while hidden, and keeps seven days of history on this PC. Only numbers are kept, never commands or output.',
+    ownMemory: 'This app’s memory',
     app: 'App',
     interface: 'Interface (WebView2)',
     tabs: 'Programs in tabs',
@@ -806,6 +806,9 @@ export const en = {
       ar: 'العربية',
     },
     appearance: {
+      hardwareStatus: 'Show hardware status in the bottom bar',
+      hardwareStatusNote:
+        'CPU, GPU and RAM usage in the bar at the bottom of the window.',
       title: 'Appearance',
       theme: 'App theme',
       themeNote: 'System follows the Windows light or dark setting.',
@@ -907,10 +910,9 @@ export const en = {
       showGitBranch: 'Show Git branch on tabs',
       showGitBranchNote:
         'Shows the branch of the tab’s folder, with a dot when files have uncommitted changes. Not for SSH or WSL tabs.',
-      terminalUsage: 'Show system usage on the Terminal page',
-      terminalUsageNote: 'CPU, RAM and GPU in the status bar.',
-      projectsUsage: 'Show usage on the Projects page',
-      projectsUsageNote: 'System figures, per-project figures and sparklines.',
+      projectsUsage: 'Show each project’s usage',
+      projectsUsageNote:
+        'CPU, memory and a small chart on each running project’s card.',
       colouredPromptNote:
         'Show the folder in amber in PowerShell and cmd, unless your profile sets its own prompt. Applies to new sessions.',
       commandStatusNote:
@@ -950,7 +952,7 @@ export const en = {
         'Lets this phone start, stop and restart your projects and read their run logs. Each one needs a fresh Face ID on the phone. It cannot add, edit or remove a project, and it cannot run a command. A log can hold anything a program printed.',
       approvals: 'Let {name} answer AI agents',
       approvalsNote:
-        'Shows this phone what an agent asks to do through MCP, and what agents on the Agents page ask by themselves if you turned that on in Agent notifications, with the exact command and its folder, and lets it allow the request once or deny it. Each answer needs a fresh Face ID. An allowed command runs as you. Allowing for 10 minutes or always stays on this PC, and so does a request that holds a secret value the app knows.',
+        'Shows this phone what an agent asks to do through MCP, and what agents you gave tasks to ask by themselves if you turned that on in Agent notifications, with the exact command and its folder, and lets it allow the request once or deny it. Each answer needs a fresh Face ID. An allowed command runs as you. Allowing for 10 minutes or always stays on this PC, and so does a request that holds a secret value the app knows.',
       viewTerminal: 'Show terminals on {name}',
       viewTerminalNote:
         'Lets this phone watch the output of your own sessions, read-only. Administrator and SSH sessions are never shown. Terminal output can hold secrets.',

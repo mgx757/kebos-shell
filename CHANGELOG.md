@@ -2,6 +2,34 @@
 
 Built from the verification records in `docs/`. Newest first.
 
+## 1.17.0
+
+Clearer usage meters, and a calmer window.
+
+- **Meters that warm up.** The CPU, GPU and memory meters start white and shift gradually through orange to red at 95%. In the light theme, dark ink stands in for white.
+- **Health is now Performance**, with a new icon. The computer's CPU, memory and process count moved there from the Projects page. Each project's own figures stay on its card.
+- **Hardware status in the bottom bar** can be shown or hidden in Settings → Appearance. The switch was in the Terminal section under another name; your choice is kept.
+- **A clearer Changes button.** It now has its name beside the icon and an outline.
+- **The agents board is hidden for now**, and so are its page and the agents button beside the tabs. Your tasks and their folders stay on this PC. Agent notifications, connecting agents and answering them from the phone work as before.
+
+### First install
+
+Windows SmartScreen may warn the first time you run the installer, because the app isn't code-signed yet. Choose **More info**, then **Run anyway**. To check your download, run `Get-FileHash <installer>.exe -Algorithm SHA256` in PowerShell and compare the result with the SHA-256 listed in the release notes. If they differ, don't run it.
+
+### الإصدار 1.17.0
+
+مقاييس أوضح ونافذة أهدأ.
+
+- **مقاييس بلون متدرّج.** تبدأ مؤشرات المعالج ومعالج الرسوميات والذاكرة بالأبيض، ثم تتدرّج إلى البرتقالي فالأحمر عند 95%. وفي المظهر الفاتح يحل اللون الداكن محل الأبيض ليبقى ظاهرًا.
+- **صفحة الصحة صارت «الأداء»** بأيقونة جديدة. وانتقلت إليها من صفحة المشاريع مقاييس الجهاز: المعالج والذاكرة وعدد العمليات. أما أرقام كل مشروع فباقية على بطاقته.
+- **حالة العتاد في الشريط الأسفل** يمكن إظهارها أو إخفاؤها من الإعدادات ← المظهر. كان الخيار في قسم الطرفية باسم آخر، واختيارك السابق محفوظ.
+- **زر التعديلات أوضح.** صار اسمه مكتوبًا بجانب الأيقونة وله إطار.
+- **لوحة الوكلاء مخفية مؤقتًا**، ومعها صفحتها وزر الوكلاء بجانب التبويبات. تبقى مهامك ومجلداتها على هذا الجهاز. وتعمل إشعارات الوكلاء وربطهم والرد عليهم من الهاتف كما كانت.
+
+### التثبيت الأول
+
+قد يحذّرك Windows SmartScreen عند تشغيل المثبّت أول مرة لأن التطبيق غير موقَّع رقميًا بعد. اختر **مزيد من المعلومات** ثم **تشغيل على أي حال**. وللتحقق من التنزيل نفّذ في PowerShell الأمر `Get-FileHash <installer>.exe -Algorithm SHA256` وقارن الناتج بقيمة SHA-256 المذكورة في ملاحظات الإصدار. إذا اختلفتا فلا تشغّل الملف.
+
 ## 1.16.1
 
 Fixes from a full review of the app. Nothing new to learn.

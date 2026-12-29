@@ -1,12 +1,9 @@
 import { useState } from 'react';
 import {
   Copy,
-  Cpu,
   FileText,
-  HardDrive,
   ListChecks,
   LoaderCircle,
-  MemoryStick,
   Pencil,
   Play,
   Plus,
@@ -20,7 +17,7 @@ import { desktop, errorMessage } from '../api';
 import { formatMemory, shellLabel, shellPrompt } from '../types';
 import type { Project } from '../types';
 import { workspace, useWorkspace } from '../workspace';
-import { Badge, IconButton, Modal, StripeMeter } from './ui';
+import { Badge, IconButton, Modal } from './ui';
 import StacksSection from './StacksSection';
 import { t } from '../i18n';
 import { ProjectDialog } from './ProjectDialog';
@@ -58,10 +55,6 @@ export default function ProjectsPage() {
         (projectSessions.get(p.id)?.status === 'running') ===
           (filter === 'running')),
   );
-  const measured = resources.sampledAt > 0;
-  const memoryPercent = resources.totalMemory
-    ? (resources.usedMemory / resources.totalMemory) * 100
-    : 0;
   async function confirmRemove() {
     if (!remove) return;
     setRemoving(true);
@@ -99,62 +92,6 @@ export default function ProjectsPage() {
             {t('projects.form.add')}
           </button>
         </header>
-
-        {settings.showProjectsUsage ? (
-          <section
-            className="system-strip"
-            aria-label={t('projects.system.label')}
-          >
-            <div className="sys-cell">
-              <span className="sys-label">
-                <Cpu size={14} />
-                {t('status.cpu')}
-              </span>
-              <span className="sys-value">
-                {measured ? resources.cpu.toFixed(1) : '—'}
-                <small>%</small>
-              </span>
-              <StripeMeter
-                value={measured ? resources.cpu : 0}
-                segments={44}
-                label={t('projects.system.cpuUsage')}
-              />
-            </div>
-            <div className="sys-cell">
-              <span className="sys-label">
-                <MemoryStick size={14} />
-                {t('projects.system.memory')}
-              </span>
-              <span className="sys-value">
-                {measured ? formatMemory(resources.usedMemory) : '—'}
-                <small>
-                  {t('projects.system.of', {
-                    total: measured ? formatMemory(resources.totalMemory) : '—',
-                  })}
-                </small>
-              </span>
-              <StripeMeter
-                value={measured ? memoryPercent : 0}
-                segments={44}
-                label={t('projects.system.memoryUsage')}
-              />
-            </div>
-            <div className="sys-cell">
-              <span className="sys-label">
-                <HardDrive size={14} />
-                {t('projects.system.processes')}
-              </span>
-              <span className="sys-value">
-                {measured ? resources.processCount : '—'}
-              </span>
-              <span className="sys-foot">
-                {measured
-                  ? t('projects.system.sampled')
-                  : t('projects.system.waiting')}
-              </span>
-            </div>
-          </section>
-        ) : null}
 
         <StacksSection />
 
