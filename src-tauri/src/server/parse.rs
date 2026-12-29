@@ -5,6 +5,10 @@ use super::*;
 const MAX_PROCESSES: usize = 25;
 const MAX_LOG_LINE: usize = 2000;
 
+fn count<T>(items: impl Iterator<Item = T>) -> Option<u32> {
+    u32::try_from(items.count()).ok()
+}
+
 fn unavailable<T>(section: &Section) -> Part<T> {
     Part::Unavailable {
         reason: section.reason(),
@@ -111,7 +115,17 @@ pub fn overview(found: &mut HashMap<String, Section>) -> Overview {
             let total = total2 - total1;
             (total > 0.0).then(|| ((1.0 - (idle2 - idle1) / total) * 100.0).clamp(0.0, 100.0))
         });
-    let traffic = network(&text("net1")).zip(network(&text("net2")));
+    let clock = |text: String| -> Option<f64> { text.split_whitespace().next()?.parse().ok() };
+    let uptime = clock(text("uptime"));
+    let seconds = uptime
+        .zip(clock(text("uptime1")))
+        .map(|(now, before)| now - before)
+        .filter(|s| *s > 0.0);
+    let traffic = network(&text("net1"))
+        .zip(network(&text("net2")))
+        .zip(seconds);
+    let rate =
+        |now: u64, before: u64, seconds: f64| (now.saturating_sub(before) as f64 / seconds) as u64;
     let load: Vec<f64> = text("load")
         .split_whitespace()
         .take(3)
@@ -121,11 +135,7 @@ pub fn overview(found: &mut HashMap<String, Section>) -> Overview {
         host_name: line(text("host")),
         os: line(text("os")),
         kernel: line(text("kernel")),
-        uptime_seconds: text("uptime")
-            .split_whitespace()
-            .next()
-            .and_then(|f| f.parse::<f64>().ok())
-            .map(|s| s as u64),
+        uptime_seconds: uptime.map(|s| s as u64),
         load: if load.len() == 3 { load } else { Vec::new() },
         cores: text("cores").trim().parse().ok(),
         cpu,
@@ -133,8 +143,8 @@ pub fn overview(found: &mut HashMap<String, Section>) -> Overview {
         memory_used: used("MemTotal", "MemAvailable"),
         swap_total: memory.get("SwapTotal").copied(),
         swap_used: used("SwapTotal", "SwapFree"),
-        received: traffic.map(|(a, b)| b.0.saturating_sub(a.0)),
-        sent: traffic.map(|(a, b)| b.1.saturating_sub(a.1)),
+        received: traffic.map(|((a, b), s)| rate(b.0, a.0, s)),
+        sent: traffic.map(|((a, b), s)| rate(b.1, a.1, s)),
         disks: disks(&text("disks")),
         logins: text("logins")
             .lines()
@@ -144,10 +154,24 @@ pub fn overview(found: &mut HashMap<String, Section>) -> Overview {
             .collect(),
         ..Overview::default()
     };
-    let failed = section(found, "failed");
-    if failed.ok() {
-        let count = failed.text.lines().filter(|l| !l.trim().is_empty()).count();
-        result.failed_services = u32::try_from(count).ok();
+    if let Part::Ready { items } = services(&section(found, "services")) {
+        let failed = items.iter().filter(|s| s.active == "failed");
+        result.failed_services = Some(failed.map(|s| s.name.clone()).collect());
+        result.running_services = count(items.iter().filter(|s| s.sub == "running"));
+    }
+    if let Part::Ready { items } = containers(&section(found, "containers")) {
+        let troubled = |c: &&Container| {
+            matches!(c.state.as_str(), "restarting" | "dead") || c.status.contains("(unhealthy)")
+        };
+        result.containers = Some(ContainerCounts {
+            running: count(items.iter().filter(|c| c.state == "running")).unwrap_or(0),
+            total: count(items.iter()).unwrap_or(0),
+            troubled: items
+                .iter()
+                .filter(troubled)
+                .map(|c| c.name.clone())
+                .collect(),
+        });
     }
     result.reboot_needed = section(found, "reboot").ok();
     result
@@ -163,7 +187,9 @@ pub fn services(section: &Section) -> Part<Service> {
         .lines()
         .filter_map(|line| {
             // Some versions mark a failed unit even with --plain.
-            let line = line.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
+            let line = line.trim_start_matches(|c: char| {
+                c.is_whitespace() || matches!(c, '●' | '○' | '×' | '*')
+            });
             let mut rest = line;
             let mut fields = [""; 4];
             for field in &mut fields {
@@ -286,6 +312,10 @@ pub fn ports(section: &Section) -> Part<Port> {
     }
 }
 
+pub fn log_line(line: &str) -> String {
+    clean(line).chars().take(MAX_LOG_LINE).collect()
+}
+
 /// Oldest first, as printed. A log cut off by the size limit is still shown.
 pub fn logs(section: &Section) -> Part<String> {
     if section.status.is_some_and(|s| s != 0) {
@@ -295,8 +325,116 @@ pub fn logs(section: &Section) -> Part<String> {
         items: section
             .text
             .lines()
-            .map(|l| clean(l).chars().take(MAX_LOG_LINE).collect::<String>())
+            .map(log_line)
             .filter(|l| !l.trim().is_empty())
+            .collect(),
+    }
+}
+
+/// What `systemctl show` is asked for, in the order it is shown.
+pub const SHOWN: [&str; 11] = [
+    "ActiveState",
+    "SubState",
+    "Result",
+    "ActiveEnterTimestamp",
+    "InactiveEnterTimestamp",
+    "MainPID",
+    "MemoryCurrent",
+    "TasksCurrent",
+    "NRestarts",
+    "UnitFileState",
+    "FragmentPath",
+];
+
+pub fn service_facts(section: &Section) -> Part<Fact> {
+    if !section.ok() {
+        return unavailable(section);
+    }
+    let values: HashMap<&str, &str> = section
+        .text
+        .lines()
+        .filter_map(|l| l.split_once('='))
+        .collect();
+    let get = |key: &str| values.get(key).map_or("", |v| v.trim());
+    let active = get("ActiveState") == "active";
+    // A number systemd doesn't have is "[not set]" or the largest one.
+    let number = |key: &str| {
+        let value = get(key);
+        value
+            .parse::<u64>()
+            .ok()
+            .filter(|n| *n < u64::MAX)
+            .map(|_| value)
+    };
+    let state = format!("{} ({})", get("ActiveState"), get("SubState"));
+    let since = if active {
+        get("ActiveEnterTimestamp")
+    } else {
+        get("InactiveEnterTimestamp")
+    };
+    facts([
+        ("state", &state),
+        (
+            "result",
+            Some(get("Result"))
+                .filter(|r| *r != "success")
+                .unwrap_or(""),
+        ),
+        ("since", since),
+        ("pid", number("MainPID").filter(|n| *n != "0").unwrap_or("")),
+        ("memory", number("MemoryCurrent").unwrap_or("")),
+        ("tasks", number("TasksCurrent").unwrap_or("")),
+        ("restarts", number("NRestarts").unwrap_or("")),
+        ("boot", get("UnitFileState")),
+        ("file", get("FragmentPath")),
+    ])
+}
+
+/// Never `.Config.Env`: a container's variables hold its secrets.
+pub const INSPECT: &str = "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.State.ExitCode}}|{{.State.StartedAt}}|{{.Created}}|{{.RestartCount}}|{{.HostConfig.RestartPolicy.Name}}|{{.Config.Image}}|{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{end}}|{{range .Mounts}}{{.Destination}} {{end}}";
+
+pub fn container_facts(section: &Section, stats: &Section) -> Part<Fact> {
+    let line = section.text.lines().find(|l| l.matches('|').count() >= 9);
+    let (true, Some(line)) = (section.ok(), line) else {
+        return unavailable(section);
+    };
+    let f: Vec<&str> = line.split('|').map(str::trim).collect();
+    let live: Vec<&str> = stats.text.trim().split('|').map(str::trim).collect();
+    let live = |i: usize| live.get(i).copied().unwrap_or("");
+    let running = f[0] == "running";
+    facts([
+        ("state", f[0]),
+        ("health", f[1]),
+        (
+            "exitCode",
+            if running || f[0] == "created" {
+                ""
+            } else {
+                f[2]
+            },
+        ),
+        ("since", if running { f[3] } else { "" }),
+        ("cpu", if running { live(0) } else { "" }),
+        ("memoryUse", if running { live(1) } else { "" }),
+        ("traffic", if running { live(2) } else { "" }),
+        ("restarts", f[5]),
+        ("restartPolicy", f[6]),
+        ("image", f[7]),
+        ("networks", f[8]),
+        ("mounts", f[9]),
+        ("created", f[4]),
+    ])
+}
+
+fn facts<const N: usize>(all: [(&'static str, &str); N]) -> Part<Fact> {
+    Part::Ready {
+        items: all
+            .into_iter()
+            .filter(|(_, value)| !value.is_empty())
+            .map(|(key, value)| Fact {
+                key,
+                value: clean(value).chars().take(500).collect(),
+            })
             .collect(),
     }
 }

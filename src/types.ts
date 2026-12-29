@@ -706,7 +706,11 @@ export interface ServerOverview {
     percent: number;
   }[];
   logins: string[];
-  failedServices: number | null;
+  /** Unit names; null without systemd. */
+  failedServices: string[] | null;
+  runningServices: number | null;
+  /** Null where Docker can't be asked. */
+  containers: { running: number; total: number; troubled: string[] } | null;
   rebootNeeded: boolean;
 }
 export type ServerPart<T> =
@@ -749,6 +753,39 @@ export interface ServerTarget {
 }
 export type ServerVerb = 'start' | 'stop' | 'restart';
 export type LogPriority = 'all' | 'warning' | 'error';
+/** What the page keeps reading over one open connection. */
+export type ServerLive =
+  | { view: 'overview' }
+  | { view: 'logs'; target: ServerTarget | null; priority: LogPriority };
+export type ServerEvent =
+  | { event: 'overview'; overview: ServerOverview }
+  | { event: 'lines'; lines: string[] }
+  | { event: 'ended'; code: string; message: string };
+export type ServerFactKey =
+  | 'state'
+  | 'result'
+  | 'health'
+  | 'exitCode'
+  | 'since'
+  | 'pid'
+  | 'cpu'
+  | 'memory'
+  | 'memoryUse'
+  | 'traffic'
+  | 'tasks'
+  | 'restarts'
+  | 'restartPolicy'
+  | 'boot'
+  | 'image'
+  | 'networks'
+  | 'mounts'
+  | 'created'
+  | 'file';
+export interface ServerDetail {
+  guarded: boolean;
+  facts: ServerPart<{ key: ServerFactKey; value: string }>;
+  logs: ServerPart<string>;
+}
 export interface ServerActionCommand {
   command: string;
   terminal: string;

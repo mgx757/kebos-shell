@@ -347,11 +347,38 @@ async fn sftp_upload(
     .await
 }
 
-/// How a server is doing: the server page's first view.
+/// Starts the server page's live view, in place of the one before, and sends
+/// what it reads to `channel` until `server_unwatch` with the returned number.
 #[tauri::command]
-async fn server_overview(state: AppHandleState<'_>, id: String) -> AppResult<server::Overview> {
-    blocking("server_overview", state, move |s| {
-        server::overview(&s.host(&id)?)
+async fn server_watch(
+    state: AppHandleState<'_>,
+    id: String,
+    live: server::Live,
+    channel: Channel<server::Event>,
+) -> AppResult<u64> {
+    blocking("server_watch", state, move |s| {
+        let host = s.host(&id)?;
+        server::watch(&s.server_watches, &host, &live, move |event| {
+            channel.send(event).is_ok()
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+fn server_unwatch(state: AppHandleState<'_>, watch: u64) {
+    state.server_watches.stop(watch);
+}
+
+/// A service or a container up close, with its newest log lines.
+#[tauri::command]
+async fn server_detail(
+    state: AppHandleState<'_>,
+    id: String,
+    target: server::Target,
+) -> AppResult<server::Detail> {
+    blocking("server_detail", state, move |s| {
+        server::detail(&s.host(&id)?, &target)
     })
     .await
 }
@@ -383,21 +410,6 @@ async fn server_containers(
 async fn server_activity(state: AppHandleState<'_>, id: String) -> AppResult<server::Activity> {
     blocking("server_activity", state, move |s| {
         server::activity(&s.host(&id)?)
-    })
-    .await
-}
-
-/// The system's log, or that of `target`.
-#[tauri::command]
-async fn server_logs(
-    state: AppHandleState<'_>,
-    id: String,
-    target: Option<server::Target>,
-    priority: server::Priority,
-    lines: u32,
-) -> AppResult<server::Part<String>> {
-    blocking("server_logs", state, move |s| {
-        server::logs(&s.host(&id)?, target.as_ref(), priority, lines)
     })
     .await
 }
@@ -1536,11 +1548,12 @@ pub fn run() {
             add_imported_hosts,
             host_public_key,
             ssh_check_host,
-            server_overview,
+            server_watch,
+            server_unwatch,
+            server_detail,
             server_services,
             server_containers,
             server_activity,
-            server_logs,
             server_action_command,
             server_action,
             set_host_control,

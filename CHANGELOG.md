@@ -7,7 +7,10 @@ Built from the verification records in `docs/`. Newest first.
 A page for each of your servers.
 
 - **Manage a server.** On the Hosts page, **Manage** opens a server's own page, over the SSH connection you already have. Nothing is installed on the server.
-- **See how it is doing.** CPU, memory, disks, network, uptime and last logins, with a notice when a service has failed or the server needs a reboot.
+- **Problems first.** Failed services, unhealthy containers, nearly full disks and memory, and a needed reboot are at the top, with a button to the details.
+- **Live numbers.** CPU, memory and network refresh every three seconds, with a chart of the last ten minutes. Disks, uptime, load and last logins are there too.
+- **Details of each service and container**: its state, memory, restarts, start at boot and last log lines.
+- **Follow a log as it is written**, pause it and search its lines.
 - **Services, Docker, processes, ports and logs**, each in its own tab. Ports show which ones listen beyond the server itself.
 - **Watching only, until you say so.** Turn on control for one server to start, stop and restart its services and containers. Each time, you see the exact command and confirm it.
 - **What it never does.** It never keeps or sends a password. If the server asks for one for `sudo`, the command is copied for you to finish in the terminal. SSH, network, VPN and firewall services are changed from a terminal only, so one press can't lock you out. AI agents and phones can't use this page.
@@ -22,7 +25,10 @@ Windows SmartScreen may warn the first time you run the installer, because the a
 صفحة لكل خادم من خوادمك.
 
 - **إدارة الخادم.** زر **إدارة** في صفحة الخوادم يفتح صفحة خاصة بالخادم عبر اتصال SSH الموجود عندك، ولا يُثبَّت شيء على الخادم.
-- **حالة الخادم بنظرة واحدة.** المعالج والذاكرة والأقراص والشبكة ومدة التشغيل وآخر عمليات الدخول، مع تنبيه إذا فشلت خدمة أو احتاج الخادم إلى إعادة تشغيل.
+- **المشاكل أولًا.** تظهر في الأعلى الخدمات الفاشلة والحاويات غير السليمة والأقراص والذاكرة شبه الممتلئة والحاجة إلى إعادة التشغيل، مع زر يفتح التفاصيل.
+- **أرقام مباشرة.** يتحدّث المعالج والذاكرة والشبكة كل ثلاث ثوانٍ مع رسم لآخر عشر دقائق، ومعها الأقراص ومدة التشغيل والحِمل وآخر عمليات الدخول.
+- **تفاصيل كل خدمة وحاوية**: حالتها وذاكرتها ومرات إعادة تشغيلها وتشغيلها عند الإقلاع وآخر أسطر سجلها.
+- **متابعة السجل لحظة كتابته**، مع إيقافه مؤقتًا والبحث في أسطره.
 - **الخدمات وDocker والعمليات والمنافذ والسجلات.** وتوضّح المنافذ أيها مفتوح من خارج الخادم.
 - **مراقبة فقط حتى تقرر أنت.** فعّل التحكم لخادم بعينه لتشغّل خدماته وحاوياته وتوقفها وتعيد تشغيلها. وفي كل مرة ترى الأمر نفسه وتؤكده.
 - **ما لا تفعله أبدًا.** لا تحفظ كلمة سر ولا ترسلها. وإذا طلبها الخادم لأجل `sudo` يُنسخ الأمر لتكمله في الطرفية. وخدمات SSH والشبكة وVPN والجدار الناري لا تُغيَّر إلا من الطرفية، حتى لا تقفل ضغطةٌ واحدة الخادم عليك. ولا يصل وكلاء الذكاء الاصطناعي ولا الهاتف إلى هذه الصفحة.

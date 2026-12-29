@@ -38,12 +38,13 @@ import type {
   Notice,
   Host,
   HostCheck,
-  LogPriority,
   ServerActionCommand,
   ServerActionResult,
   ServerActivity,
   ServerContainer,
-  ServerOverview,
+  ServerDetail,
+  ServerEvent,
+  ServerLive,
   ServerPart,
   ServerService,
   ServerTarget,
@@ -125,20 +126,14 @@ export const api = {
   addHost: (host: HostInput) => call<Host[]>('add_host', { host }),
   updateHost: (host: Host) => call<Host[]>('update_host', { host }),
   sshCheckHost: (id: string) => call<HostCheck>('ssh_check_host', { id }),
-  serverOverview: (id: string) =>
-    call<ServerOverview>('server_overview', { id }),
+  serverDetail: (id: string, target: ServerTarget) =>
+    call<ServerDetail>('server_detail', { id, target }),
   serverServices: (id: string) =>
     call<ServerPart<ServerService>>('server_services', { id }),
   serverContainers: (id: string) =>
     call<ServerPart<ServerContainer>>('server_containers', { id }),
   serverActivity: (id: string) =>
     call<ServerActivity>('server_activity', { id }),
-  serverLogs: (
-    id: string,
-    target: ServerTarget | null,
-    priority: LogPriority,
-    lines: number,
-  ) => call<ServerPart<string>>('server_logs', { id, target, priority, lines }),
   serverActionCommand: (id: string, target: ServerTarget, verb: ServerVerb) =>
     call<ServerActionCommand>('server_action_command', { id, target, verb }),
   serverAction: (id: string, target: ServerTarget, verb: ServerVerb) =>
@@ -449,4 +444,25 @@ export function onFilesDropped(handler: (paths: string[]) => void) {
     handler(payload.paths ?? []),
   );
   return () => void stop.then((unlisten) => unlisten());
+}
+
+/**
+ * Keeps reading a server into `onEvent` until the returned function is
+ * called. The back end keeps one view open: a new one ends the one before.
+ */
+export async function watchServer(
+  id: string,
+  live: ServerLive,
+  onEvent: (event: ServerEvent) => void,
+): Promise<() => void> {
+  let open = true;
+  const channel = new Channel<ServerEvent>((event) => {
+    if (open) onEvent(event);
+  });
+  const watch = await call<number>('server_watch', { id, live, channel });
+  return () => {
+    if (!open) return;
+    open = false;
+    void call<void>('server_unwatch', { watch }).catch(() => {});
+  };
 }

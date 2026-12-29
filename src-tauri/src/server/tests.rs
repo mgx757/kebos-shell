@@ -135,7 +135,12 @@ fn nothing_runs_while_control_is_off() {
 
 #[test]
 fn reading_uses_no_sudo() {
-    let mut all: Vec<String> = overview_commands().into_iter().map(|c| c.1).collect();
+    let mut all: Vec<String> = detail_commands(&container("web"))
+        .unwrap()
+        .into_iter()
+        .chain(detail_commands(&service("a.service")).unwrap())
+        .map(|c| c.1)
+        .collect();
     all.push(log_command(Some(&service("a.service")), Priority::Error, 9999).unwrap());
     assert!(all.iter().all(|c| !c.contains("sudo")));
     assert_eq!(
@@ -215,6 +220,7 @@ fn an_overview_is_read() {
         ("host", "web-1"),
         ("os", "Ubuntu 24.04.3 LTS"),
         ("uptime", "93784.52 180000.00"),
+        ("uptime1", "93783.52 180000.00"),
         ("load", "0.42 0.30 0.25 1/312 4242"),
         ("cores", "2"),
         ("memory", "MemTotal: 2000 kB\nMemAvailable: 500 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB"),
@@ -224,7 +230,8 @@ fn an_overview_is_read() {
         ("net2", "    lo: 99 0 0 0 0 0 0 0 99 0\n  eth0: 1100 0 0 0 0 0 0 0 250 0"),
         ("disks", "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/vda1 1000 450 450 50% /\ntmpfs 10 0 10 0% /run\n/dev/loop0 5 5 0 100% /snap/core/1\n/dev/vdb 100 98 2 98% /mnt/my data\n/dev/vda1 1000 450 450 50% /"),
         ("logins", "me pts/0 10.0.0.2 Mon Dec 28 10:00 still logged in\n\nwtmp begins Mon"),
-        ("failed", "a.service loaded failed failed A\n"),
+        ("services", "a.service loaded failed failed A\nb.service loaded active running B\n"),
+        ("containers", "1|web|nginx|running|Up 2 days (unhealthy)|\n2|job|x|exited|Exited (1) 2 days ago|\n"),
         ("reboot", ""),
     ]
     .into_iter()
@@ -245,7 +252,11 @@ fn an_overview_is_read() {
         .collect();
     assert_eq!(mounts, [("/", 50.0), ("/mnt/my data", 98.0)]);
     assert_eq!(o.logins.len(), 1);
-    assert_eq!(o.failed_services, Some(1));
+    assert_eq!(o.failed_services, Some(vec!["a.service".into()]));
+    assert_eq!(o.running_services, Some(1));
+    let containers = o.containers.unwrap();
+    assert_eq!((containers.running, containers.total), (1, 2));
+    assert_eq!(containers.troubled, ["web"]);
     assert!(o.reboot_needed);
     // A server that answers nothing gives no made-up numbers.
     let empty = parse::overview(&mut HashMap::new());
@@ -253,16 +264,38 @@ fn an_overview_is_read() {
 }
 
 #[test]
+fn an_action_without_an_answer_may_have_run() {
+    let code = |text: &str| unanswered(connection_error(text, Some(255))).code;
+    assert_eq!(
+        code("client_loop: send disconnect: Connection reset"),
+        ErrorCode::ServerTimeout
+    );
+    for never in [
+        "ssh: connect to host h port 22: Connection refused",
+        "ssh: Could not resolve hostname h: Name or service not known",
+    ] {
+        assert_eq!(code(never), ErrorCode::ServerUnreachable);
+    }
+    assert_eq!(code("Permission denied"), ErrorCode::SshKeyNeeded);
+}
+
+#[test]
 fn services_list_failed_ones_first() {
-    let text = "cron.service loaded active running Regular background program processing daemon\nssh.service loaded active running OpenBSD Secure Shell server\n● app.service loaded failed failed My app\nplymouth.service not-found inactive dead plymouth.service\nold.service loaded inactive dead Old\n";
+    let text = "cron.service loaded active running Regular background program processing daemon\nssh.service loaded active running OpenBSD Secure Shell server\n● app.service loaded failed failed My app\nplymouth.service not-found inactive dead plymouth.service\nold.service loaded inactive dead Old\n  _worker.service loaded active running Separate worker\n";
     let items = ready(parse::services(&done(text, 0)));
     let names: Vec<_> = items.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(
         names,
-        ["app.service", "cron.service", "ssh.service", "old.service"]
+        [
+            "app.service",
+            "_worker.service",
+            "cron.service",
+            "ssh.service",
+            "old.service"
+        ]
     );
     assert_eq!(items[0].description, "My app");
-    assert!(items[2].guarded && !items[1].guarded);
+    assert!(items[3].guarded && !items[2].guarded);
     assert_eq!(
         parse::services(&done(
             "\nSystem has not been booted with systemd as init system (PID 1). Can't operate.\n",
@@ -339,27 +372,71 @@ fn live() {
     live.port = parts.next().unwrap().parse().unwrap();
     live.identity_file = parts.next().map(Into::into);
     live.jump_host = None;
-    println!("{:#?}", overview(&live));
+    let watches = Watches::default();
+    let (send, receive) = mpsc::channel();
+    let id = watch(&watches, &live, &Live::Overview, move |e| {
+        send.send(e).is_ok()
+    })
+    .unwrap();
+    for _ in 0..3 {
+        println!(
+            "{:?}",
+            receive.recv_timeout(Duration::from_secs(15)).unwrap()
+        );
+    }
+    watches.stop(id);
     println!("{:#?}", services(&live));
     println!("{:#?}", containers(&live));
     println!("{:#?}", activity(&live));
-    println!("{:#?}", logs(&live, None, Priority::All, 50));
     if let Ok(name) = std::env::var("OLUZA_SHELL_LIVE_SERVICE") {
         for verb in [Verb::Stop, Verb::Start, Verb::Restart] {
             println!("{verb:?} {:?}", act(&live, &service(&name), verb));
         }
-        println!(
-            "{:#?}",
-            logs(&live, Some(&service(&name)), Priority::All, 50)
-        );
+        println!("{:#?}", detail(&live, &service(&name)));
     }
     if let Ok(name) = std::env::var("OLUZA_SHELL_LIVE_CONTAINER") {
         for verb in [Verb::Stop, Verb::Start] {
             println!("{verb:?} {:?}", act(&live, &container(&name), verb));
         }
-        println!(
-            "{:#?}",
-            logs(&live, Some(&container(&name)), Priority::All, 50)
-        );
+        println!("{:#?}", detail(&live, &container(&name)));
+        let view = Live::Logs {
+            target: Some(container(&name)),
+            priority: Priority::All,
+        };
+        let (send, receive) = mpsc::channel();
+        let id = watch(&watches, &live, &view, move |e| send.send(e).is_ok()).unwrap();
+        for _ in 0..3 {
+            println!("follow {:?}", receive.recv_timeout(Duration::from_secs(9)));
+        }
+        // Stopped elsewhere: the view ends by itself.
+        act(&live, &container(&name), Verb::Stop).unwrap();
+        println!("follow {:?}", receive.recv_timeout(Duration::from_secs(9)));
+        println!("follow {:?}", receive.recv_timeout(Duration::from_secs(9)));
+        act(&live, &container(&name), Verb::Start).unwrap();
+        watches.stop(id);
     }
+}
+
+#[test]
+fn details_are_read_without_secrets() {
+    let shown = |part| -> Vec<(&str, String)> {
+        ready(part)
+            .into_iter()
+            .map(|f: Fact| (f.key, f.value))
+            .collect()
+    };
+    let text = "ActiveState=active\nSubState=running\nResult=success\nActiveEnterTimestamp=Tue 2026-12-29 11:44:34 UTC\nMainPID=812\nMemoryCurrent=18446744073709551615\nTasksCurrent=[not set]\nNRestarts=0\nUnitFileState=enabled\nFragmentPath=/x\n";
+    let facts = shown(parse::service_facts(&done(text, 0)));
+    let keys: Vec<_> = facts.iter().map(|f| f.0).collect();
+    assert_eq!(keys, ["state", "since", "pid", "restarts", "boot", "file"]);
+    assert_eq!(facts[0].1, "active (running)");
+    let line = "running|healthy|0|2026-12-26T10:00:00Z|2026-12-01T10:00:00Z|2|always|nginx:1|front back |/data |";
+    let facts = shown(parse::container_facts(
+        &done(line, 0),
+        &done("0.5%|12MiB / 1GiB|1kB / 2kB\n", 0),
+    ));
+    assert!(facts.contains(&("cpu", "0.5%".into())));
+    assert!(facts.contains(&("networks", "front back".into())));
+    assert!(!facts.iter().any(|f| f.0 == "exitCode"));
+    assert!(!parse::INSPECT.contains("Env"));
 }

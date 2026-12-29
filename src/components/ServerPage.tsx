@@ -1,61 +1,61 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
-  Cpu,
-  HardDrive,
   KeyRound,
   LoaderCircle,
-  Lock,
-  MemoryStick,
+  Pause,
   Play,
   RefreshCw,
-  RotateCw,
-  ScrollText,
   Search,
   ShieldCheck,
-  Square,
   SquareTerminal,
 } from 'lucide-react';
 import { api, errorMessage } from '../api';
 import { AppError, toAppError } from '../errors';
 import { formatDateTime, t } from '../i18n';
 import {
+  addPoint,
   containerHealth,
   filterServices,
   serviceHealth,
   shortUnit,
-  uptimeParts,
 } from '../serverView';
-import type { Health, ServiceFilter } from '../serverView';
-import { humanSize } from '../sftpPaths';
+import type { Point, ServiceFilter } from '../serverView';
 import type {
   Host,
   LogPriority,
   ServerActionCommand,
-  ServerActivity,
+  ServerActivity as ActivityData,
   ServerContainer,
-  ServerOverview,
+  ServerDetail as DetailData,
+  ServerLive,
+  ServerOverview as OverviewData,
   ServerPart,
   ServerService,
   ServerTarget,
   ServerVerb,
 } from '../types';
+import { useServerWatch } from '../useServerWatch';
 import { useWorkspace, workspace } from '../workspace';
-import { Badge, IconButton, Modal, StripeMeter, Switch } from './ui';
+import ServerActivity from './ServerActivity';
+import ServerDetail from './ServerDetail';
+import { LogLines } from './ServerLog';
+import ServerOverview from './ServerOverview';
+import { PartView, RowActions, State, targetName } from './serverParts';
+import { IconButton, Modal, Switch } from './ui';
 
 const TABS = ['overview', 'services', 'docker', 'activity', 'logs'] as const;
 type Tab = (typeof TABS)[number];
-const LOG_LINES = 300;
+const MAX_LINES = 2000;
 
-/** What each tab last read from the server. */
+/** What each view last read from the server. */
 interface Data {
-  overview?: ServerOverview;
+  overview?: OverviewData;
   services?: ServerPart<ServerService>;
   docker?: ServerPart<ServerContainer>;
-  activity?: ServerActivity;
-  logs?: ServerPart<string>;
+  activity?: ActivityData;
+  detail?: DetailData;
 }
 
 interface Pending {
@@ -64,369 +64,12 @@ interface Pending {
   command: ServerActionCommand;
 }
 
-const TONES = {
-  running: 'success',
-  failed: 'danger',
-  busy: 'warning',
-  stopped: 'neutral',
-} as const;
-
-const size = (bytes?: number | null) =>
-  bytes === undefined || bytes === null ? '—' : humanSize(bytes);
-
-const targetName = (target: ServerTarget) =>
-  target.kind === 'service' ? shortUnit(target.name) : target.name;
-
-function State({ health, detail }: { health: Health; detail?: string }) {
-  return (
-    <span title={detail}>
-      <Badge tone={TONES[health]}>
-        <i />
-        {t(`server.state.${health}`)}
-      </Badge>
-    </span>
-  );
-}
-
-/** A table, a note that it is empty, or why this server doesn't have it. */
-function PartView<T>({
-  part,
-  empty,
-  children,
-}: {
-  part: ServerPart<T>;
-  empty: string;
-  children: (items: T[]) => ReactNode;
-}) {
-  if (part.status === 'unavailable')
-    return (
-      <div className="empty-state compact">
-        <h2>{t('server.unavailable')}</h2>
-        {part.reason ? (
-          <p>
-            <bdi dir="ltr">{part.reason}</bdi>
-          </p>
-        ) : null}
-      </div>
-    );
-  if (!part.items.length) return <p className="server-empty">{empty}</p>;
-  return <>{children(part.items)}</>;
-}
-
-function Overview({
-  data,
-  onFailed,
-}: {
-  data: ServerOverview;
-  onFailed: () => void;
-}) {
-  const memory =
-    data.memoryTotal && data.memoryUsed !== null
-      ? (data.memoryUsed / data.memoryTotal) * 100
-      : null;
-  const disk = data.disks.find((d) => d.mount === '/') ?? data.disks[0];
-  const uptime =
-    data.uptimeSeconds === null ? null : uptimeParts(data.uptimeSeconds);
-  const facts: [string, string][] = [
-    [t('server.overview.name'), data.hostName],
-    [t('server.overview.os'), data.os],
-    [t('server.overview.kernel'), data.kernel],
-    [t('server.overview.cores'), data.cores?.toString() ?? ''],
-    [t('server.overview.load'), data.load.join('  ')],
-    [
-      t('server.overview.swap'),
-      data.swapTotal
-        ? `${size(data.swapUsed)} / ${size(data.swapTotal)}`
-        : t('server.overview.noSwap'),
-    ],
-    [
-      t('server.overview.network'),
-      data.received === null || data.sent === null
-        ? ''
-        : `↓ ${humanSize(data.received)}/s   ↑ ${humanSize(data.sent)}/s`,
-    ],
-  ];
-  return (
-    <>
-      {data.failedServices ? (
-        <button type="button" className="server-alert" onClick={onFailed}>
-          <AlertTriangle size={15} />
-          {t('server.overview.failed', { count: data.failedServices })}
-        </button>
-      ) : null}
-      {data.rebootNeeded ? (
-        <p className="server-alert">
-          <RotateCw size={15} />
-          {t('server.overview.reboot')}
-        </p>
-      ) : null}
-      <section className="system-strip server-strip">
-        <div className="sys-cell">
-          <span className="sys-label">
-            <Cpu size={14} />
-            {t('server.overview.cpu')}
-          </span>
-          <span className="sys-value">
-            {data.cpu === null ? '—' : data.cpu.toFixed(0)}
-            <small>%</small>
-          </span>
-          <StripeMeter
-            value={data.cpu ?? 0}
-            segments={36}
-            label={t('server.overview.cpu')}
-          />
-        </div>
-        <div className="sys-cell">
-          <span className="sys-label">
-            <MemoryStick size={14} />
-            {t('server.overview.memory')}
-          </span>
-          <span className="sys-value">
-            <bdi dir="ltr">{size(data.memoryUsed)}</bdi>
-            <small>
-              {t('server.overview.of', { total: size(data.memoryTotal) })}
-            </small>
-          </span>
-          <StripeMeter
-            value={memory ?? 0}
-            segments={36}
-            label={t('server.overview.memory')}
-          />
-        </div>
-        <div className="sys-cell">
-          <span className="sys-label">
-            <HardDrive size={14} />
-            {t('server.overview.disk')}
-          </span>
-          <span className="sys-value">
-            <bdi dir="ltr">{size(disk?.used)}</bdi>
-            <small>
-              {t('server.overview.of', { total: size(disk?.total) })}
-            </small>
-          </span>
-          <StripeMeter
-            value={disk?.percent ?? 0}
-            segments={36}
-            label={t('server.overview.disk')}
-          />
-        </div>
-      </section>
-      <div className="server-columns">
-        <section>
-          <h2 className="block-title">{t('server.overview.machine')}</h2>
-          <dl className="server-facts">
-            {uptime ? (
-              <div>
-                <dt>{t('server.overview.uptime')}</dt>
-                <dd>{t('server.overview.uptimeValue', uptime)}</dd>
-              </div>
-            ) : null}
-            {facts
-              .filter(([, value]) => value)
-              .map(([label, value]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>
-                    <bdi>{value}</bdi>
-                  </dd>
-                </div>
-              ))}
-          </dl>
-        </section>
-        <section>
-          <h2 className="block-title">{t('server.overview.disks')}</h2>
-          <ul className="server-disks">
-            {data.disks.map((d) => (
-              <li key={d.mount}>
-                <div>
-                  <bdi dir="ltr" title={d.device}>
-                    {d.mount}
-                  </bdi>
-                  <span dir="ltr">
-                    {humanSize(d.used)} / {humanSize(d.total)} ·{' '}
-                    {Math.ceil(d.percent)}%
-                  </span>
-                </div>
-                <StripeMeter value={d.percent} segments={48} label={d.mount} />
-              </li>
-            ))}
-          </ul>
-          {data.logins.length ? (
-            <>
-              <h2 className="block-title">{t('server.overview.logins')}</h2>
-              <pre className="server-logins" dir="ltr">
-                {data.logins.join('\n')}
-              </pre>
-            </>
-          ) : null}
-        </section>
-      </div>
-    </>
-  );
-}
-
-/** Start or stop, restart, and the log of one service or container. */
-function RowActions({
-  target,
-  on,
-  control,
-  guarded = false,
-  busy,
-  onAct,
-  onLog,
-}: {
-  target: ServerTarget;
-  on: boolean;
-  control: boolean;
-  guarded?: boolean;
-  busy: boolean;
-  onAct: (target: ServerTarget, verb: ServerVerb) => void;
-  onLog: (target: ServerTarget) => void;
-}) {
-  const name = targetName(target);
-  const button = (verb: ServerVerb, icon: ReactNode) => (
-    <IconButton
-      label={t(`server.act.${verb}`, { name })}
-      disabled={busy}
-      onClick={() => onAct(target, verb)}
-    >
-      {icon}
-    </IconButton>
-  );
-  return (
-    <div className="row-actions">
-      {guarded ? (
-        <span className="server-guarded" title={t('server.guarded')}>
-          <Lock size={14} role="img" aria-label={t('server.guarded')} />
-        </span>
-      ) : control ? (
-        <>
-          {on ? (
-            <>
-              {button('restart', <RotateCw size={15} />)}
-              {button('stop', <Square size={14} />)}
-            </>
-          ) : (
-            button('start', <Play size={15} />)
-          )}
-        </>
-      ) : null}
-      <IconButton
-        label={t('server.showLog', { name })}
-        onClick={() => onLog(target)}
-      >
-        <ScrollText size={15} />
-      </IconButton>
-    </div>
-  );
-}
-
-function Activity({ data }: { data: ServerActivity }) {
-  return (
-    <div className="server-stack">
-      <section>
-        <h2 className="block-title">{t('server.activity.ports')}</h2>
-        <PartView part={data.ports} empty={t('server.activity.noPorts')}>
-          {(ports) => (
-            <div className="table-card">
-              <table className="session-table server-table">
-                <thead>
-                  <tr>
-                    <th>{t('server.activity.port')}</th>
-                    <th>{t('server.activity.program')}</th>
-                    <th>{t('server.activity.reach')}</th>
-                    <th>{t('server.activity.address')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ports.map((p) => (
-                    <tr key={p.port}>
-                      <td className="cell-mono">{p.port}</td>
-                      <td>
-                        <bdi>{p.process ?? '—'}</bdi>
-                      </td>
-                      <td>
-                        <Badge tone={p.open ? 'accent' : 'neutral'}>
-                          {p.open
-                            ? t('server.activity.open')
-                            : t('server.activity.local')}
-                        </Badge>
-                      </td>
-                      <td>
-                        <span className="cell-sub">
-                          <bdi dir="ltr">{p.addresses.join('  ')}</bdi>
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </PartView>
-        <p className="server-note">{t('server.activity.openNote')}</p>
-      </section>
-      <section>
-        <h2 className="block-title">{t('server.activity.processes')}</h2>
-        <PartView part={data.processes} empty="">
-          {(processes) => (
-            <div className="table-card">
-              <table className="session-table server-table">
-                <thead>
-                  <tr>
-                    <th>{t('server.activity.program')}</th>
-                    <th>{t('server.activity.user')}</th>
-                    <th>{t('server.activity.cpu')}</th>
-                    <th>{t('server.activity.memory')}</th>
-                    <th>{t('server.activity.age')}</th>
-                    <th>PID</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {processes.map((p) => (
-                    <tr key={p.pid}>
-                      <td>
-                        <bdi>{p.command}</bdi>
-                      </td>
-                      <td>
-                        <bdi>{p.user}</bdi>
-                      </td>
-                      <td className="cell-mono">{p.cpu.toFixed(1)}%</td>
-                      <td className="cell-mono">{p.memory.toFixed(1)}%</td>
-                      <td className="cell-mono">
-                        <bdi dir="ltr">{p.elapsed}</bdi>
-                      </td>
-                      <td className="cell-mono">{p.pid}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </PartView>
-      </section>
-    </div>
-  );
-}
-
-/** The newest lines at the bottom, in view. */
-function LogLines({ lines }: { lines: string[] }) {
-  const ref = useRef<HTMLPreElement>(null);
-  useEffect(() => {
-    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-  }, [lines]);
-  return (
-    <pre className="server-log" dir="ltr" tabIndex={0} ref={ref}>
-      {lines.join('\n')}
-    </pre>
-  );
-}
-
 /**
- * One saved server, read over SSH each time a tab opens or Refresh is
- * pressed. Looks only, until the server's control switch is on; then
- * services and containers can be started, stopped and restarted, each after
- * a confirmation that shows the command.
+ * One saved server over SSH. The overview and the logs stay live over one
+ * open connection while they are in view; the other views are read when they
+ * open, on Refresh and after an action. Looks only, until the server's
+ * control switch is on; then services and containers can be started, stopped
+ * and restarted, each after a confirmation that shows the command.
  */
 export default function ServerPage({
   host,
@@ -447,6 +90,13 @@ export default function ServerPage({
   );
   const [filter, setFilter] = useState<ServiceFilter>('all');
   const [query, setQuery] = useState('');
+  /** Shown in place of its list. */
+  const [detail, setDetail] = useState<ServerTarget | null>(null);
+  const [points, setPoints] = useState<Point[]>([]);
+  const [lines, setLines] = useState<string[]>([]);
+  const [switching, setSwitching] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [again, setAgain] = useState(0);
   const [logTarget, setLogTarget] = useState<ServerTarget | null>(null);
   const [priority, setPriority] = useState<LogPriority>('all');
   const [pending, setPending] = useState<Pending | null>(null);
@@ -461,28 +111,42 @@ export default function ServerPage({
   /** Only the newest read may show its answer. */
   const turn = useRef(0);
 
+  /** The view that stays live, if this one does. */
+  const live: ServerLive | null =
+    tab === 'overview'
+      ? { view: 'overview' }
+      : tab === 'logs' && !paused
+        ? { view: 'logs', target: logTarget, priority }
+        : null;
+  const { flowing, ended } = useServerWatch(
+    host.id,
+    live,
+    (event) => {
+      if (event.event === 'overview') {
+        const at = Date.now();
+        setData((old) => ({ ...old, overview: event.overview }));
+        setPoints((old) => addPoint(old, event.overview, at));
+      } else setLines((old) => [...old, ...event.lines].slice(-MAX_LINES));
+    },
+    // A log starts with its last lines again.
+    () => setLines([]),
+    again,
+  );
+
   const load = useCallback(async () => {
     const mine = ++turn.current;
-    setLoading(true);
     setError(null);
+    setLoading(false);
+    if (tab === 'overview' || tab === 'logs') return;
+    setLoading(true);
     try {
-      const part: Data =
-        tab === 'overview'
-          ? { overview: await api.serverOverview(host.id) }
-          : tab === 'services'
-            ? { services: await api.serverServices(host.id) }
-            : tab === 'docker'
-              ? { docker: await api.serverContainers(host.id) }
-              : tab === 'activity'
-                ? { activity: await api.serverActivity(host.id) }
-                : {
-                    logs: await api.serverLogs(
-                      host.id,
-                      logTarget,
-                      priority,
-                      LOG_LINES,
-                    ),
-                  };
+      const part: Data = detail
+        ? { detail: await api.serverDetail(host.id, detail) }
+        : tab === 'services'
+          ? { services: await api.serverServices(host.id) }
+          : tab === 'docker'
+            ? { docker: await api.serverContainers(host.id) }
+            : { activity: await api.serverActivity(host.id) };
       if (mine !== turn.current) return;
       setData((old) => ({ ...old, ...part }));
       setReadAt(new Date());
@@ -496,7 +160,7 @@ export default function ServerPage({
     } finally {
       if (mine === turn.current) setLoading(false);
     }
-  }, [host.id, tab, logTarget, priority]);
+  }, [host.id, tab, detail]);
 
   useEffect(() => {
     void load();
@@ -505,24 +169,37 @@ export default function ServerPage({
     };
   }, [load]);
 
+  const refresh = useCallback(() => {
+    setAgain((n) => n + 1);
+    setPaused(false);
+    void load();
+  }, [load]);
+
   // The key dialog closed: try again with what was decided there.
   const checking = hostCheck?.hostId === host.id;
   const wasChecking = useRef(false);
   useEffect(() => {
-    if (wasChecking.current && !checking) void load();
+    if (wasChecking.current && !checking) refresh();
     wasChecking.current = checking;
-  }, [checking, load]);
+  }, [checking, refresh]);
 
-  function open(next: Tab) {
+  function open(next: Tab, target: ServerTarget | null = null) {
     setReadAt(null);
     setFailure(null);
-    // A log of something else must not stand under the new name.
-    if (next === 'logs') setData((old) => ({ ...old, logs: undefined }));
+    // Facts of something else must not stand under the new name.
+    setData((old) => ({ ...old, detail: undefined }));
+    setDetail(target);
     setTab(next);
+  }
+
+  function openDetail(target: ServerTarget) {
+    open(target.kind === 'service' ? 'services' : 'docker', target);
   }
 
   function showLog(target: ServerTarget | null) {
     setPriority('all');
+    setQuery('');
+    setPaused(false);
     setLogTarget(target);
     open('logs');
   }
@@ -553,7 +230,15 @@ export default function ServerPage({
           terminal: result.needsTerminal ? command.terminal : undefined,
         });
     } catch (e) {
-      setFailure({ title, output: errorMessage(e) });
+      const known = toAppError(e);
+      setFailure(
+        known instanceof AppError && known.code === 'server_timeout'
+          ? {
+              title: t('server.unsure', { name }),
+              output: t('server.unsureNote'),
+            }
+          : { title, output: errorMessage(e) },
+      );
     } finally {
       setActing(false);
       setPending(null);
@@ -575,18 +260,38 @@ export default function ServerPage({
   }
 
   async function setControl(on: boolean) {
+    setSwitching(true);
     try {
       await workspace.setHostControl(host.id, on);
     } catch (e) {
       workspace.notify(errorMessage(e), true);
+    } finally {
+      setSwitching(false);
     }
   }
 
+  const streams = tab === 'overview' || tab === 'logs';
+  const known = tab === 'overview' ? data.overview !== undefined : false;
+  // A live view that ended keeps what it showed, with a note; without any,
+  // the reason takes its place. A log that ended by itself is no failure.
+  const logEnded = tab === 'logs' && ended?.code === 'not_found';
+  const problem = streams
+    ? ended && !known && !lines.length && !logEnded
+      ? { code: ended.code as string, text: errorMessage(ended) }
+      : null
+    : error;
+  const view = detail ? 'detail' : tab;
+  // Nothing old is shown as if it were still so.
   const shown =
-    data[tab] !== undefined &&
-    // Nothing old is shown as if it were still so.
-    error === null;
+    !problem &&
+    (view === 'logs'
+      ? lines.length > 0 || logEnded || flowing || paused
+      : data[view] !== undefined);
   const busy = loading || acting;
+  const logQuery = query.trim().toLowerCase();
+  const found = logQuery
+    ? lines.filter((line) => line.toLowerCase().includes(logQuery))
+    : lines;
 
   return (
     <>
@@ -626,7 +331,7 @@ export default function ServerPage({
             type="button"
             className="button button-secondary"
             disabled={busy}
-            onClick={() => void load()}
+            onClick={refresh}
           >
             <RefreshCw size={14} className={loading ? 'spin' : ''} />
             {t('server.refresh')}
@@ -638,6 +343,7 @@ export default function ServerPage({
         <Switch
           label={t('server.control')}
           checked={control}
+          disabled={switching}
           onChange={(on) => void setControl(on)}
         />
         <div>
@@ -660,14 +366,27 @@ export default function ServerPage({
               type="button"
               className={tab === id ? 'selected' : ''}
               aria-pressed={tab === id}
-              onClick={() => (id === 'logs' ? showLog(null) : open(id))}
+              onClick={() => {
+                setQuery('');
+                if (id === 'logs') showLog(null);
+                else open(id);
+              }}
             >
               {t(`server.tab.${id}`)}
             </button>
           ))}
         </div>
         <span className="server-read" role="status">
-          {loading ? (
+          {streams ? (
+            flowing ? (
+              <span className="server-is-live">
+                <i />
+                {t('server.live')}
+              </span>
+            ) : ended && !logEnded && !problem ? (
+              t('server.liveEnded')
+            ) : null
+          ) : loading ? (
             <>
               <LoaderCircle size={13} className="spin" />
               {t('server.reading')}
@@ -705,13 +424,13 @@ export default function ServerPage({
         </div>
       ) : null}
 
-      {error ? (
+      {problem ? (
         <div className="empty-state compact" role="alert">
           <AlertTriangle size={24} />
           <h2>{t('server.noAnswer')}</h2>
-          <p>{error.text}</p>
+          <p>{problem.text}</p>
           <div className="page-actions">
-            {error.code === 'ssh_key_needed' ? (
+            {problem.code === 'ssh_key_needed' ? (
               <button
                 type="button"
                 className="button button-primary"
@@ -721,11 +440,15 @@ export default function ServerPage({
                 {t('server.setUpKey')}
               </button>
             ) : null}
-            {error.code === 'ssh_host_key' ? (
+            {problem.code === 'ssh_host_key' ? (
               <button
                 type="button"
                 className="button button-primary"
-                onClick={() => void workspace.checkHostKey(host.id)}
+                onClick={() =>
+                  void workspace
+                    .checkHostKey(host.id)
+                    .then((trusted) => trusted && refresh())
+                }
               >
                 <ShieldCheck size={14} />
                 {t('server.checkKey')}
@@ -734,7 +457,7 @@ export default function ServerPage({
             <button
               type="button"
               className="button button-secondary"
-              onClick={() => void load()}
+              onClick={refresh}
             >
               {t('server.retry')}
             </button>
@@ -742,7 +465,7 @@ export default function ServerPage({
         </div>
       ) : null}
 
-      {tab === 'services' && shown ? (
+      {view === 'services' && shown ? (
         <div className="server-toolbar">
           <div
             className="segmented compact"
@@ -774,7 +497,7 @@ export default function ServerPage({
           </label>
         </div>
       ) : null}
-      {tab === 'logs' && !error ? (
+      {tab === 'logs' && !problem ? (
         <div className="server-toolbar">
           <h2 className="block-title">
             {logTarget ? (
@@ -811,26 +534,62 @@ export default function ServerPage({
               {t('server.logs.showSystem')}
             </button>
           ) : null}
+          <label className="server-search">
+            <Search size={14} />
+            <input
+              type="search"
+              dir="auto"
+              value={query}
+              placeholder={t('server.logs.search')}
+              aria-label={t('server.logs.search')}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={logEnded}
+            onClick={() => setPaused(!paused)}
+          >
+            {paused ? <Play size={14} /> : <Pause size={14} />}
+            {paused ? t('server.logs.resume') : t('server.logs.pause')}
+          </button>
         </div>
       ) : null}
 
-      {!shown && !error ? (
+      {!shown && !problem ? (
         <p className="server-empty">
           <LoaderCircle size={14} className="spin" /> {t('server.connecting')}
         </p>
       ) : null}
 
-      {shown && tab === 'overview' && data.overview ? (
-        <Overview
+      {shown && view === 'overview' && data.overview ? (
+        <ServerOverview
           data={data.overview}
-          onFailed={() => {
-            setFilter('failed');
+          points={points}
+          onOpen={openDetail}
+          onServices={() => {
+            setFilter('all');
+            setQuery('');
             open('services');
           }}
+          onDocker={() => open('docker')}
         />
       ) : null}
 
-      {shown && tab === 'services' && data.services ? (
+      {shown && detail && data.detail ? (
+        <ServerDetail
+          target={detail}
+          data={data.detail}
+          control={control}
+          busy={busy}
+          onBack={() => open(tab)}
+          onAct={(target, verb) => void ask(target, verb)}
+          onLog={showLog}
+        />
+      ) : null}
+
+      {shown && view === 'services' && data.services ? (
         <PartView part={data.services} empty={t('server.services.none')}>
           {(services) => {
             const rows = filterServices(services, filter, query);
@@ -873,7 +632,7 @@ export default function ServerPage({
                             guarded={s.guarded}
                             busy={busy}
                             onAct={(target, verb) => void ask(target, verb)}
-                            onLog={showLog}
+                            onOpen={openDetail}
                           />
                         </td>
                       </tr>
@@ -886,7 +645,7 @@ export default function ServerPage({
         </PartView>
       ) : null}
 
-      {shown && tab === 'docker' && data.docker ? (
+      {shown && view === 'docker' && data.docker ? (
         <PartView part={data.docker} empty={t('server.docker.none')}>
           {(containers) => (
             <div className="table-card">
@@ -928,7 +687,7 @@ export default function ServerPage({
                           control={control}
                           busy={busy}
                           onAct={(target, verb) => void ask(target, verb)}
-                          onLog={showLog}
+                          onOpen={openDetail}
                         />
                       </td>
                     </tr>
@@ -939,18 +698,27 @@ export default function ServerPage({
           )}
         </PartView>
       ) : null}
-      {tab === 'docker' && !error ? (
+      {view === 'docker' && !error ? (
         <p className="server-note">{t('server.docker.rootNote')}</p>
       ) : null}
 
-      {shown && tab === 'activity' && data.activity ? (
-        <Activity data={data.activity} />
+      {shown && view === 'activity' && data.activity ? (
+        <ServerActivity data={data.activity} />
       ) : null}
 
-      {shown && tab === 'logs' && data.logs ? (
-        <PartView part={data.logs} empty={t('server.logs.none')}>
-          {(lines) => <LogLines lines={lines} />}
-        </PartView>
+      {shown && tab === 'logs' ? (
+        <>
+          {found.length ? (
+            <LogLines lines={found} />
+          ) : (
+            <p className="server-empty">
+              {logQuery ? t('server.logs.noMatch') : t('server.logs.none')}
+            </p>
+          )}
+          {logEnded ? (
+            <p className="server-note">{t('server.logs.ended')}</p>
+          ) : null}
+        </>
       ) : null}
 
       {pending ? (

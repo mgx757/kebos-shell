@@ -301,6 +301,9 @@ Both agents run a `PermissionRequest` hook before they ask the user. When the se
 | One press locks the owner out | SSH, network, VPN and firewall services are refused in the back end by name (`what_keeps_the_server_reachable_is_never_changed`). A service with an unusual name, or a container that carries the owner's VPN, is not recognised |
 | A password leaks | None is asked for, kept or sent: `ssh` runs in batch mode and `sudo` with `-n`. Without a key, or when `sudo` wants a password, the user goes to a terminal |
 | What a server prints misleads the page | Output is read between marks made up for each run (`sections_need_the_mark_of_their_own_run`), capped at 4 MiB, stripped of control characters, and shown as text. A hostile server can still lie about itself |
+| A live view keeps running after the page | Only one is open at a time in the app. The remote script stops its own work when its standard input closes, which happens when the page, its tab or the app closes, or the window is hidden |
+| A server floods the page | Lines are cut in length, a batch and the page's list have a limit, and a full queue makes the server wait |
+| A container's settings show its secrets | The details ask Docker for named fields only, never for environment variables (`details_are_read_without_secrets`) |
 | A dropped connection hides what happened | An action with no answer is reported as one that may have run, and the page reads again |
 
 A server user who may use Docker has root's power there; the page says so. A command that times out here may go on running on the server.

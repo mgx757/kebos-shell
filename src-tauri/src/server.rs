@@ -19,12 +19,15 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     io::{self, Read, Write},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::mpsc,
     time::Duration,
 };
 
 mod parse;
+mod watch;
+
+pub use watch::{watch, Event, Live, Watches};
 
 const READ_WAIT: Duration = Duration::from_secs(30);
 /// Stopping a service may take systemd 90 seconds before it kills it.
@@ -57,9 +60,21 @@ pub struct Overview {
     pub disks: Vec<Disk>,
     pub logins: Vec<String>,
     /// Services in the failed state; none without systemd.
-    pub failed_services: Option<u32>,
+    pub failed_services: Option<Vec<String>>,
+    pub running_services: Option<u32>,
+    /// None where Docker isn't there or this user may not ask it.
+    pub containers: Option<ContainerCounts>,
     /// The system asks for a restart to finish an update.
     pub reboot_needed: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContainerCounts {
+    pub running: u32,
+    pub total: u32,
+    /// Unhealthy, dead, or restarting again and again.
+    pub troubled: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -130,6 +145,24 @@ pub struct Port {
 pub struct Activity {
     pub processes: Part<Process>,
     pub ports: Part<Port>,
+}
+
+/// One service or container, up close. No environment values: they hold secrets.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Detail {
+    /// Only changed from a terminal: see [`guarded`].
+    pub guarded: bool,
+    pub facts: Part<Fact>,
+    pub logs: Part<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fact {
+    /// Named by the interface (`server.fact.*`).
+    pub key: &'static str,
+    pub value: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -332,17 +365,23 @@ impl Section {
     }
 }
 
+/// `$T` keeps a command that can hang, such as one that asks Docker, short.
+const PRELUDE: &str = "LC_ALL=C; export LC_ALL\nPATH=\"$PATH:/usr/local/bin:/usr/sbin:/sbin\"; export PATH\nT=; command -v timeout >/dev/null 2>&1 && T='timeout 5'\n";
+
+fn marked(mark: &str, commands: &[(&str, String)]) -> String {
+    commands
+        .iter()
+        .map(|(name, command)| {
+            format!("printf '\\n{mark} {name}\\n'\n{command}\nprintf '\\n{mark} =%s\\n' \"$?\"\n")
+        })
+        .collect()
+}
+
 /// The script for `sh`: each command between marker lines that carry `mark`,
 /// a word made up for this run, so nothing a server prints can pass for one.
 fn script(mark: &str, commands: &[(&str, String)]) -> String {
-    let mut text = String::from(
-        "LC_ALL=C; export LC_ALL\nPATH=\"$PATH:/usr/local/bin:/usr/sbin:/sbin\"; export PATH\n{\n",
-    );
-    for (name, command) in commands {
-        text.push_str(&format!(
-            "printf '\\n{mark} {name}\\n'\n{command}\nprintf '\\n{mark} =%s\\n' \"$?\"\n"
-        ));
-    }
+    let mut text = format!("{PRELUDE}{{\n");
+    text.push_str(&marked(mark, commands));
     // The braces make sh read all of it first; no command may read the rest.
     text.push_str("} </dev/null\nexit 0\n");
     text
@@ -415,12 +454,12 @@ fn read_capped(mut from: impl Read, limit: u64) -> String {
     String::from_utf8_lossy(&data).into_owned()
 }
 
-fn run(
-    host: &Host,
-    commands: &[(&str, String)],
-    wait: Duration,
-) -> AppResult<HashMap<String, Section>> {
-    let mark = format!("@@{}", uuid::Uuid::new_v4().simple());
+fn new_mark() -> String {
+    format!("@@{}", uuid::Uuid::new_v4().simple())
+}
+
+/// `ssh` with `sh` waiting on the server for its script.
+fn spawn(host: &Host) -> AppResult<Child> {
     let mut command = Command::new(crate::ssh::find_ssh()?);
     command
         .args(arguments(host)?)
@@ -433,9 +472,18 @@ fn run(
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let mut child = command
+    command
         .spawn()
-        .map_err(|e| AppError::io(format!("ssh could not start: {e}")))?;
+        .map_err(|e| AppError::io(format!("ssh could not start: {e}")))
+}
+
+fn run(
+    host: &Host,
+    commands: &[(&str, String)],
+    wait: Duration,
+) -> AppResult<HashMap<String, Section>> {
+    let mark = new_mark();
+    let mut child = spawn(host)?;
     let text = script(&mark, commands);
     if let Some(mut input) = child.stdin.take() {
         // A failed connection closes this early; its message says why.
@@ -494,56 +542,18 @@ fn section(found: &mut HashMap<String, Section>, name: &str) -> Section {
     found.remove(name).unwrap_or_default()
 }
 
-fn overview_commands() -> Vec<(&'static str, String)> {
-    [
-        ("system", "uname -s"),
-        ("host", "hostname 2>/dev/null || cat /etc/hostname"),
-        ("os", "(. /etc/os-release && echo \"$PRETTY_NAME\") 2>/dev/null"),
-        ("kernel", "uname -r"),
-        ("uptime", "cat /proc/uptime"),
-        ("load", "cat /proc/loadavg"),
-        ("cores", "nproc 2>/dev/null || grep -c '^processor' /proc/cpuinfo"),
-        ("memory", "cat /proc/meminfo"),
-        ("cpu1", "head -n 1 /proc/stat"),
-        ("net1", "cat /proc/net/dev"),
-        ("pause", "sleep 1"),
-        ("cpu2", "head -n 1 /proc/stat"),
-        ("net2", "cat /proc/net/dev"),
-        // Local disks only: a network share that is gone would hang df.
-        ("disks", "df -P -k -l 2>/dev/null || df -P -k 2>/dev/null"),
-        ("logins", "last -n 5 -w 2>/dev/null"),
-        (
-            "failed",
-            "systemctl list-units --type=service --state=failed --no-legend --no-pager --plain 2>/dev/null",
-        ),
-        ("reboot", "test -e /var/run/reboot-required"),
-    ]
-    .into_iter()
-    .map(|(name, command)| (name, command.to_owned()))
-    .collect()
-}
-
-pub fn overview(host: &Host) -> AppResult<Overview> {
-    let mut found = run(host, &overview_commands(), READ_WAIT)?;
-    if section(&mut found, "system").text.trim() != "Linux" {
-        return Err(AppError::new(
-            ErrorCode::ServerUnsupported,
-            "This page works with Linux servers.",
-        ));
-    }
-    Ok(parse::overview(&mut found))
-}
+const SERVICES: &str =
+    "systemctl list-units --type=service --all --no-legend --no-pager --plain --full 2>&1";
+const CONTAINERS: &str =
+    "$T docker ps -a --format '{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.Ports}}' 2>&1";
 
 pub fn services(host: &Host) -> AppResult<Part<Service>> {
-    let command =
-        "systemctl list-units --type=service --all --no-legend --no-pager --plain --full 2>&1";
-    let mut found = run(host, &[("services", command.into())], READ_WAIT)?;
+    let mut found = run(host, &[("services", SERVICES.into())], READ_WAIT)?;
     Ok(parse::services(&section(&mut found, "services")))
 }
 
 pub fn containers(host: &Host) -> AppResult<Part<Container>> {
-    let command = "docker ps -a --format '{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.Ports}}' 2>&1";
-    let mut found = run(host, &[("containers", command.into())], READ_WAIT)?;
+    let mut found = run(host, &[("containers", CONTAINERS.into())], READ_WAIT)?;
     Ok(parse::containers(&section(&mut found, "containers")))
 }
 
@@ -589,16 +599,39 @@ fn log_command(target: Option<&Target>, priority: Priority, lines: u32) -> AppRe
     ))
 }
 
-/// The newest lines of the system's log, a service's or a container's.
-pub fn logs(
-    host: &Host,
-    target: Option<&Target>,
-    priority: Priority,
-    lines: u32,
-) -> AppResult<Part<String>> {
-    let command = log_command(target, priority, lines)?;
-    let mut found = run(host, &[("logs", command)], READ_WAIT)?;
-    Ok(parse::logs(&section(&mut found, "logs")))
+fn detail_commands(target: &Target) -> AppResult<Vec<(&'static str, String)>> {
+    let name = checked(target)?;
+    let logs = log_command(Some(target), Priority::All, 100)?;
+    Ok(match target.kind {
+        Kind::Service => vec![
+            (
+                "facts",
+                format!("systemctl show {name} --no-pager -p {} 2>&1", parse::SHOWN.join(",")),
+            ),
+            ("logs", logs),
+        ],
+        Kind::Container => vec![
+            ("facts", format!("$T docker inspect --type container --format '{}' {name} 2>&1", parse::INSPECT)),
+            (
+                "stats",
+                format!("$T docker stats --no-stream --format '{{{{.CPUPerc}}}}|{{{{.MemUsage}}}}|{{{{.NetIO}}}}' {name} 2>/dev/null"),
+            ),
+            ("logs", logs),
+        ],
+    })
+}
+
+pub fn detail(host: &Host, target: &Target) -> AppResult<Detail> {
+    let mut found = run(host, &detail_commands(target)?, READ_WAIT)?;
+    let facts = section(&mut found, "facts");
+    Ok(Detail {
+        guarded: target.kind == Kind::Service && guarded(&target.name),
+        facts: match target.kind {
+            Kind::Service => parse::service_facts(&facts),
+            Kind::Container => parse::container_facts(&facts, &section(&mut found, "stats")),
+        },
+        logs: parse::logs(&section(&mut found, "logs")),
+    })
 }
 
 // ---- Acting -----------------------------------------------------------------
@@ -632,6 +665,21 @@ fn action_result(section: &Section) -> ActionResult {
 }
 
 /// Starts, stops or restarts a service or a container the user confirmed.
+/// A connection lost after the command was sent: it may have run. Only one
+/// that was never made is sure to have done nothing.
+fn unanswered(error: AppError) -> AppError {
+    let never_made = ["connect to host", "Could not resolve"];
+    if error.code == ErrorCode::ServerUnreachable
+        && !never_made.iter().any(|text| error.message.contains(text))
+    {
+        return AppError::new(
+            ErrorCode::ServerTimeout,
+            "The connection ended before the server answered.",
+        );
+    }
+    error
+}
+
 pub fn act(host: &Host, target: &Target, verb: Verb) -> AppResult<ActionResult> {
     if !host.control {
         return Err(AppError::new(
@@ -640,7 +688,8 @@ pub fn act(host: &Host, target: &Target, verb: Verb) -> AppResult<ActionResult> 
         ));
     }
     let command = action_command(host, target, verb)?.command;
-    let mut found = run(host, &[("action", format!("{command} 2>&1"))], ACTION_WAIT)?;
+    let mut found =
+        run(host, &[("action", format!("{command} 2>&1"))], ACTION_WAIT).map_err(unanswered)?;
     let section = section(&mut found, "action");
     if section.status.is_none() {
         // The connection dropped in the middle: it may have run.
