@@ -7,9 +7,9 @@ Built from the verification records in `docs/`. Newest first.
 A page for each of your servers.
 
 - **Manage a server.** On the Hosts page, **Manage** opens a server's own page, over the SSH connection you already have. Nothing is installed on the server.
-- **Problems first.** Failed services, unhealthy containers, nearly full disks and memory, and a needed reboot are at the top, with a button to the details.
+- **Problems first.** Failed services, unhealthy containers, nearly full disks and memory, and a needed reboot are at the top. Services and containers have a button to their details.
 - **Live numbers.** CPU, memory and network refresh every three seconds, with a chart of the last ten minutes. Disks, uptime, load and last logins are there too.
-- **Details of each service and container**: its state, memory, restarts, start at boot and last log lines.
+- **Details of each service and container**: its state, memory, restarts and last log lines, with start at boot for a service and the restart policy for a container.
 - **Follow a log as it is written**, pause it and search its lines.
 - **Services, Docker, processes, ports and logs**, each in its own tab. Ports show which ones listen beyond the server itself.
 - **Watching only, until you say so.** Turn on control for one server to start, stop and restart its services and containers. Each time, you see the exact command and confirm it.
@@ -25,9 +25,9 @@ Windows SmartScreen may warn the first time you run the installer, because the a
 صفحة لكل خادم من خوادمك.
 
 - **إدارة الخادم.** زر **إدارة** في صفحة الخوادم يفتح صفحة خاصة بالخادم عبر اتصال SSH الموجود عندك، ولا يُثبَّت شيء على الخادم.
-- **المشاكل أولًا.** تظهر في الأعلى الخدمات الفاشلة والحاويات غير السليمة والأقراص والذاكرة شبه الممتلئة والحاجة إلى إعادة التشغيل، مع زر يفتح التفاصيل.
+- **المشاكل أولًا.** تظهر في الأعلى الخدمات الفاشلة والحاويات غير السليمة والأقراص والذاكرة شبه الممتلئة والحاجة إلى إعادة التشغيل، ولكل خدمة أو حاوية زر يفتح تفاصيلها.
 - **أرقام مباشرة.** يتحدّث المعالج والذاكرة والشبكة كل ثلاث ثوانٍ مع رسم لآخر عشر دقائق، ومعها الأقراص ومدة التشغيل والحِمل وآخر عمليات الدخول.
-- **تفاصيل كل خدمة وحاوية**: حالتها وذاكرتها ومرات إعادة تشغيلها وتشغيلها عند الإقلاع وآخر أسطر سجلها.
+- **تفاصيل كل خدمة وحاوية**: حالتها وذاكرتها ومرات إعادة تشغيلها وآخر أسطر سجلها، مع التشغيل عند الإقلاع للخدمة وسياسة إعادة التشغيل للحاوية.
 - **متابعة السجل لحظة كتابته**، مع إيقافه مؤقتًا والبحث في أسطره.
 - **الخدمات وDocker والعمليات والمنافذ والسجلات.** وتوضّح المنافذ أيها مفتوح من خارج الخادم.
 - **مراقبة فقط حتى تقرر أنت.** فعّل التحكم لخادم بعينه لتشغّل خدماته وحاوياته وتوقفها وتعيد تشغيلها. وفي كل مرة ترى الأمر نفسه وتؤكده.
