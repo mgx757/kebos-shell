@@ -74,6 +74,7 @@ export function useServerWatch(
             setEnded(null);
             handlers.current.onEvent(event);
           },
+          () => mine === turn,
         );
         if (mine === turn) stop = end;
         else end();

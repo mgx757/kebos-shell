@@ -451,11 +451,13 @@ let opening: Promise<unknown> = Promise.resolve();
 /**
  * Keeps reading a server into `onEvent` until the returned function is
  * called. The back end keeps one view open: a new one ends the one before.
+ * One that is no longer `wanted` when its turn comes never opens.
  */
 export async function watchServer(
   id: string,
   live: ServerLive,
   onEvent: (event: ServerEvent) => void,
+  wanted: () => boolean,
 ): Promise<() => void> {
   let open = true;
   const channel = new Channel<ServerEvent>((event) => {
@@ -463,10 +465,11 @@ export async function watchServer(
   });
   // One after another: the back end keeps only the view that opened last.
   const opened = opening.then(() =>
-    call<number>('server_watch', { id, live, channel }),
+    wanted() ? call<number>('server_watch', { id, live, channel }) : null,
   );
   opening = opened.catch(() => {});
   const watch = await opened;
+  if (watch === null) return () => {};
   return () => {
     if (!open) return;
     open = false;
